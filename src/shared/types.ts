@@ -44,6 +44,8 @@ export interface Settings {
   searchEngine: string;
   /** Поисковые системы, которые добавил пользователь. */
   customEngines: SearchEngine[];
+  /** Адрес сервера SearXNG для Nova Search. */
+  novaSearch: string;
   saveSearches: boolean;
   /** id готовой или своей темы. */
   theme: string;
@@ -193,6 +195,32 @@ export interface SearchEngine {
   name: string;
   /** Адрес, в котором %s заменяется запросом. */
   url: string;
+}
+
+export type SearchKind = 'all' | 'images' | 'videos' | 'news';
+
+/** Одна находка Nova Search. Картинки идут через саму Nova. */
+export interface FoundItem {
+  url: string;
+  host: string;
+  title: string;
+  text: string;
+  image: string;
+  time: number;
+  length: string;
+  author: string;
+  engines: string[];
+}
+
+export interface SearchReply {
+  /** Почему сервер не ответил, пусто: всё хорошо. */
+  problem: string;
+  items: FoundItem[];
+  answers: { text: string; url: string }[];
+  suggestions: string[];
+  card: { title: string; text: string; image: string; links: { title: string; url: string }[] } | null;
+  /** Поисковики, которые не ответили серверу. */
+  silent: string[];
 }
 
 export interface SearchRecord {

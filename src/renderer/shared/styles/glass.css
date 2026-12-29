@@ -114,7 +114,7 @@ body:has(#backdrop) {
 
 /* Размытый рабочий стол под вкладками рисует Windows (acrylic). */
 #panel,
-body:has(> #sections, > #top) {
+body:has(> #top > #sections) {
   background: transparent;
 }
 #address,
@@ -151,4 +151,15 @@ body:has(> #sections, > #top) {
     --glass-tint: var(--surface);
     --glass-filter: none;
   }
+}
+
+/* Страница Nova Search: весь фон стеклянный, поэтому карточки и шапка лежат слоями поверх него. */
+body:has(#kinds) > #top {
+  background: var(--shine), var(--glass-tint);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--rim);
+}
+body:has(#kinds) .card {
+  background: var(--veil-layer);
+  box-shadow: var(--rim);
 }

@@ -33,6 +33,7 @@ const DEFAULTS: Settings = {
   permissions: {},
   searchEngine: 'google',
   customEngines: [],
+  novaSearch: 'http://127.0.0.1:8888',
   saveSearches: true,
   theme: 'dark',
   customThemes: [],
@@ -154,7 +155,7 @@ function revive(raw: unknown, defaults: Settings): Settings {
   if (SITE_THEMES.includes(raw.siteTheme as SiteTheme)) out.siteTheme = raw.siteTheme as SiteTheme;
   if (Array.isArray(raw.darkenExcept)) out.darkenExcept = [...new Set(raw.darkenExcept.filter((x): x is string => typeof x === 'string'))].slice(0, 1000);
   if (typeof raw.style === 'string' && Object.hasOwn(STYLES, raw.style)) out.style = raw.style as StyleName;
-  for (const k of ['searchEngine', 'homeUrl', 'theme'] as const) {
+  for (const k of ['searchEngine', 'homeUrl', 'theme', 'novaSearch'] as const) {
     if (typeof raw[k] === 'string') out[k] = raw[k];
   }
   for (const k of ['animations', 'splash', 'askDownloadPath', 'saveSearches', 'savePasswords', 'fillPasswords', 'darkenSites'] as const) {

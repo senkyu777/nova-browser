@@ -4,8 +4,12 @@ import type { SearchEngine, Settings } from '../shared/types';
 
 export const HOME = 'nova://home/';
 
+export const NOVA_SEARCH = 'nova';
+
 export const ENGINES: SearchEngine[] = [
   { id: 'google', name: 'Google', url: 'https://www.google.com/search?q=%s' },
+  // Своя страница результатов, искать помогает ваш сервер SearXNG.
+  { id: NOVA_SEARCH, name: 'Nova Search', url: 'nova://search/?q=%s' },
   { id: 'duckduckgo', name: 'DuckDuckGo', url: 'https://duckduckgo.com/?q=%s' },
   { id: 'yandex', name: 'Яндекс', url: 'https://yandex.ru/search/?text=%s' },
   { id: 'bing', name: 'Bing', url: 'https://www.bing.com/search?q=%s' },
@@ -21,6 +25,8 @@ export const engineOf = (s: Settings): SearchEngine =>
 
 export const searchUrl = (query: string, s: Settings): string =>
   engineOf(s).url.replace('%s', () => encodeURIComponent(query));
+
+export const googleUrl = (query: string): string => ENGINES[0]!.url.replace('%s', () => encodeURIComponent(query));
 
 export function hostOf(url: string): string {
   try {

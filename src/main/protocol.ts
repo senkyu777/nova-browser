@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 
 const ROOT = join(__dirname, '..', 'renderer');
-const HOSTS = new Set(['chrome', 'home', 'settings', 'history', 'bookmarks', 'downloads', 'error', 'reader', 'side']);
+const HOSTS = new Set(['chrome', 'home', 'settings', 'history', 'bookmarks', 'downloads', 'error', 'reader', 'side', 'search']);
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -32,6 +32,7 @@ export function serveNova(
   session: Session,
   look: () => Promise<string>,
   photo: (id: string) => Promise<Uint8Array<ArrayBuffer> | null>,
+  found: (id: string) => Promise<{ body: ArrayBuffer; type: string } | null>,
 ): void {
   session.protocol.handle('nova', async (request) => {
     const url = new URL(request.url);
@@ -43,6 +44,12 @@ export function serveNova(
       return new Response(null, { status: 400 });
     }
     if (path === '/') path = '/index.html';
+    if (url.hostname === 'search' && path.startsWith('/image/')) {
+      const image = await found(path.slice(7)).catch(() => null);
+      return image
+        ? new Response(image.body, { headers: { 'content-type': image.type, 'content-security-policy': "default-src 'none'", 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' } })
+        : new Response(null, { status: 404 });
+    }
     const base = path.startsWith('/shared/') ? ROOT : join(ROOT, url.hostname);
     const file = normalize(join(base, path));
     if (!file.startsWith(base + sep)) return new Response(null, { status: 403 });

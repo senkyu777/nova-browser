@@ -15,6 +15,7 @@ import { Importer } from './import';
 import { installIpc } from './ipc';
 import { BookmarkStore, HistoryStore, SearchStore, localSuggestions } from './library';
 import { join } from 'node:path';
+import { NovaSearch } from './nova-search';
 import { Passwords } from './passwords';
 import { serveNova } from './protocol';
 import { Adblock } from './security/adblock';
@@ -53,6 +54,7 @@ export class Browser {
   readonly searches = new SearchStore();
   readonly safeBrowsing = new SafeBrowsing(this.service);
   readonly adblock = new Adblock(this.settings, this.service);
+  readonly novaSearch = new NovaSearch(this.service, this.settings);
   readonly downloads = new Downloads(this.settings, this.safeBrowsing);
   readonly tabs = new TabManager(this.web, this.exits, this.settings, this.history);
   /** Под этим именем сессию для обновлений создаёт electron-updater. */
@@ -73,7 +75,7 @@ export class Browser {
   private noticeTimer: NodeJS.Timeout | null = null;
 
   constructor() {
-    serveNova(this.web, () => this.appearance.css(), (id) => this.background.read(id));
+    serveNova(this.web, () => this.appearance.css(), (id) => this.background.read(id), (id) => this.novaSearch.picture(id));
     this.safeBrowsing.init();
     // Защита, пароли и загрузки во всех сессиях одинаковые.
     for (const s of this.sites) {

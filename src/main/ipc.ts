@@ -1,7 +1,7 @@
 import { app, clipboard, dialog, ipcMain, shell } from 'electron';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import type { Background } from '../shared/background';
-import type { AiMessage, Exit, ProxyRoute, ProxyServer, SyncKind } from '../shared/types';
+import type { AiMessage, Exit, ProxyRoute, ProxyServer, SearchKind, SyncKind } from '../shared/types';
 import { themeFromFile, themeToFile } from './appearance';
 import {
   EXITS,
@@ -19,7 +19,7 @@ import {
   type TabGroup,
 } from '../shared/types';
 import { randomUUID } from 'node:crypto';
-import { ENGINES, errorTarget, hostOf, toUrl, validSearchTemplate } from './address';
+import { ENGINES, errorTarget, googleUrl, hostOf, toUrl, validSearchTemplate } from './address';
 import type { Browser } from './browser';
 import { STORE } from './extensions/store-page';
 import { siteOf } from './proxy';
@@ -202,6 +202,19 @@ export function installIpc(b: Browser): void {
       backgroundPhoto: (_t, body: unknown) => b.background.savePhoto(body),
       backgroundForget: () => b.background.removePhoto(),
     },
+    search: {
+      open: (tab, url: string, newTab: boolean) => open(tab, url, newTab === true),
+      find: (_t, q: string, kind: SearchKind, page: number) =>
+        b.novaSearch.search(str(q).slice(0, 2000), ['images', 'videos', 'news'].includes(kind) ? kind : 'all', Math.max(1, Math.min(10, Math.round(num(page))))),
+      search: (tab, q: string, kind: SearchKind) => {
+        const text = str(q).trim().slice(0, 2000);
+        if (!text) return;
+        if (b.settings.data.saveSearches) b.searches.add(text);
+        b.tabs.load(tab, `nova://search/?${new URLSearchParams({ q: text, ...(kind === 'all' ? {} : { kind: str(kind) }) })}`);
+      },
+      google: (tab, q: string) => b.tabs.load(tab, googleUrl(str(q))),
+      searchSettings: () => b.openInternal('settings', 'search'),
+    },
     reader: {
       open,
       get: (tab) => b.articles.get(errorTarget(tab.wc.getURL())) ?? null,
@@ -262,6 +275,7 @@ export function installIpc(b: Browser): void {
         });
       },
       forgetSearch: (_t, q: string) => b.searches.remove(str(q)),
+      novaSearch: (_t, url: string) => b.novaSearch.setServer(str(url)),
       saveTheme: (_t, id: string | null, name: string, palette: unknown) =>
         b.appearance.save(typeof id === 'string' ? id : null, str(name), palette),
       removeTheme: (_t, id: string) => b.appearance.remove(str(id)),

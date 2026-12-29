@@ -316,6 +316,30 @@ const clearButton = (what: string, title: string, text: string, finished: string
     'Удалить',
   );
 
+let serverNote: { ok: boolean; text: string } | null = null;
+let serverBusy = false;
+
+function novaSearch(): HTMLElement {
+  const url = h('input', { class: 'field', value: view.settings.novaSearch, 'aria-label': 'Адрес сервера Nova Search', spellcheck: 'false', autocomplete: 'off' });
+  const save = async (e: Event): Promise<void> => {
+    e.preventDefault();
+    if (serverBusy) return;
+    serverBusy = true;
+    serverNote = { ok: true, text: 'Проверяю…' };
+    render();
+    serverNote = await call<{ ok: boolean; text: string }>('novaSearch', url.value);
+    serverBusy = false;
+    await refresh();
+  };
+  return section(
+    'Nova Search',
+    h('p', {}, 'Поиск без рекламы: результаты нескольких поисковиков собирает бесплатная программа SearXNG на вашем компьютере. Она работает в Docker, пошаговая установка описана в README.'),
+    h('form', { class: 'form', onsubmit: (e: Event) => void save(e) }, url, h('button', { class: 'btn', disabled: serverBusy }, 'Сохранить и проверить')),
+    serverNote ? note(serverNote.text, !serverNote.ok) : null,
+    note('SearXNG не сохраняет запросы. Поисковики, которые она спрашивает, видят запрос и адрес вашей сети, но не ваши cookie.'),
+  );
+}
+
 function searching(): Child[] {
   const { settings: s, engines, searches } = view;
   const engine = h(
@@ -348,6 +372,7 @@ function searching(): Child[] {
       ),
     ],
     [
+      novaSearch(),
       section(
         'Своя поисковая система',
         h('p', {}, 'Найдите что-нибудь на нужном сайте, скопируйте адрес и замените в нём запрос на %s.'),

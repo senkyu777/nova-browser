@@ -41,7 +41,7 @@ function showUnderlay(prefs: PagePrefs): void {
 }
 
 /** Внутренние страницы, у которых под содержимым есть место для фона. */
-const ROOMY = ['settings', 'history', 'bookmarks', 'downloads'];
+const ROOMY = ['settings', 'history', 'bookmarks', 'downloads', 'search'];
 
 /** Применяет настройку анимаций и следит за её изменением. */
 export function watchPrefs(apply?: (p: PagePrefs) => void): void {
