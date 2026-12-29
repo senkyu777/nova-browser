@@ -76,7 +76,8 @@ export class ProxyManager extends EventEmitter<{ change: [] }> {
     private readonly web: Session,
     /** Сессия вкладок с прокси. Cookie и данные сайтов в ней свои. */
     private readonly via: Session,
-    private readonly service: Session,
+    /** Запросы самой Nova: фильтры, аккаунт, обновления. */
+    private readonly services: Session[],
     private readonly settings: SettingsStore,
     private readonly secrets: SecretStore,
     private readonly tabs: TabManager,
@@ -347,7 +348,7 @@ export class ProxyManager extends EventEmitter<{ change: [] }> {
     await this.via.setProxy(through);
     await this.web.setProxy(all ? through : { mode: 'system' });
     // Служебные запросы не умеют отвечать на запрос пароля, при прокси с логином они идут напрямую.
-    await this.service.setProxy(all && !server.user ? through : { mode: 'system' });
+    for (const s of this.services) await s.setProxy(all && !server.user ? through : { mode: 'system' });
     // Открытые соединения иначе продолжили бы идти прежним путём.
     await Promise.all([this.via.closeAllConnections(), this.web.closeAllConnections()]);
     for (const tab of this.tabs.list) this.setLeakPolicy(tab);

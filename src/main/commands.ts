@@ -136,6 +136,7 @@ export function runCommand(b: Browser, name: string, arg?: number): void {
     case 'passwords':
     case 'extensions':
     case 'import':
+    case 'about':
       b.openInternal('settings', name);
       break;
     case 'quit':

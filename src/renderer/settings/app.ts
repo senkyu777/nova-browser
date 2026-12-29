@@ -13,6 +13,7 @@ import {
 import { confirmDialog } from '../shared/confirm';
 import { $, h, icon, toggle } from '../shared/dom';
 import { call, onChange, watchPrefs } from '../shared/page';
+import { about } from './about';
 import { account, passwords } from './account';
 import { styles, themes } from './appearance';
 import { extensions } from './extensions';
@@ -35,6 +36,7 @@ const PAGES: [id: string, title: string, content: () => Child[]][] = [
   ['proxy', 'Прокси', () => proxy(page)],
   ['general', 'Основное', () => general()],
   ['data', 'Данные', () => data()],
+  ['about', 'О браузере', () => about(page)],
 ];
 const current = (): string => PAGES.find(([id]) => id === location.hash.slice(1))?.[0] ?? PAGES[0]![0];
 
@@ -383,7 +385,7 @@ function searching(): Child[] {
 // ---------- Остальное ----------
 
 function general(): Child[] {
-  const { settings: s, version } = view;
+  const { settings: s } = view;
   const field = (value: string, placeholder: string, label: string, save: (v: string) => void): HTMLElement => {
     const input = h('input', { class: 'field', value, placeholder, 'aria-label': label, spellcheck: 'false' });
     return h(
@@ -441,10 +443,7 @@ function general(): Child[] {
         flag('askDownloadPath', 'Спрашивать, куда сохранить', 'Если выключено, файлы попадают в папку «Загрузки».'),
       ),
     ),
-    section(
-      'О браузере',
-      h('p', {}, `Nova ${version.app}. Chromium ${version.chromium}, Electron ${version.electron}.`),
-    ),
+
   ];
 }
 

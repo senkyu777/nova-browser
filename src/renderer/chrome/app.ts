@@ -193,12 +193,16 @@ function render(s: UiState): void {
   const zoom = $('#zoom');
   zoom.hidden = s.zoom === 100;
   zoom.textContent = `${s.zoom}%`;
+  const menu = $('#menu-button');
+  menu.classList.toggle('news', s.update !== '');
+  menu.title = s.update ? `Меню. Есть новая версия Nova: ${s.update}` : 'Меню';
+  menu.setAttribute('aria-label', menu.title);
   const downloads = $('#downloads');
   downloads.classList.toggle('busy', s.downloads.active > 0);
   downloads.style.setProperty('--done', String(Math.max(6, s.downloads.progress * 100)));
 
   renderBar(s);
-  if (pops.current === 'menu' && previous?.zoom !== s.zoom) renderMenu(s, pops);
+  if (pops.current === 'menu' && (previous?.zoom !== s.zoom || previous.update !== s.update)) renderMenu(s, pops);
   if (pops.current === 'site') {
     if (previous?.activeId !== s.activeId) pops.close();
     else if (JSON.stringify(previous?.siteExceptions) !== JSON.stringify(s.siteExceptions)) renderSite(s, shield);

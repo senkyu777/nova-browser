@@ -89,6 +89,12 @@ export function renderMenu(state: UiState, pops: Popovers): void {
   const zoomButton = (text: string, cmd: string, label: string): HTMLElement =>
     h('button', { class: 'btn', 'aria-label': label, onclick: () => command(cmd) }, text);
 
+  const about = (version: string): HTMLElement => {
+    const el = item('info', 'О браузере', 'about', version ? `Есть версия ${version}` : '');
+    el.classList.toggle('news', version !== '');
+    return el;
+  };
+
   $('#menu').replaceChildren(
     item('plus', 'Новая вкладка', 'new-tab', 'Ctrl+T'),
     item('window', 'Вернуть закрытую вкладку', 'restore-tab', 'Ctrl+Shift+T', !state.canRestore),
@@ -124,6 +130,7 @@ export function renderMenu(state: UiState, pops: Popovers): void {
     item('user', 'Аккаунт и синхронизация', 'account'),
     item('folder', 'Перенос из Chrome и Edge', 'import'),
     item('settings', 'Настройки', 'settings', 'Ctrl+,'),
+    about(state.update),
   );
 }
 

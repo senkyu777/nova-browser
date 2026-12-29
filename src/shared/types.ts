@@ -243,6 +243,16 @@ export interface SafeBrowsingStatus {
   error: string | null;
 }
 
+export interface UpdateView {
+  /** off: сборка без адреса обновлений. */
+  status: 'off' | 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'ready';
+  /** Новая версия, если она есть. */
+  version: string;
+  progress: number;
+  error: string;
+  checkedAt: number;
+}
+
 export interface SettingsView {
   settings: Settings;
   level: LevelName | 'custom';
@@ -258,6 +268,7 @@ export interface SettingsView {
   otherExtensions: { id: string; name: string }[];
   adblock: { ready: boolean; error: string | null; updatedAt: number | null };
   version: { app: string; chromium: string; electron: string };
+  update: UpdateView;
 }
 
 export interface HistoryEntry {
@@ -382,6 +393,8 @@ export interface UiState {
   login: LoginOffer | null;
   extensions: ActionInfo[];
   ask: AskInfo | null;
+  /** Номер новой версии Nova, пустой, если её нет. */
+  update: string;
 }
 
 export interface Suggestion {

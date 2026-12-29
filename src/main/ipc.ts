@@ -158,6 +158,7 @@ export function installIpc(b: Browser): void {
       chromium: process.versions.chrome ?? '',
       electron: process.versions.electron ?? '',
     },
+    update: b.updates.view(),
   });
 
   const common: Record<string, Handler> = {
@@ -296,6 +297,9 @@ export function installIpc(b: Browser): void {
       extensionRemove: async (_t, id: string) => void (await b.extensions.askRemove(str(id))),
       extensionApprove: (_t, id: string) => b.extensions.approve(str(id)),
       extensionOptions: (_t, id: string) => b.extensions.openOptions(str(id)),
+      updateCheck: (_t, soft: boolean) => b.updates.check(soft === true),
+      updateDownload: () => b.updates.download(),
+      updateRestart: () => b.updates.restart(),
       importSources: () => b.importer.sources(),
       importRun: (_t, browser: string, profile: string, what: { bookmarks?: boolean; history?: boolean } | null) =>
         b.importer.run(str(browser), str(profile), { bookmarks: what?.bookmarks === true, history: what?.history === true }),

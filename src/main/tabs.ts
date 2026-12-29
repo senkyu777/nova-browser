@@ -90,6 +90,15 @@ interface ClosedTab {
   route: ProxyRoute;
 }
 
+/** Открытые вкладки на время перезапуска. */
+export interface SavedTabs {
+  tabs: (ClosedTab & { group: number })[];
+  groups: TabGroup[];
+  active: number;
+  /** Номера вкладок, открытых рядом. */
+  split: [number, number] | null;
+}
+
 export interface CreateOptions {
   url?: string;
   index?: number;
@@ -100,6 +109,8 @@ export interface CreateOptions {
   adopt?: WebContents;
   /** Сессия готового содержимого. */
   proxied?: boolean;
+  /** Вместе с closed: не загружать страницу, пока вкладку не откроют. */
+  asleep?: boolean;
   route?: ProxyRoute;
 }
 
@@ -214,7 +225,10 @@ export class TabManager extends EventEmitter<TabEvents> {
     this.emit('attach', tab);
     this.emit('created', tab);
 
-    if (o.closed) {
+    if (o.closed && o.asleep) {
+      tab.asleep = { entries: o.closed.entries, active: o.closed.active };
+      tab.title = o.closed.entries[o.closed.active]?.title || tab.title;
+    } else if (o.closed) {
       void tab.wc.navigationHistory
         .restore({ entries: o.closed.entries, index: o.closed.active })
         .catch(() => {});
@@ -284,6 +298,40 @@ export class TabManager extends EventEmitter<TabEvents> {
       if (found) return found;
     }
     return this.list[Math.min(index, this.list.length - 1)]!;
+  }
+
+  // ---------- Перезапуск после обновления ----------
+
+  snapshot(): SavedTabs {
+    const tabs = this.list.map((tab, index) => {
+      const nav = tab.wc.navigationHistory;
+      const { entries, active } = tab.asleep ?? { entries: nav.getAllEntries(), active: nav.getActiveIndex() };
+      // Вместо страницы ошибки запоминаем адрес, который не открылся.
+      const real = entries.map((e) => (isErrorPage(e.url) ? { url: errorTarget(e.url), title: e.title } : e));
+      return { entries: real, active, index, route: tab.route, group: tab.group };
+    });
+    const at = (id: number): number => this.list.findIndex((t) => t.id === id);
+    return {
+      tabs: tabs.filter((t) => t.entries.length),
+      groups: [...this.groups.values()],
+      active: at(this.activeId),
+      split: this.split ? [at(this.split.left), at(this.split.right)] : null,
+    };
+  }
+
+  /** Открывает сохранённые вкладки. Загружаются только видимые, остальные спят. */
+  restore(saved: SavedTabs): boolean {
+    for (const g of saved.groups) {
+      this.groups.set(g.id, { ...g });
+      this.nextGroup = Math.max(this.nextGroup, g.id + 1);
+    }
+    const made = new Map<number, Tab>();
+    for (const t of saved.tabs) made.set(t.index, this.create({ closed: t, group: t.group, asleep: true, background: true }));
+    const [left, right] = (saved.split ?? []).map((i) => made.get(i));
+    if (left && right) this.split = { left: left.id, right: right.id, ratio: 0.5 };
+    const active = made.get(saved.active) ?? this.list[0];
+    if (active) this.activate(active.id);
+    return active !== undefined;
   }
 
   restoreClosed(): void {

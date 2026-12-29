@@ -700,6 +700,21 @@ body {
 #group-pop .field {
   width: 100%;
 }
+/* Точка: вышла новая версия Nova. */
+#menu-button.news::after {
+  content: '';
+  position: absolute;
+  right: 5px;
+  top: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.row.news .side {
+  color: var(--accent);
+}
 .dots {
   display: flex;
   justify-content: space-between;

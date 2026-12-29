@@ -23,6 +23,8 @@ import { SecretStore } from './secrets';
 import { SettingsStore } from './settings';
 import { ThemeAssistant } from './theme-ai';
 import { TabManager, permissionPromptView, type Tab } from './tabs';
+import { saveTabs } from './restart';
+import { Updates } from './updates';
 import { BrowserWindowShell } from './window';
 
 /** Собирает части браузера вместе и рассылает состояние интерфейсу. */
@@ -43,7 +45,10 @@ export class Browser {
   readonly adblock = new Adblock(this.settings, this.service);
   readonly downloads = new Downloads(this.settings, this.safeBrowsing);
   readonly tabs = new TabManager(this.web, this.via, this.settings, this.history);
-  readonly proxy = new ProxyManager(this.web, this.via, this.service, this.settings, this.secrets, this.tabs);
+  /** Под этим именем сессию для обновлений создаёт electron-updater. */
+  private readonly updater = session.fromPartition('electron-updater', { cache: false });
+  readonly updates = new Updates(() => saveTabs(this.tabs.snapshot()));
+  readonly proxy = new ProxyManager(this.web, this.via, [this.service, this.updater], this.settings, this.secrets, this.tabs);
   readonly passwords = new Passwords(this.secrets, this.settings, this.tabs);
   readonly importer = new Importer(this.bookmarks, this.history, this.passwords);
   readonly extensions = new Extensions(this.web, this.via, this.service, this.tabs, () => this.shell.win);
@@ -121,6 +126,10 @@ export class Browser {
     });
     this.passwords.on('offer', () => this.touch());
     this.account.on('change', () => this.sendPages('settings', 'settings'));
+    this.updates.on('change', () => {
+      this.touch();
+      this.sendPages('settings', 'settings');
+    });
     this.account.on('returned', () => {
       this.openInternal('settings', 'account');
       if (this.shell.win.isMinimized()) this.shell.win.restore();
@@ -247,6 +256,7 @@ export class Browser {
       login,
       extensions: this.extensions.toolbar(tab),
       ask: this.extensions.ask,
+      update: this.updates.news,
     };
   }
 

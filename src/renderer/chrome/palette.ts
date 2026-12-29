@@ -43,6 +43,7 @@ const COMMANDS: Command[] = [
   ['folder', 'Перенос из Chrome и Edge', 'import', '', 'импорт закладки пароли история'],
   ['route', 'Прокси в этой вкладке', 'proxy-tab', '', 'vpn warp впн включить выключить'],
   ['route', 'Настройки прокси', 'proxy-settings', '', 'vpn warp впн'],
+  ['info', 'О браузере', 'about', '', 'версия обновление обновить'],
   ['settings', 'Настройки', 'settings', 'Ctrl+,', 'тема стиль'],
   ['reload', 'Обновить без кэша', 'hard-reload', 'Ctrl+F5'],
 ];
