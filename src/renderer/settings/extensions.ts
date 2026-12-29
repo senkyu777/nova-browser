@@ -1,21 +1,21 @@
 import type { ExtensionInfo } from '../../shared/types';
 import { h, icon, toggle } from '../shared/dom';
 import { call } from '../shared/page';
-import { button, note, section, trash, type Child, type Page } from './ui';
+import { button, group, note, section, trash, type Child, type Page } from './ui';
 
 let message = '';
 let bad = false;
 let busy = false;
 
-async function run(page: Page, method: string, done = ''): Promise<void> {
+async function run(page: Page, method: string, done = '', ...args: string[]): Promise<void> {
   if (busy) return;
   busy = true;
   message = '';
   page.render();
   try {
-    const answer = await call<string | null>(method);
-    bad = method === 'extensionFolder' && Boolean(answer);
-    message = answer ?? done;
+    const answer = await call<string | null>(method, ...args);
+    bad = method !== 'extensionUpdate' && Boolean(answer);
+    message = answer === 'cancelled' ? '' : (answer ?? done);
   } finally {
     busy = false;
   }
@@ -24,6 +24,7 @@ async function run(page: Page, method: string, done = ''): Promise<void> {
 
 export function extensions(page: Page): Child[] {
   const list = page.view.extensions;
+  const others = page.view.otherExtensions;
   return [
     section(
       'Расширения',
@@ -44,6 +45,24 @@ export function extensions(page: Page): Child[] {
       ),
     ),
     section('Установленные', ...(list.length ? list.map((e) => card(e)) : [h('p', {}, 'Пока ничего не установлено.')])),
+    others.length
+      ? section(
+          'С других ваших компьютеров',
+          h('p', {}, 'Перед установкой Nova покажет разрешения.'),
+          group(
+            ...others.map((e) =>
+              h(
+                'div',
+                { class: 'item' },
+                icon('puzzle'),
+                h('div', { class: 'grow name' }, e.name),
+                button('Установить', () => void run(page, 'extensionInstall', '', e.id)),
+                trash(`Убрать ${e.name} из списка`, () => void call('extensionForget', e.id)),
+              ),
+            ),
+          ),
+        )
+      : null,
   ];
 }
 

@@ -1,13 +1,16 @@
-import type { Session } from 'electron';
+import { shell, type Session } from 'electron';
 import { EventEmitter } from 'node:events';
 import { SYNC_KINDS, type AccountView, type Bookmark, type SyncKind } from '../../shared/types';
+import { CONFIG } from '../config';
+import type { Extensions } from '../extensions/manager';
 import type { BookmarkStore, HistoryStore } from '../library';
 import type { Passwords } from '../passwords';
 import type { SecretStore } from '../secrets';
 import { SYNCED_SETTINGS, type SettingsStore } from '../settings';
 import { JsonStore } from '../store';
-import { VaultKeys, passwordKeys } from './crypto';
-import { CloudError, Supabase, checkProject, type CloudUser, type Project } from './supabase';
+import { VaultKeys, createRecoveryKey, passwordKeys } from './crypto';
+import { Loopback } from './loopback';
+import { CloudError, Supabase, checkProject, type CloudUser, type Project, type Provider } from './supabase';
 import { Sync, type Source } from './sync';
 
 const VAULT = 'cloud-vault';
@@ -18,20 +21,47 @@ const HISTORY_PAGES = 3000;
 const ICON_LIMIT = 8 * 1024;
 const MIN_PASSWORD = 10;
 
+const LINK_MINUTES = 65;
+const BROWSER_MINUTES = 10;
+
+type Result = { ok: boolean; text: string };
+type Method = 'password' | Provider;
+
 interface Saved {
   project: Project;
   user: CloudUser | null;
+  /** Как человек вошёл. */
+  method: Method;
   kinds: SyncKind[];
+  /** Виды данных, о которых знала версия, сохранившая настройки. */
+  seen: SyncKind[];
   lastSync: number;
 }
 
+/** Вход, который ещё не закончен. */
+type Stage =
+  | { name: 'mail' | 'browser'; email: string }
+  | { name: 'lock'; user: CloudUser; method: Method; fresh: boolean }
+  | { name: 'reset'; user: CloudUser; known: boolean };
+
+const SEEN_BEFORE: SyncKind[] = ['bookmark', 'history', 'setting', 'theme', 'password'];
+
 /** Аккаунт необязателен: без него всё хранится только на этом компьютере. */
-export class Account extends EventEmitter<{ change: [] }> {
+export class Account extends EventEmitter<{ change: []; returned: [] }> {
   private readonly store = new JsonStore<Saved>(
     'account',
-    { project: { url: '', key: '' }, user: null, kinds: [...SYNC_KINDS], lastSync: 0 },
-    (raw, d) => ({ ...d, ...(raw as Partial<Saved> | null) }),
+    { project: { url: '', key: '' }, user: null, method: 'password', kinds: [...SYNC_KINDS], seen: [...SYNC_KINDS], lastSync: 0 },
+    (raw, d) => {
+      const saved = { ...d, seen: SEEN_BEFORE, ...(raw as Partial<Saved> | null) };
+      // Новые виды данных после обновления Nova включены, как и при первом входе.
+      const added = SYNC_KINDS.filter((k) => !saved.seen.includes(k));
+      return { ...saved, kinds: [...saved.kinds, ...added], seen: [...SYNC_KINDS] };
+    },
   );
+  private readonly loopback = new Loopback();
+  private stage: Stage | null = null;
+  private recovery = '';
+  private message: Result | null = null;
   private readonly cloud: Supabase;
   private sync: Sync | null = null;
   private keys: VaultKeys | null = null;
@@ -48,10 +78,11 @@ export class Account extends EventEmitter<{ change: [] }> {
     private readonly bookmarks: BookmarkStore,
     private readonly history: HistoryStore,
     private readonly passwords: Passwords,
+    private readonly extensions: Extensions,
   ) {
     super();
-    this.cloud = new Supabase(service, secrets, () => this.store.data.project);
-    for (const source of [settings, bookmarks, history, passwords]) source.on('change', () => this.later());
+    this.cloud = new Supabase(service, secrets, () => this.project);
+    for (const source of [settings, bookmarks, history, passwords, extensions]) source.on('change', () => this.later());
     history.on('forget', (urls) => {
       if (this.keys && this.has('history')) this.sync?.forgetHistory(this.keys, urls);
     });
@@ -67,8 +98,15 @@ export class Account extends EventEmitter<{ change: [] }> {
     const root = this.store.data.user ? await this.secrets.get(VAULT) : '';
     if (root) this.keys = new VaultKeys(Buffer.from(root, 'base64'));
     setInterval(() => void this.syncNow(), EVERY_MS).unref();
+    // Вход, который не закончили до закрытия Nova.
+    if (!this.store.data.user && this.cloud.hasSession) await this.cloud.signOut();
     await this.syncNow();
     this.emit('change');
+  }
+
+  /** Проект, заданный человеком, важнее встроенного. */
+  private get project(): Project {
+    return this.store.data.project.url ? this.store.data.project : CONFIG.supabase;
   }
 
   private has(kind: SyncKind): boolean {
@@ -81,10 +119,18 @@ export class Account extends EventEmitter<{ change: [] }> {
   }
 
   view(): AccountView {
-    const { project, user, kinds, lastSync } = this.store.data;
+    const { user, kinds, lastSync } = this.store.data;
+    const { stage } = this;
     return {
-      project: project.url,
-      email: user?.email ?? '',
+      project: this.project.url,
+      builtIn: !this.store.data.project.url && CONFIG.supabase.url !== '',
+      stage: stage?.name ?? '',
+      fresh: stage?.name === 'lock' && stage.fresh,
+      known: stage?.name === 'reset' && stage.known,
+      external: (stage?.name === 'lock' ? stage.method : this.store.data.method) !== 'password',
+      recovery: this.recovery,
+      message: this.message,
+      email: (stage ? ('user' in stage ? stage.user.email : stage.email) : '') || (user?.email ?? ''),
       signedIn: user !== null,
       expired: user !== null && !this.cloud.hasSession,
       busy: this.running !== null,
@@ -117,25 +163,170 @@ export class Account extends EventEmitter<{ change: [] }> {
     return null;
   }
 
-  async signUp(email: string, password: string): Promise<{ ok: boolean; text: string }> {
-    if (password.length < MIN_PASSWORD) return { ok: false, text: `Пароль должен быть не короче ${MIN_PASSWORD} символов` };
-    try {
+  async signUp(email: string, password: string): Promise<Result> {
+    if (password.length < MIN_PASSWORD) return tooShort;
+    const address = email.trim().toLowerCase();
+    return this.attempt(async () => {
+      const { auth, wrap } = await passwordKeys(address, password);
+      const redirect = await this.loopback.open(LINK_MINUTES, (reply) =>
+        this.back(reply, async () => {
+          // Ссылку открыли по старому письму: почта подтверждена, но сеанса в ответе нет.
+          if (!reply.has('access_token')) {
+            this.stage = null;
+            return { ok: true, text: 'Почта подтверждена. Войдите в аккаунт' };
+          }
+          return this.enter(await this.cloud.fromLink(reply, address), wrap);
+        }),
+      );
+      const user = await this.cloud.signUp(address, auth, redirect);
+      if (user) {
+        this.loopback.close();
+        return this.enter(user, wrap);
+      }
+      this.stage = { name: 'mail', email: address };
+      return { ok: true, text: 'Откройте письмо и нажмите на ссылку на этом компьютере, пока Nova запущена: вход завершится сам. Если письма нет, проверьте спам' };
+    });
+  }
+
+  async signIn(email: string, password: string): Promise<Result> {
+    return this.attempt(async () => {
       const { auth, wrap } = await passwordKeys(email, password);
-      const user = await this.cloud.signUp(email.trim().toLowerCase(), auth);
-      if (!user) return { ok: true, text: 'Откройте письмо от Supabase, подтвердите почту и войдите. Если письма нет, проверьте спам' };
-      return await this.enter(user, wrap);
+      return this.enter(await this.cloud.signIn(email.trim().toLowerCase(), auth), wrap);
+    });
+  }
+
+  /** Вход через Google или Microsoft в системном браузере. */
+  external(provider: Provider): Promise<Result> {
+    return this.attempt(async () => {
+      if (!(await this.cloud.ping())[provider]) {
+        return { ok: false, text: `Вход через ${provider === 'google' ? 'Google' : 'Microsoft'} не включён в проекте Supabase. Как это сделать, написано в README` };
+      }
+      let verifier = '';
+      const redirect = await this.loopback.open(BROWSER_MINUTES, (reply) =>
+        this.back(reply, async () => {
+          const user = await this.cloud.exchange(reply.get('code') ?? '', verifier);
+          const vault = await this.vault();
+          const mine = this.keyOf(user, vault);
+          if (mine) return this.finish(user, mine, provider);
+          this.stage = { name: 'lock', user, method: provider, fresh: !vault };
+          return done;
+        }),
+      );
+      const login = this.cloud.oauth(provider, redirect);
+      verifier = login.verifier;
+      this.stage = { name: 'browser', email: '' };
+      await shell.openExternal(login.url);
+      return done;
+    });
+  }
+
+  /** Письмо со ссылкой для нового пароля. */
+  recover(email: string): Promise<Result> {
+    const address = email.trim().toLowerCase();
+    return this.attempt(async () => {
+      if (!address.includes('@')) return { ok: false, text: 'Введите почту аккаунта' };
+      const redirect = await this.loopback.open(LINK_MINUTES, (reply) =>
+        this.back(reply, async () => {
+          const user = await this.cloud.fromLink(reply, address);
+          const vault = await this.vault();
+          this.stage = { name: 'reset', user, known: !vault || this.keyOf(user, vault) !== null };
+          return done;
+        }),
+      );
+      await this.cloud.recover(address, redirect);
+      this.stage = { name: 'mail', email: address };
+      return { ok: true, text: 'Если такой аккаунт есть, письмо уже в пути. Откройте ссылку из него на этом компьютере, пока Nova запущена' };
+    });
+  }
+
+  /** Пароль шифрования после входа через Google или Microsoft. */
+  unlock(password: string): Promise<Result> {
+    return this.attempt(async () => {
+      const { stage } = this;
+      if (stage?.name !== 'lock') return later;
+      if (stage.fresh && password.length < MIN_PASSWORD) return tooShort;
+      const { wrap } = await passwordKeys(stage.user.email, password);
+      if (!stage.fresh && !VaultKeys.unwrap(wrap, await this.vault())) return { ok: false, text: 'Пароль шифрования не подошёл' };
+      return this.enter(stage.user, wrap, stage.method);
+    });
+  }
+
+  /**
+   * Новый пароль. Данные в облаке открывает ключ с этого компьютера или ключ
+   * восстановления. Без них остаётся стереть облако и загрузить всё отсюда.
+   */
+  reset(password: string, recoveryKey: string, erase: boolean): Promise<Result> {
+    return this.attempt(async () => {
+      const { stage } = this;
+      if (stage?.name !== 'lock' && stage?.name !== 'reset') return later;
+      if (password.length < MIN_PASSWORD) return tooShort;
+      const { user } = stage;
+      const method = stage.name === 'lock' ? stage.method : 'password';
+      const { auth, wrap } = await passwordKeys(user.email, password);
+      const vault = await this.vault();
+      const keys = this.keyOf(user, vault) ?? (recoveryKey.trim() ? VaultKeys.recover(recoveryKey, vault) : null);
+      if (vault && !keys && recoveryKey.trim()) return { ok: false, text: 'Ключ восстановления не подошёл' };
+      if (vault && !keys && !erase) return { ok: false, text: 'Введите ключ восстановления' };
+      const save = (wrapped: string[]): Promise<null> => this.saveVault(user, wrapped);
+      // Сначала ключ данных, потом пароль: обрыв посередине не закроет доступ.
+      const recovery = VaultKeys.byRecovery(vault);
+      if (keys) await save([...VaultKeys.byPassword(vault), ...keys.pack([wrap], recovery)]);
+      if (stage.name === 'reset') {
+        await this.cloud.setPassword(auth).catch((e: unknown) => {
+          if (!(e instanceof CloudError) || e.code !== 'same_password') throw e;
+        });
+      }
+      if (keys) {
+        await save(keys.pack([wrap], recovery));
+        return this.finish(user, keys, method);
+      }
+      if (vault) await this.eraseCloud(user);
+      this.sync?.reset();
+      return this.enter(user, wrap, method);
+    });
+  }
+
+  /** Человек передумал. */
+  async cancel(): Promise<void> {
+    this.loopback.close();
+    const { stage } = this;
+    this.stage = null;
+    this.message = null;
+    if (stage?.name === 'lock' && !this.store.data.user) await this.cloud.signOut();
+    if (stage?.name === 'reset' && !this.store.data.user) await this.cloud.signOut();
+    this.emit('change');
+  }
+
+  /** Общая обработка ошибок для всех способов входа. */
+  private async attempt(work: () => Promise<Result>): Promise<Result> {
+    this.message = null;
+    try {
+      return await work();
     } catch (e) {
       return { ok: false, text: message(e) };
+    } finally {
+      this.emit('change');
     }
   }
 
-  async signIn(email: string, password: string): Promise<{ ok: boolean; text: string }> {
-    try {
-      const { auth, wrap } = await passwordKeys(email, password);
-      return await this.enter(await this.cloud.signIn(email.trim().toLowerCase(), auth), wrap);
-    } catch (e) {
-      return { ok: false, text: message(e) };
-    }
+  /** Человек вернулся из системного браузера. Возвращает текст для той страницы. */
+  private async back(reply: URLSearchParams, work: () => Promise<Result>): Promise<string> {
+    const result = await this.attempt(async () => {
+      if (reply.has('error') || reply.has('error_code')) throw new CloudError(reply.get('error_code') || reply.get('error') || '', 400);
+      return work();
+    });
+    if (!result.ok && (this.stage?.name === 'mail' || this.stage?.name === 'browser')) this.stage = null;
+    this.message = result.text ? result : null;
+    this.emit('change');
+    this.emit('returned');
+    return result.ok ? 'Готово. Эту вкладку можно закрыть, продолжайте в Nova.' : `${result.text}. Вернитесь в Nova.`;
+  }
+
+  // ---------- Ключ данных ----------
+
+  /** Ключ этого аккаунта, если он есть на компьютере и ещё подходит к облаку. */
+  private keyOf(user: CloudUser, vault: unknown): VaultKeys | null {
+    return vault && this.store.data.user?.id === user.id && this.keys?.fits(vault) ? this.keys : null;
   }
 
   private async vault(): Promise<unknown> {
@@ -143,64 +334,119 @@ export class Account extends EventEmitter<{ change: [] }> {
     return row?.wrapped;
   }
 
-  private async enter(user: CloudUser, wrap: Buffer): Promise<{ ok: boolean; text: string }> {
+  private saveVault(user: CloudUser, wrapped: string[]): Promise<null> {
+    return this.cloud.table('PATCH', `nova_vault?user_id=eq.${user.id}`, { wrapped }, 'return=minimal');
+  }
+
+  private async enter(user: CloudUser, wrap: Buffer, method: Method = 'password'): Promise<Result> {
     try {
       let wrapped = await this.vault();
+      let recovery = '';
       if (!wrapped) {
+        recovery = createRecoveryKey();
+        const fresh = VaultKeys.create();
         // Два устройства могли создать ключ одновременно: побеждает первое.
-        const row = { user_id: user.id, wrapped: [VaultKeys.create().wrap(wrap)] };
+        const row = { user_id: user.id, wrapped: fresh.pack([wrap], [fresh.wrapForRecovery(recovery)]) };
         await this.cloud.table('POST', 'nova_vault', row, 'resolution=ignore-duplicates,return=minimal');
         wrapped = await this.vault();
+        if (!VaultKeys.recover(recovery, wrapped)) recovery = '';
       }
       const keys = VaultKeys.unwrap(wrap, wrapped);
-      if (!keys) throw new Error('Вход выполнен, но данные в облаке зашифрованы другим паролем');
-      if (this.store.data.user?.id !== user.id) this.sync?.reset();
-      await this.secrets.set(VAULT, keys.root.toString('base64'));
-      this.keys = keys;
+      if (!keys) {
+        // Пароль шифрования меняли, когда входили через Google или Microsoft.
+        this.stage = { name: 'lock', user, method, fresh: false };
+        return { ok: false, text: 'Вход выполнен, но данные в облаке зашифрованы другим паролем. Введите его' };
+      }
+      if (recovery) this.recovery = recovery;
+      return await this.finish(user, keys, method);
     } catch (e) {
       await this.cloud.signOut();
-      return { ok: false, text: message(e) };
+      throw e;
     }
-    this.store.data.user = user;
+  }
+
+  private async finish(user: CloudUser, keys: VaultKeys, method: Method): Promise<Result> {
+    // Другой ключ данных: в облаке всё начато заново, объединяемся с ним как в первый раз.
+    if (this.store.data.user?.id !== user.id || !this.keys?.root.equals(keys.root)) this.sync?.reset();
+    await this.secrets.set(VAULT, keys.root.toString('base64'));
+    this.keys = keys;
+    this.stage = null;
+    this.error = '';
+    this.store.data = { ...this.store.data, user, method };
     this.changed();
     void this.syncNow();
-    return { ok: true, text: '' };
+    return done;
   }
 
   async signOut(): Promise<void> {
     await this.syncNow();
     await this.cloud.signOut();
+    await this.leave();
+  }
+
+  /** Забывает аккаунт на этом компьютере. Закладки, история и пароли остаются. */
+  private async leave(): Promise<void> {
     await this.secrets.set(VAULT, '');
     this.keys = null;
+    this.stage = null;
+    this.recovery = '';
+    this.message = null;
     this.sync?.reset();
     this.error = '';
-    this.store.data = { ...this.store.data, user: null, lastSync: 0 };
+    this.store.data = { ...this.store.data, user: null, method: 'password', lastSync: 0 };
     this.changed();
   }
 
-  async setPassword(current: string, next: string): Promise<{ ok: boolean; text: string }> {
-    const { user } = this.store.data;
-    if (!user || !this.keys) return { ok: false, text: 'Сначала войдите в аккаунт' };
-    if (next.length < MIN_PASSWORD) return { ok: false, text: `Пароль должен быть не короче ${MIN_PASSWORD} символов` };
-    try {
+  setPassword(current: string, next: string): Promise<Result> {
+    return this.attempt(async () => {
+      const { user, method } = this.store.data;
+      const { keys } = this;
+      if (!user || !keys) return later;
+      if (next.length < MIN_PASSWORD) return tooShort;
       const old = await passwordKeys(user.email, current);
       const fresh = await passwordKeys(user.email, next);
-      await this.cloud.signIn(user.email, old.auth);
-      const save = (keys: Buffer[]): Promise<null> =>
-        this.cloud.table('PATCH', `nova_vault?user_id=eq.${user.id}`, { wrapped: keys.map((k) => this.keys!.wrap(k)) }, 'return=minimal');
+      if (method === 'password') await this.cloud.signIn(user.email, old.auth);
+      const vault = await this.vault();
+      const recovery = VaultKeys.byRecovery(vault);
+      if (method !== 'password') {
+        // Пароль шифрования сервер не знает, поэтому проверяем его сами.
+        if (!VaultKeys.unwrap(old.wrap, vault)) return { ok: false, text: 'Текущий пароль шифрования не подошёл' };
+        await this.saveVault(user, keys.pack([fresh.wrap], recovery));
+        return { ok: true, text: 'Пароль шифрования изменён' };
+      }
       // Пока меняется пароль, подходят оба: обрыв связи не закроет доступ к данным.
-      await save([old.wrap, fresh.wrap]);
+      await this.saveVault(user, keys.pack([old.wrap, fresh.wrap], recovery));
       try {
-        await this.cloud.setPassword(old.auth, fresh.auth);
+        await this.cloud.setPassword(fresh.auth, old.auth);
       } catch (e) {
-        if (e instanceof CloudError && e.code !== 'network') await save([old.wrap]);
+        if (e instanceof CloudError && e.code !== 'network') await this.saveVault(user, keys.pack([old.wrap], recovery));
         throw e;
       }
-      await save([fresh.wrap]);
+      await this.saveVault(user, keys.pack([fresh.wrap], recovery));
       return { ok: true, text: 'Пароль изменён' };
-    } catch (e) {
-      return { ok: false, text: message(e) };
-    }
+    });
+  }
+
+  /** Прежний ключ восстановления перестаёт работать. */
+  newRecoveryKey(): Promise<Result> {
+    return this.attempt(async () => {
+      const { user } = this.store.data;
+      if (!user || !this.keys) return later;
+      const key = createRecoveryKey();
+      await this.saveVault(user, [...VaultKeys.byPassword(await this.vault()), ...this.keys.pack([], [this.keys.wrapForRecovery(key)])]);
+      this.recovery = key;
+      return done;
+    });
+  }
+
+  forgetRecovery(): void {
+    this.recovery = '';
+    this.emit('change');
+  }
+
+  private async eraseCloud(user: CloudUser): Promise<void> {
+    await this.cloud.table('DELETE', `nova_items?user_id=eq.${user.id}`, undefined, 'return=minimal');
+    await this.cloud.table('DELETE', `nova_vault?user_id=eq.${user.id}`, undefined, 'return=minimal');
   }
 
   /** Стирает всё в облаке и выходит. На компьютере данные остаются. */
@@ -209,14 +455,33 @@ export class Account extends EventEmitter<{ change: [] }> {
     if (!user) return null;
     try {
       await this.running;
-      await this.cloud.table('DELETE', `nova_items?user_id=eq.${user.id}`, undefined, 'return=minimal');
-      await this.cloud.table('DELETE', `nova_vault?user_id=eq.${user.id}`, undefined, 'return=minimal');
+      await this.eraseCloud(user);
     } catch (e) {
       return message(e);
     }
     this.keys = null;
     await this.signOut();
     return null;
+  }
+
+  /** Удаляет сам аккаунт. На компьютере данные остаются. */
+  remove(password: string): Promise<Result> {
+    return this.attempt(async () => {
+      const { user, method } = this.store.data;
+      if (!user) return later;
+      await this.running;
+      if (method === 'password') await this.cloud.signIn(user.email, (await passwordKeys(user.email, password)).auth);
+      this.keys = null;
+      try {
+        await this.cloud.deleteUser();
+      } catch (e) {
+        const root = await this.secrets.get(VAULT);
+        if (root) this.keys = new VaultKeys(Buffer.from(root, 'base64'));
+        throw e;
+      }
+      await this.leave();
+      return { ok: true, text: 'Аккаунт удалён. Данные на этом компьютере остались' };
+    });
   }
 
   setKind(kind: SyncKind, on: boolean): void {
@@ -268,7 +533,7 @@ export class Account extends EventEmitter<{ change: [] }> {
   }
 
   private sources(): Record<SyncKind, Source> {
-    const { settings, bookmarks, history, passwords } = this;
+    const { settings, bookmarks, history, passwords, extensions } = this;
     return {
       setting: {
         deletes: false,
@@ -318,9 +583,19 @@ export class Account extends EventEmitter<{ change: [] }> {
           ),
         write: (items) => passwords.merge(items),
       },
+      extension: {
+        deletes: true,
+        intact: extensions.sharedIntact,
+        read: () => new Map([...extensions.sharedList()].map(([id, { name, time }]) => [id, { value: { name }, time }])),
+        write: (items) => extensions.mergeShared(items),
+      },
     };
   }
 }
+
+const done: Result = { ok: true, text: '' };
+const later: Result = { ok: false, text: 'Сначала войдите в аккаунт' };
+const tooShort: Result = { ok: false, text: `Пароль должен быть не короче ${MIN_PASSWORD} символов` };
 
 const message = (e: unknown): string => {
   if (!(e instanceof CloudError)) console.error('Аккаунт:', e instanceof Error ? e.message : 'ошибка');

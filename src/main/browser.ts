@@ -46,8 +46,8 @@ export class Browser {
   readonly proxy = new ProxyManager(this.web, this.via, this.service, this.settings, this.secrets, this.tabs);
   readonly passwords = new Passwords(this.secrets, this.settings, this.tabs);
   readonly importer = new Importer(this.bookmarks, this.history, this.passwords);
-  readonly account = new Account(this.service, this.secrets, this.settings, this.bookmarks, this.history, this.passwords);
   readonly extensions = new Extensions(this.web, this.via, this.service, this.tabs, () => this.shell.win);
+  readonly account = new Account(this.service, this.secrets, this.settings, this.bookmarks, this.history, this.passwords, this.extensions);
   readonly shell: BrowserWindowShell;
   private find: { active: number; total: number } | null = null;
   private pending: NodeJS.Timeout | null = null;
@@ -121,6 +121,11 @@ export class Browser {
     });
     this.passwords.on('offer', () => this.touch());
     this.account.on('change', () => this.sendPages('settings', 'settings'));
+    this.account.on('returned', () => {
+      this.openInternal('settings', 'account');
+      if (this.shell.win.isMinimized()) this.shell.win.restore();
+      this.shell.win.focus();
+    });
     this.adblock.on('change', () => this.sendPages('settings', 'settings'));
     this.safeBrowsing.on('change', () => {
       this.touch();

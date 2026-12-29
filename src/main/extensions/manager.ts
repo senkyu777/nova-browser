@@ -59,6 +59,10 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
   private readonly store = new JsonStore<Record<string, Saved>>('extensions', {}, (raw, d) =>
     typeof raw === 'object' && raw !== null ? (raw as Record<string, Saved>) : d,
   );
+  /** Список из магазина, общий для всех компьютеров с этим аккаунтом. */
+  private readonly shared = new JsonStore<Record<string, { name: string; time: number }>>('extension-list', {}, (raw, d) =>
+    typeof raw === 'object' && raw !== null ? (raw as Record<string, { name: string; time: number }>) : d,
+  );
   private readonly root = join(app.getPath('userData'), 'Extensions');
   private readonly main: Realm;
   /** Вкладки с прокси. Создаётся, только когда прокси настроен. */
@@ -76,6 +80,7 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
     private readonly window: () => BaseWindow,
   ) {
     super();
+    if (!this.shared.intact) for (const e of Object.values(this.store.data)) if (e.source === 'store') this.share(e.id, e.name);
     this.main = this.realm(web);
     // Вызовы для панели из другого сеанса: Nova рисует значки сама.
     ipcMain.removeHandler('crx-msg-remote');
@@ -171,6 +176,39 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
 
   find(id: string): ExtensionInfo | undefined {
     return this.list().find((e) => e.id === id);
+  }
+
+  private share(id: string, name: string): void {
+    this.shared.data[id] = { name, time: Date.now() };
+    this.shared.save();
+  }
+
+  /** Для синхронизации. Сами расширения не передаются, только их список. */
+  get sharedIntact(): boolean {
+    return this.shared.intact;
+  }
+  sharedList(): Map<string, { name: string; time: number }> {
+    return new Map(Object.entries(this.shared.data));
+  }
+  /** Удаление на другом компьютере убирает расширение из списка, но здесь его не удаляет. */
+  mergeShared(items: { key: string; value: unknown; time: number }[]): void {
+    for (const { key, value, time } of items) {
+      if (value === null) delete this.shared.data[key];
+      else if (isExtensionId(key)) this.shared.data[key] = { name: String((value as { name?: unknown }).name ?? '').slice(0, 100), time };
+    }
+    this.shared.save();
+    this.emit('change');
+  }
+  others(): { id: string; name: string }[] {
+    return Object.entries(this.shared.data)
+      .filter(([id]) => !this.get(id))
+      .map(([id, { name }]) => ({ id, name: name || id }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+  forgetShared(id: string): void {
+    delete this.shared.data[id];
+    this.shared.save();
+    this.emit('change');
   }
 
   private get(id: string): Saved | undefined {
@@ -360,6 +398,7 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
         return problem;
       }
       this.store.data[id] = e;
+      this.share(id, e.name);
       this.changed();
       return null;
     } catch (e) {
@@ -402,6 +441,8 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
     if (!e) return;
     this.unload(id);
     delete this.store.data[id];
+    delete this.shared.data[id];
+    this.shared.save();
     this.changed();
     for (const s of [this.web, this.via]) await s.clearStorageData({ origin: `chrome-extension://${id}` }).catch(() => {});
     // Папку пользователя не трогаем, удаляем только то, что скачали сами.

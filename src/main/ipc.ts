@@ -150,6 +150,7 @@ export function installIpc(b: Browser): void {
     geminiKey: b.assistant.hasKey,
     account: b.account.view(),
     extensions: b.extensions.list(),
+    otherExtensions: b.extensions.others(),
     passwords: { list: b.passwords.list(), never: b.passwords.never, lost: b.passwords.lost },
     adblock: { ready: b.adblock.ready, error: b.adblock.error, updatedAt: b.adblock.updatedAt },
     version: {
@@ -289,6 +290,8 @@ export function installIpc(b: Browser): void {
         return filePaths[0] ? b.extensions.installFromFolder(filePaths[0]) : null;
       },
       extensionUpdate: () => b.extensions.update(),
+      extensionInstall: (_t, id: string) => b.extensions.installFromStore(str(id)),
+      extensionForget: (_t, id: string) => b.extensions.forgetShared(str(id)),
       extensionEnable: (_t, id: string, on: boolean) => b.extensions.setEnabled(str(id), on === true),
       extensionRemove: async (_t, id: string) => void (await b.extensions.askRemove(str(id))),
       extensionApprove: (_t, id: string) => b.extensions.approve(str(id)),
@@ -299,7 +302,7 @@ export function installIpc(b: Browser): void {
       importPasswords: () => b.importer.takePasswords(b.shell.win),
       importDropFile: () => b.importer.dropFile(),
       importExtensions: (_t, browser: string, profile: string) => b.importer.extensions(str(browser), str(profile)),
-      importInstall: (_t, id: string) => b.extensions.installFromStore(str(id)),
+
       importSearch: (tab, name: string) => open(tab, `${STORE}/search/${encodeURIComponent(str(name))}`, true),
       importOpen: (_t, url: string) => {
         if (/^https:/i.test(str(url))) b.tabs.create({ url });
@@ -307,6 +310,20 @@ export function installIpc(b: Browser): void {
       accountProject: (_t, url: string, key: string) => b.account.setProject(str(url), str(key)),
       accountCreate: (_t, email: string, password: string) => b.account.signUp(str(email), str(password)),
       accountEnter: (_t, email: string, password: string) => b.account.signIn(str(email), str(password)),
+      accountExternal: (_t, provider: string) => b.account.external(provider === 'azure' ? 'azure' : 'google'),
+      accountRecover: (_t, email: string) => b.account.recover(str(email)),
+      accountUnlock: (_t, password: string) => b.account.unlock(str(password)),
+      accountReset: (_t, password: string, key: string, erase: boolean) => b.account.reset(str(password), str(key), erase === true),
+      accountCancel: () => b.account.cancel(),
+      accountDelete: (_t, password: string) => b.account.remove(str(password)),
+      accountRecoveryKey: () => b.account.newRecoveryKey(),
+      accountRecoverySaved: () => b.account.forgetRecovery(),
+      accountRecoveryFile: async () => {
+        const { recovery, email } = b.account.view();
+        if (!recovery) return;
+        const { filePath } = await dialog.showSaveDialog(b.shell.win, { defaultPath: 'Ключ восстановления Nova.txt', filters: [{ name: 'Текст', extensions: ['txt'] }] });
+        if (filePath) await writeFile(filePath, `Ключ восстановления Nova\r\nАккаунт: ${email}\r\n${recovery}\r\n\r\nОн открывает ваши данные в облаке, если вы забудете пароль. Никому его не показывайте.\r\n`);
+      },
       accountLeave: () => b.account.signOut(),
       accountSync: () => b.account.syncNow(),
       accountWipe: () => b.account.wipe(),

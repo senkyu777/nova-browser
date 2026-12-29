@@ -56,3 +56,11 @@ revoke all on public.nova_vault, public.nova_items from anon, authenticated;
 revoke all on sequence public.nova_rev from anon, authenticated;
 grant select, insert, update, delete on public.nova_vault, public.nova_items to authenticated;
 grant usage on sequence public.nova_rev to authenticated;
+
+-- Удаление аккаунта самим пользователем. Его записи удаляются вместе с ним.
+create or replace function public.nova_delete_me() returns void
+language sql security definer set search_path = '' as $$
+  delete from auth.users where id = (select auth.uid());
+$$;
+revoke all on function public.nova_delete_me() from public, anon;
+grant execute on function public.nova_delete_me() to authenticated;

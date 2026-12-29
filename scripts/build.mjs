@@ -42,6 +42,10 @@ const extensionsPreloadPath = {
 const common = { bundle: true, logLevel: 'warning', legalComments: 'none', absWorkingDir: root, metafile: true };
 const results = [];
 
+// Адрес проекта Supabase и репозитория с обновлениями. Секретные ключи сюда класть нельзя.
+const config = JSON.parse(await readFile(join(root, 'nova.config.json'), 'utf8'));
+if (config.supabase.key.startsWith('sb_secret_')) throw new Error('В nova.config.json секретный ключ Supabase. Нужен publishable');
+
 await rm(dist, { recursive: true, force: true });
 await mkdir(dist, { recursive: true });
 
@@ -53,6 +57,7 @@ results.push(await build({
   format: 'cjs',
   target: 'node24',
   external: ['electron'],
+  define: { NOVA_CONFIG: JSON.stringify(config) },
   plugins: [adblockPreloadPath, extensionsPreloadPath],
 }));
 

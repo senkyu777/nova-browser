@@ -55,12 +55,29 @@ export interface Settings {
   fillPasswords: boolean;
 }
 
-export const SYNC_KINDS = ['bookmark', 'history', 'setting', 'theme', 'password'] as const;
+export const SYNC_KINDS = ['bookmark', 'history', 'setting', 'theme', 'password', 'extension'] as const;
 export type SyncKind = (typeof SYNC_KINDS)[number];
 
 export interface AccountView {
   /** Адрес проекта Supabase, пустой, если он не подключён. */
   project: string;
+  /** Проект задан при сборке Nova, настраивать его не нужно. */
+  builtIn: boolean;
+  /**
+   * mail: ждём нажатия на ссылку в письме. browser: ждём входа в системном браузере.
+   * lock: вход выполнен, нужен пароль шифрования. reset: нужен новый пароль.
+   */
+  stage: '' | 'mail' | 'browser' | 'lock' | 'reset';
+  /** lock: данных в облаке ещё нет, пароль шифрования нужно придумать. */
+  fresh: boolean;
+  /** reset: ключ данных есть на этом компьютере, ключ восстановления не нужен. */
+  known: boolean;
+  /** Вход через Google или Microsoft: пароль нужен только для шифрования. */
+  external: boolean;
+  /** Новый ключ восстановления, пока человек его не сохранил. */
+  recovery: string;
+  /** Чем закончился вход в системном браузере. */
+  message: { ok: boolean; text: string } | null;
   email: string;
   signedIn: boolean;
   /** Сеанс закончился, нужно войти снова. */
@@ -237,6 +254,8 @@ export interface SettingsView {
   account: AccountView;
   passwords: { list: LoginInfo[]; never: string[]; lost: boolean };
   extensions: ExtensionInfo[];
+  /** Стоят на других компьютерах, но не здесь. */
+  otherExtensions: { id: string; name: string }[];
   adblock: { ready: boolean; error: string | null; updatedAt: number | null };
   version: { app: string; chromium: string; electron: string };
 }

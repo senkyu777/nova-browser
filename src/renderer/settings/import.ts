@@ -202,7 +202,7 @@ function extensionList(page: Page): Child[] {
           : 'Из магазина Edge. Nova ставит расширения из Chrome Web Store, поищите его там по названию.';
     const install = (): Promise<void> =>
       work(page, async () => {
-        const answer = await call<string | null>('importInstall', e.id);
+        const answer = await call<string | null>('extensionInstall', e.id);
         if (answer && answer !== 'cancelled') installed.set(e.id, answer);
         else installed.delete(e.id);
         await page.refresh();

@@ -1,4 +1,5 @@
 import type { Session } from 'electron';
+import { createHash, randomBytes } from 'node:crypto';
 import type { SecretStore } from '../secrets';
 
 const REFRESH = 'cloud-refresh';
@@ -32,6 +33,14 @@ const TEXTS: Record<string, string> = {
   '42P01': 'В проекте нет таблиц Nova. Выполните SQL из настроек аккаунта',
   '42501': 'Нет доступа к таблицам. Выполните SQL из настроек аккаунта ещё раз',
   expired: 'Сеанс закончился. Войдите снова',
+  otp_expired: 'Ссылка из письма устарела или уже использована. Запросите новую',
+  access_denied: 'Вход отменён',
+  flow_state_expired: 'Вход занял слишком много времени. Попробуйте ещё раз',
+  flow_state_not_found: 'Вход устарел. Попробуйте ещё раз',
+  provider_email_needs_verification: 'Сервис не подтвердил вашу почту. Проверьте её и попробуйте снова',
+  email_address_not_authorized: 'Встроенная почта Supabase пишет только участникам проекта. Подключите в проекте свой SMTP',
+  PGRST202: 'В проекте нет функции удаления. Выполните SQL из настроек аккаунта ещё раз',
+  foreign: 'Ссылка из письма относится к другому аккаунту',
 };
 
 function describe(code: string, status: number): string {
@@ -46,6 +55,7 @@ export interface Project {
   url: string;
   key: string;
 }
+export type Provider = 'google' | 'azure';
 export interface CloudUser {
   id: string;
   email: string;
@@ -56,7 +66,11 @@ interface TokenReply {
   refresh_token?: string;
   expires_in?: number;
   user?: { id: string; email?: string };
+  /** Пустой список: такой аккаунт уже есть, Supabase не говорит об этом прямо. */
+  identities?: unknown[];
 }
+
+const query = (redirect: string): string => `redirect_to=${encodeURIComponent(redirect)}`;
 
 /** Проверяет адрес и ключ проекта. Секретный ключ давать браузеру нельзя. */
 export function checkProject(url: string, key: string): Project | string {
@@ -134,15 +148,56 @@ export class Supabase {
     return data as T;
   }
 
-  /** Проверка проекта при настройке. */
-  async ping(): Promise<void> {
-    await this.send('/auth/v1/settings', {});
+  /** Проверка проекта. Возвращает включённые в нём способы входа. */
+  async ping(): Promise<Partial<Record<string, boolean>>> {
+    return (await this.send<{ external?: Record<string, boolean> } | null>('/auth/v1/settings', {}))?.external ?? {};
   }
 
-  /** null: нужно подтвердить почту. */
-  async signUp(email: string, password: string): Promise<CloudUser | null> {
-    const reply = await this.send<TokenReply>('/auth/v1/signup', { method: 'POST', body: { email, password } });
-    return reply.access_token ? this.accept(reply) : null;
+  /** null: нужно подтвердить почту. Повторный вызов отправляет письмо ещё раз. */
+  async signUp(email: string, password: string, redirect: string): Promise<CloudUser | null> {
+    const reply = await this.send<TokenReply>(`/auth/v1/signup?${query(redirect)}`, { method: 'POST', body: { email, password } });
+    if (reply.access_token) return this.accept(reply);
+    if (reply.identities?.length === 0) throw new CloudError('user_already_exists', 422);
+    return null;
+  }
+
+  /** Письмо со ссылкой для нового пароля. Есть ли такой аккаунт, сервер не сообщает. */
+  async recover(email: string, redirect: string): Promise<void> {
+    await this.send(`/auth/v1/recover?${query(redirect)}`, { method: 'POST', body: { email } });
+  }
+
+  /**
+   * Сеанс из ссылки в письме. Письма идут без PKCE: с ним Supabase принимает
+   * ссылку только первые пять минут. Поэтому проверяем, чей это сеанс.
+   */
+  async fromLink(reply: URLSearchParams, email: string): Promise<CloudUser> {
+    const access_token = reply.get('access_token') ?? '';
+    const user = await this.send<{ id: string; email?: string }>('/auth/v1/user', { token: access_token });
+    if (user.email?.toLowerCase() !== email) throw new CloudError('foreign', 403);
+    return this.accept({ access_token, refresh_token: reply.get('refresh_token') ?? '', expires_in: Number(reply.get('expires_in')) || 3600, user });
+  }
+
+  /** Адрес входа через Google или Microsoft и проверка, без которой ответ не примут. */
+  oauth(provider: Provider, redirect: string): { url: string; verifier: string } {
+    const verifier = randomBytes(48).toString('base64url');
+    const params = new URLSearchParams({
+      provider,
+      redirect_to: redirect,
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+      code_challenge_method: 's256',
+      ...(provider === 'azure' ? { scopes: 'email' } : {}),
+    });
+    return { url: `${this.project().url}/auth/v1/authorize?${params}`, verifier };
+  }
+
+  async exchange(auth_code: string, code_verifier: string): Promise<CloudUser> {
+    return this.accept(await this.send('/auth/v1/token?grant_type=pkce', { method: 'POST', body: { auth_code, code_verifier } }));
+  }
+
+  /** Удаляет аккаунт вместе со всеми его данными на сервере. */
+  async deleteUser(): Promise<void> {
+    await this.table('POST', 'rpc/nova_delete_me', {});
+    await this.forget();
   }
 
   async signIn(email: string, password: string): Promise<CloudUser> {
@@ -179,11 +234,12 @@ export class Supabase {
     }
   }
 
-  async setPassword(current: string, password: string): Promise<void> {
+  /** current не нужен сразу после ссылки из письма. */
+  async setPassword(password: string, current?: string): Promise<void> {
     await this.send('/auth/v1/user', {
       method: 'PUT',
       token: await this.token(),
-      body: { password, current_password: current },
+      body: { password, ...(current === undefined ? {} : { current_password: current }) },
     });
   }
 

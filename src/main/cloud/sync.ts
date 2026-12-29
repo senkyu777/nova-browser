@@ -196,7 +196,7 @@ export class Sync {
       batches.get(row.kind)!.push({ id: row.id, key, value, time: row.time });
     }
     // Темы раньше настроек: настройка может ссылаться на новую тему.
-    for (const kind of ['theme', 'setting', 'bookmark', 'password', 'history'] as const) {
+    for (const kind of ['theme', 'setting', 'bookmark', 'password', 'history', 'extension'] as const) {
       const items = batches.get(kind);
       if (!items) continue;
       this.sources[kind].write(items);
