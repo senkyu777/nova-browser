@@ -14,7 +14,7 @@ import type { AiMessage, AiTheme } from '../../shared/types';
 import { confirmDialog } from '../shared/confirm';
 import { h } from '../shared/dom';
 import { call } from '../shared/page';
-import { button, iconButton, keyForm, note, section, trash, type Child, type Page } from './ui';
+import { button, choice, iconButton, keyForm, note, section, trash, type Child, type Page } from './ui';
 
 /** Тема, которую сейчас создают или меняют. Живёт, пока открыта страница настроек. */
 let draft: { id: string | null; name: string; palette: Palette } | null = null;
@@ -38,17 +38,7 @@ function preview(palette: Palette): HTMLElement {
 
 function themeCard(t: Theme, page: Page, own: boolean): HTMLElement {
   const chosen = page.view.settings.theme === t.id;
-  const card = h(
-    'button',
-    {
-      class: 'level theme',
-      role: 'radio',
-      'aria-checked': String(chosen),
-      onclick: () => void call('update', { theme: t.id }),
-    },
-    preview(t.palette),
-    h('b', {}, t.name),
-  );
+  const card = choice(chosen, () => void call('update', { theme: t.id }), [preview(t.palette), h('b', {}, t.name)], 'theme');
   if (!own) return card;
   return h(
     'div',
@@ -113,12 +103,7 @@ export function themes(page: Page): Child[] {
 export function styles(page: Page): Child[] {
   const { style, theme } = page.view.settings;
   const card = (s: StyleName): HTMLElement =>
-    h(
-      'button',
-      { class: 'level', role: 'radio', 'aria-checked': String(style === s), onclick: () => void call('style', s) },
-      h('b', {}, STYLES[s].title),
-      h('span', {}, STYLES[s].hint),
-    );
+    choice(style === s, () => void call('style', s), [h('b', {}, STYLES[s].title), h('span', {}, STYLES[s].hint)]);
   const standard = style === 'standard' && theme === THEMES[0]!.id;
   const reset = button('Сбросить до стандартного браузера', () => void call('resetLook'));
   reset.disabled = standard;

@@ -1,7 +1,7 @@
 import type { ExtensionInfo } from '../../shared/types';
 import { h, icon, toggle } from '../shared/dom';
 import { call } from '../shared/page';
-import { button, group, note, section, trash, type Child, type Page } from './ui';
+import { blocks, button, group, note, section, trash, type Child, type Page } from './ui';
 
 let message = '';
 let bad = false;
@@ -25,7 +25,7 @@ async function run(page: Page, method: string, done = '', ...args: string[]): Pr
 export function extensions(page: Page): Child[] {
   const list = page.view.extensions;
   const others = page.view.otherExtensions;
-  return [
+  const main = [
     section(
       'Расширения',
       h('p', {}, 'Nova запускает расширения Chrome. Работают не все: Electron поддерживает только часть их возможностей. О том, что не заработает, Nova скажет перед установкой.'),
@@ -45,25 +45,26 @@ export function extensions(page: Page): Child[] {
       ),
     ),
     section('Установленные', ...(list.length ? list.map((e) => card(e)) : [h('p', {}, 'Пока ничего не установлено.')])),
-    others.length
-      ? section(
-          'С других ваших компьютеров',
-          h('p', {}, 'Перед установкой Nova покажет разрешения.'),
-          group(
-            ...others.map((e) =>
-              h(
-                'div',
-                { class: 'item' },
-                icon('puzzle'),
-                h('div', { class: 'grow name' }, e.name),
-                button('Установить', () => void run(page, 'extensionInstall', '', e.id)),
-                trash(`Убрать ${e.name} из списка`, () => void call('extensionForget', e.id)),
-              ),
+  ];
+  const elsewhere = others.length
+    ? section(
+        'С других ваших компьютеров',
+        h('p', {}, 'Перед установкой Nova покажет разрешения.'),
+        group(
+          ...others.map((e) =>
+            h(
+              'div',
+              { class: 'item' },
+              icon('puzzle'),
+              h('div', { class: 'grow name' }, e.name),
+              button('Установить', () => void run(page, 'extensionInstall', '', e.id)),
+              trash(`Убрать ${e.name} из списка`, () => void call('extensionForget', e.id)),
             ),
           ),
-        )
-      : null,
-  ];
+        ),
+      )
+    : null;
+  return blocks(main, [elsewhere]);
 }
 
 function card(e: ExtensionInfo): HTMLElement {

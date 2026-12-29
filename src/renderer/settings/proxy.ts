@@ -2,7 +2,7 @@ import { PROXY_LABELS } from '../../shared/labels';
 import { PROXY_MODES, type ProxyServer } from '../../shared/types';
 import { h } from '../shared/dom';
 import { call } from '../shared/page';
-import { button, group, note, row, section, trash, type Child, type Page } from './ui';
+import { blocks, button, choice, group, note, row, section, trash, type Child, type Page } from './ui';
 
 type Result = { ok: boolean; text: string };
 
@@ -23,79 +23,71 @@ export function proxy(page: Page): Child[] {
   const names = Object.keys(sites).sort();
   const site = h('input', { class: 'field', placeholder: 'example.com', 'aria-label': 'Сайт для прокси' });
 
-  return [
-    section(
-      'Прокси',
-      h(
-        'div',
-        { class: 'levels', role: 'radiogroup', 'aria-label': 'Режим прокси' },
-        ...PROXY_MODES.map((m) =>
-          h(
-            'button',
-            {
-              class: 'level',
-              role: 'radio',
-              'aria-checked': String(m === mode),
-              onclick: () =>
-                void call<string | null>('proxyMode', m).then((problem) => {
-                  modeNote = problem ?? '';
-                  page.render();
-                }),
-            },
-            h('b', {}, PROXY_LABELS[m].title),
-            h('span', {}, PROXY_LABELS[m].hint),
-          ),
+  const modes = section(
+    'Прокси',
+    h(
+      'div',
+      { class: 'levels', role: 'radiogroup', 'aria-label': 'Режим прокси' },
+      ...PROXY_MODES.map((m) =>
+        choice(
+          m === mode,
+          () =>
+            void call<string | null>('proxyMode', m).then((problem) => {
+              modeNote = problem ?? '';
+              page.render();
+            }),
+          [h('b', {}, PROXY_LABELS[m].title), h('span', {}, PROXY_LABELS[m].hint)],
         ),
       ),
-      note(modeNote, true),
-      h(
-        'p',
-        { class: 'note' },
-        'Вкладка с прокси светится. Cookie и входы на сайты у таких вкладок свои, отдельно от обычных.',
-      ),
     ),
-    connection(page, server),
-    section(
-      'Сайты через прокси',
-      h(
-        'p',
-        {},
-        'Сюда попадают сайты, которые не открылись напрямую, но открылись через прокси: в следующий раз их вкладка ' +
-          'сразу пойдёт через него. Через неделю Nova снова попробует прямое соединение. Сайты, которые вы добавили ' +
-          'сами, остаются. Список действует в режиме «Авто».',
-      ),
-      h(
-        'form',
-        {
-          class: 'form',
-          onsubmit: (e: Event) => {
-            e.preventDefault();
-            void call<string | null>('proxySite', site.value, true).then((problem) => {
-              siteNote = problem ?? '';
-              if (!problem) site.value = '';
-              page.render();
-            });
-          },
+    note(modeNote, true),
+    h(
+      'p',
+      { class: 'note' },
+      'Вкладка с прокси светится. Cookie и входы на сайты у таких вкладок свои, отдельно от обычных.',
+    ),
+  );
+  const listed = section(
+    'Сайты через прокси',
+    h(
+      'p',
+      {},
+      'Сюда попадают сайты, которые не открылись напрямую, но открылись через прокси: в следующий раз их вкладка ' +
+        'сразу пойдёт через него. Через неделю Nova снова попробует прямое соединение. Сайты, которые вы добавили ' +
+        'сами, остаются. Список действует в режиме «Авто».',
+    ),
+    h(
+      'form',
+      {
+        class: 'form',
+        onsubmit: (e: Event) => {
+          e.preventDefault();
+          void call<string | null>('proxySite', site.value, true).then((problem) => {
+            siteNote = problem ?? '';
+            if (!problem) site.value = '';
+            page.render();
+          });
         },
-        site,
-        h('button', { class: 'btn' }, 'Добавить'),
-      ),
-      note(siteNote, true),
-      names.length
-        ? h(
-            'div',
-            { class: 'group', style: 'margin-top:12px' },
-            ...names.map((name) => {
-              return row(
-                name,
-                sites[name]!.manual ? 'Добавлен вами.' : 'Добавлен автоматически.',
-                trash(`Убрать ${name}`, () => void call('proxySite', name, false)),
-              );
-            }),
-          )
-        : null,
+      },
+      site,
+      h('button', { class: 'btn' }, 'Добавить'),
     ),
-  ];
+    note(siteNote, true),
+    names.length
+      ? h(
+          'div',
+          { class: 'group', style: 'margin-top:12px' },
+          ...names.map((name) => {
+            return row(
+              name,
+              sites[name]!.manual ? 'Добавлен вами.' : 'Добавлен автоматически.',
+              trash(`Убрать ${name}`, () => void call('proxySite', name, false)),
+            );
+          }),
+        )
+      : null,
+  );
+  return blocks([modes], [connection(page, server)], [listed]);
 }
 
 function connection(page: Page, server: ProxyServer | null): HTMLElement {

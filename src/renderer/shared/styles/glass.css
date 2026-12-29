@@ -33,6 +33,7 @@ dialog {
 
 .group,
 .level,
+.with-nav section,
 #search,
 #recent {
   background: linear-gradient(160deg, color-mix(in srgb, var(--text) 9%, transparent), color-mix(in srgb, var(--text) 3%, transparent));
@@ -44,8 +45,7 @@ dialog {
 }
 .btn:not(.primary):not(.quiet),
 .field,
-.chip,
-.with-nav nav a[aria-current] {
+.chip {
   background: color-mix(in srgb, var(--text) 9%, transparent);
   box-shadow: var(--sheen);
 }

@@ -18,6 +18,6 @@ export const STYLES: Record<StyleName, StyleInfo> = {
   neon: { title: 'Неон', hint: 'Тонкие светящиеся контуры.', radius: 6 },
   retro: { title: 'Ретро', hint: 'Прямые углы и объёмные кнопки.', radius: 0 },
   paper: { title: 'Бумага', hint: 'Книжный шрифт и тонкие линии.', radius: 3 },
-  minimal: { title: 'Минимал', hint: 'Без рамок, теней и свечения.', radius: 8 },
+  minimal: { title: 'Минимал', hint: 'Без рамок и теней, только цвет.', radius: 8 },
 };
 export const STYLE_NAMES = Object.keys(STYLES) as StyleName[];

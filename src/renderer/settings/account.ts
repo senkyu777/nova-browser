@@ -3,7 +3,7 @@ import schema from '../../../supabase/schema.sql';
 import { confirmDialog } from '../shared/confirm';
 import { h, toggle } from '../shared/dom';
 import { call, dayLabel, timeLabel } from '../shared/page';
-import { button, group, iconButton, note, row, section, trash, type Child, type Page } from './ui';
+import { blocks, button, group, iconButton, note, row, section, trash, type Child, type Page } from './ui';
 
 type Result = { ok: boolean; text: string };
 
@@ -74,8 +74,8 @@ export function account(page: Page): Child[] {
   const key = a.recovery ? [recoveryKey(page)] : [];
   if (waits) return [waiting(page)];
   if (a.stage === 'lock' || a.stage === 'reset') return [unlocking(page)];
-  if (a.signedIn && !a.expired) return [...key, signedIn(page), what(page), security(page)];
-  return [signIn(page), a.builtIn ? null : projectInfo(page)];
+  if (a.signedIn && !a.expired) return blocks([...key, signedIn(page)], [what(page)], [security(page)]);
+  return blocks([signIn(page)], [], [a.builtIn ? null : projectInfo(page)]);
 }
 
 function project(page: Page): HTMLElement {
@@ -375,7 +375,10 @@ export function passwords(page: Page): Child[] {
   });
   logins = p.list.filter((l) => `${l.host} ${l.username}`.toLowerCase().includes(filter.trim().toLowerCase()));
 
-  return [
+  const never = p.never.length
+    ? section('Никогда не сохранять', group(...p.never.map((n) => row(n, '', trash(`Убрать ${n}`, () => void call('passwordAllow', n))))))
+    : null;
+  return blocks([
     section(
       'Пароли',
       group(
@@ -395,13 +398,7 @@ export function passwords(page: Page): Child[] {
         : h('p', {}, p.list.length ? 'Ничего не нашлось.' : 'Пока пусто.'),
       note('Пароли зашифрованы ключом, который защищает Windows. Любой, кто работает под вашей учётной записью Windows, сможет их увидеть.'),
     ),
-    p.never.length
-      ? section(
-          'Никогда не сохранять',
-          group(...p.never.map((n) => row(n, '', trash(`Убрать ${n}`, () => void call('passwordAllow', n))))),
-        )
-      : null,
-  ];
+  ], [], [never]);
 }
 
 function login(page: Page, l: LoginInfo): HTMLElement {

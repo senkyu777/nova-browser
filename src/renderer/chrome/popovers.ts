@@ -186,7 +186,7 @@ export function renderSite(state: UiState, anchor: HTMLElement, confirming: Site
     h('hr'),
     h(
       'button',
-      { class: 'row', onclick: () => command('settings') },
+      { class: 'row', onclick: () => command('protection') },
       icon('settings'),
       h('span', { class: 'grow' }, 'Настройки защиты'),
       h('span', { class: 'side' }, level),
