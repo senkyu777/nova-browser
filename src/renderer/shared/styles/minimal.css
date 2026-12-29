@@ -4,6 +4,7 @@
   --glow: none;
   --halo: 0 0 14px -2px var(--accent-strong);
   --halo-small: 0 0 9px -2px var(--accent-strong);
+  --hover-glow: none;
 }
 
 .tab .active {
@@ -78,7 +79,7 @@ body:has(main) {
   box-shadow: none;
 }
 #splash {
-  background: var(--bg);
+  background: var(--night);
 }
 .wordmark .sharp,
 body > main > h1:first-child:has(+ #search) {

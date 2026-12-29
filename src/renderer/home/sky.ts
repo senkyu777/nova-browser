@@ -35,6 +35,7 @@ export class Sky {
     new ResizeObserver(() => this.resize()).observe(this.still);
     addEventListener('nova-look', () => this.resize());
     document.addEventListener('visibilitychange', () => this.sync());
+    matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => this.sync());
   }
 
   setEnabled(on: boolean): void {
@@ -57,11 +58,12 @@ export class Sky {
     clearTimeout(this.timer);
     cancelAnimationFrame(this.frame);
     this.clearMeteor();
-    if (run) this.schedule();
+    // Первая звезда падает вскоре после открытия, дальше реже.
+    if (run) this.schedule(between(900, 2200));
   }
 
-  private schedule(): void {
-    this.timer = window.setTimeout(() => this.fall(), between(5000, 10_000));
+  private schedule(wait = between(3500, 8000)): void {
+    this.timer = window.setTimeout(() => this.fall(), wait);
   }
 
   private resize(): void {
@@ -97,7 +99,8 @@ export class Sky {
       began ||= now;
       const t = Math.min(1, (now - began) / duration);
       g.clearRect(0, 0, w, hgt);
-      if (t >= 1) return this.schedule();
+      // Иногда следом летит вторая.
+      if (t >= 1) return this.schedule(Math.random() < 0.22 ? between(120, 500) : undefined);
       const eased = 1 - (1 - t) ** 1.7;
       const x = startX + dx * distance * eased;
       const y = startY + dy * distance * eased;

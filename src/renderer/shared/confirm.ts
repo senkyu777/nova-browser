@@ -1,4 +1,7 @@
 import { h } from './dom';
+import { still } from './motion';
+
+const CLOSE_MS = 150;
 
 export interface ConfirmOptions {
   title: string;
@@ -22,10 +25,20 @@ export function confirmDialog(o: ConfirmOptions): Promise<boolean> {
       h('div', { class: 'actions' }, go, keep),
     );
     let answer = false;
-    keep.addEventListener('click', () => dialog.close());
+    const shut = (): void => {
+      if (dialog.classList.contains('closing')) return;
+      dialog.classList.add('closing');
+      setTimeout(() => dialog.close(), still() ? 0 : CLOSE_MS);
+    };
+    keep.addEventListener('click', shut);
     go.addEventListener('click', () => {
-      answer = true;
-      dialog.close();
+      // Второе нажатие, пока окно тает, ответ уже не меняет.
+      answer ||= !dialog.classList.contains('closing');
+      shut();
+    });
+    dialog.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      shut();
     });
     dialog.addEventListener('close', () => {
       dialog.remove();

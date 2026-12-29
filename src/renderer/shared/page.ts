@@ -1,6 +1,7 @@
 import type { PagePrefs } from '../../shared/types';
 import { Backdrop, paintStars, someStars } from './backdrop';
 import { setLook } from './look';
+import { pauseWhenHidden } from './motion';
 
 interface PageApi {
   call(method: string, ...args: unknown[]): Promise<unknown>;
@@ -52,6 +53,7 @@ export function watchPrefs(apply?: (p: PagePrefs) => void): void {
     if (ROOMY.includes(location.hostname)) showUnderlay(prefs);
     apply?.(prefs);
   };
+  pauseWhenHidden();
   void load();
   onChange((topic) => {
     if (topic === 'settings') void load();

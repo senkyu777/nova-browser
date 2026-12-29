@@ -7,6 +7,7 @@
   --ring: inset 0 0 0 3px var(--accent);
   --halo: 0 0 12px var(--accent-strong);
   --halo-small: 0 0 8px var(--accent-strong);
+  --hover-glow: none;
   --lit: color-mix(in srgb, var(--surface-3) 62%, var(--text));
   --dim: color-mix(in srgb, var(--surface) 40%, #000);
   --out: inset 1px 1px 0 var(--lit), inset -1px -1px 0 var(--dim), inset 2px 2px 0 var(--surface-3);
@@ -64,10 +65,13 @@ dialog,
   height: 2px;
   background: linear-gradient(var(--dim) 50%, var(--lit) 50%);
 }
-.pop button.row:hover,
-.pop button.row.sel,
-.pop button.row:focus-visible {
-  background: var(--accent);
+.pop button.row {
+  --soft: var(--accent);
+}
+.pop button.row::before {
+  transition: none;
+}
+.pop button.row:is(:hover, .sel, :focus-visible) {
   color: var(--on-accent);
 }
 .pop button.row:is(:hover, .sel, :focus-visible) :is(svg.i, .side) {

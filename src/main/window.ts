@@ -54,6 +54,8 @@ export class BrowserWindowShell {
   readonly win: BaseWindow;
   readonly panel: WebContentsView;
   private overlay = true;
+  /** Меню уже закрыто, но ещё тает: панель пока остаётся во всё окно. */
+  private folding: NodeJS.Timeout | null = null;
   private bar = false;
   private pageFullscreen = false;
   private splash = true;
@@ -199,14 +201,11 @@ export class BrowserWindowShell {
   private paintControls(): void {
     if (this.win.isDestroyed()) return;
     const { look, fade } = this;
-    const share = fade ? Math.min(1, (Date.now() - fade.began) / fade.ms) : 1;
-    let color = look.acrylic ? '#00000000' : look.bg;
-    if (share < 1) {
-      const veil = Math.round((1 - share) * 255).toString(16).padStart(2, '0');
-      // Здесь, в отличие от цвета окна, прозрачность стоит в конце: #RRGGBBAA.
-      color = look.acrylic ? `${look.splash}${veil}` : mix(look.splash, look.bg, share);
-      setTimeout(() => this.paintControls(), 32);
-    } else this.fade = null;
+    // В Glass фон кнопок прозрачный: под ними видна сама тающая заставка.
+    const share = fade && !look.acrylic ? Math.min(1, (Date.now() - fade.began) / fade.ms) : 1;
+    const color = look.acrylic ? '#00000000' : mix(look.splash, look.bg, share);
+    if (share < 1) setTimeout(() => this.paintControls(), 32);
+    else this.fade = null;
     this.win.setTitleBarOverlay({ color, symbolColor: mix(look.splash, look.symbol, share), height: (this.focusMode ? FOCUS_HEIGHT : TABS_HEIGHT) - 2 });
   }
 
@@ -282,9 +281,17 @@ export class BrowserWindowShell {
   }
 
   /** Растянуть панель на всё окно для меню или вернуть обратно. */
-  setOverlay(on: boolean): void {
+  setOverlay(on: boolean, ms = 0): void {
     if (this.overlay === on) return;
     this.overlay = on;
+    if (this.folding) clearTimeout(this.folding);
+    this.folding = null;
+    if (!on && ms > 0) {
+      this.folding = setTimeout(() => {
+        this.folding = null;
+        this.layout();
+      }, Math.min(ms, 400));
+    }
     this.layout();
     if (on && this.look.acrylic && !this.splash) void this.sendPages();
   }
@@ -347,8 +354,9 @@ export class BrowserWindowShell {
     if (this.win.isDestroyed()) return;
     const { width, height } = this.win.getContentBounds();
     const { full, top } = this;
-    this.panel.setVisible(!full || this.overlay);
-    this.panel.setBounds({ x: 0, y: 0, width, height: this.overlay ? height : Math.min(top, height) });
+    const tall = this.overlay || this.folding !== null;
+    this.panel.setVisible(!full || tall);
+    this.panel.setBounds({ x: 0, y: 0, width, height: tall ? height : Math.min(top, height) });
 
     const radius = full ? 0 : this.look.radius;
     const area = this.area();

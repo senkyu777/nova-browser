@@ -53,6 +53,25 @@ dialog,
 }
 
 
+/* Полупрозрачный родитель отключает размытие внутри, поэтому строка только сдвигается, а проступает её содержимое. */
+#search {
+  animation-name: slide-search;
+}
+#search::before,
+#search > :is(span, svg, input) {
+  animation: appear 0.25s 0.06s ease-out both;
+}
+@keyframes slide-search {
+  from {
+    transform: translate(-50%, 14px);
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
 /* Слои на стекле: лёгкая прозрачная краска без второго размытия. */
 .group,
 .level,
@@ -138,7 +157,10 @@ body:has(> #top > #sections) {
 .pop {
   background: var(--shine), var(--pop);
   box-shadow: var(--rim), var(--lift);
-  transition: background-color 0.12s;
+  transition:
+    background-color 0.12s,
+    opacity 0.15s,
+    transform 0.15s;
 }
 .lit .pop {
   background: var(--shine), var(--glass-tint);

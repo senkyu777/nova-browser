@@ -1,12 +1,15 @@
 import { EXIT_LABELS } from '../../shared/labels';
 import { GROUP_HUES, type TabGroup, type TabInfo, type UiState } from '../../shared/types';
 import { $, h, icon } from '../shared/dom';
+import { still } from '../shared/motion';
 import { call, command } from './api';
 
 const MAX_WIDTH = 228;
 const MIN_WIDTH = 44;
 const NARROW = 74;
 const LEAVE_MS = 200;
+/** Столько вкладки едут на место, столько же в style.css. */
+const MOVE_MS = 240;
 const DRAG_START = 5;
 const CHIP_GAP = 6;
 
@@ -36,6 +39,8 @@ export class TabStrip {
   private width = MAX_WIDTH;
   private activeId = 0;
   private drag: { id: number; startX: number; offset: number; moved: boolean } | null = null;
+  /** Вкладку отпустили, но браузер ещё не подтвердил новый порядок. */
+  private dropped = false;
 
   constructor() {
     new ResizeObserver(() => this.layout(false)).observe(this.box);
@@ -69,7 +74,7 @@ export class TabStrip {
       view.root.classList.toggle('paired', split !== null && [split.left, split.right].includes(t.id));
     }
 
-    if (this.drag?.moved) {
+    if (this.drag?.moved || this.dropped) {
       // Во время перетаскивания порядком управляет указатель.
       this.order = [...this.order.filter((id) => ids.includes(id)), ...ids.filter((id) => !this.order.includes(id))];
     } else {
@@ -179,7 +184,9 @@ export class TabStrip {
     const chipWidth = new Map([...this.chips].map(([id, el]) => [id, el.offsetWidth + CHIP_GAP]));
     const chips = [...chipWidth.values()].reduce((a, b) => a + b, 0);
     const count = Math.max(1, this.order.filter((id) => !this.folded(id)).length);
+    const before = this.width;
     this.width = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.floor((room - chips) / count)));
+    const resized = animate && before !== this.width && !still();
 
     const dragged = this.drag?.moved ? this.drag.id : 0;
     const placed = new Set<number>();
@@ -198,6 +205,7 @@ export class TabStrip {
       this.left.set(id, x);
       const { root } = view;
       const folded = this.folded(id);
+      if (resized && !folded && !fresh.includes(view)) this.stretch(root, before);
       root.style.width = `${this.width}px`;
       root.classList.toggle('narrow', this.width < NARROW);
       root.classList.toggle('folded', folded);
@@ -214,6 +222,23 @@ export class TabStrip {
       if (!folded) x += this.width;
     }
     this.plus.style.transform = `translateX(${Math.min(x, room)}px)`;
+  }
+
+  /**
+   * Ширина меняется сразу, а фон вкладки и крестик доезжают до неё через transform:
+   * текст не искажается и вёрстка не пересчитывается на каждом кадре.
+   */
+  private stretch(root: HTMLElement, before: number): void {
+    const timing = { duration: MOVE_MS, easing: 'cubic-bezier(0.22, 0.8, 0.3, 1)' };
+    // Прошлый переход мог не закончиться: продолжаем с того, что видно сейчас.
+    const seen = new DOMMatrixReadOnly(getComputedStyle(root.querySelector('.active')!).transform).a;
+    const from = before * seen;
+    for (const el of root.querySelectorAll('.active, .hover, .aura')) {
+      el.animate([{ transform: `scaleX(${from / this.width})` }, { transform: 'none' }], timing);
+    }
+    for (const el of root.querySelectorAll('.x, .sound')) {
+      el.animate([{ transform: `translateX(${from - this.width}px)` }, { transform: 'none' }], timing);
+    }
   }
 
   private reveal(id: number): void {
@@ -252,8 +277,13 @@ export class TabStrip {
     const d = this.drag;
     this.drag = null;
     if (!d?.moved) return;
-    root.classList.remove('dragging');
+    // Пока вкладка доезжает до места, она остаётся над соседними.
+    root.classList.replace('dragging', 'settling');
+    setTimeout(() => root.classList.remove('settling'), MOVE_MS);
+    void root.offsetWidth;
     this.layout(true);
-    void call('move', d.id, this.order.indexOf(d.id));
+    // Состояние со старым порядком могло уйти раньше: до ответа оно вкладку назад не вернёт.
+    this.dropped = true;
+    void call('move', d.id, this.order.indexOf(d.id)).finally(() => (this.dropped = false));
   }
 }

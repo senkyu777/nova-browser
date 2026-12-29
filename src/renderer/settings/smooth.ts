@@ -1,5 +1,5 @@
 /** Столько длится переход свечения, столько же в page.css (--glide). */
-const GLIDE_MS = 350;
+const GLIDE_MS = 240;
 
 /** Недавние смены выбора: каким элемент был и когда изменился. */
 const changes = new Map<string, { was: string; at: number }>();

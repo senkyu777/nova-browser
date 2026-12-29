@@ -12,6 +12,7 @@ import {
 } from '../../shared/types';
 import { confirmDialog } from '../shared/confirm';
 import { $, h, icon, toggle } from '../shared/dom';
+import { still } from '../shared/motion';
 import { call, onChange, watchPrefs } from '../shared/page';
 import { about } from './about';
 import { account, passwords } from './account';
@@ -434,6 +435,9 @@ function effects(): HTMLElement {
       flag('animations', 'Анимации', 'Вкладки, меню, мерцание и падающие звёзды на главной странице.'),
       flag('splash', 'Заставка при запуске', 'Не дольше двух секунд, пропускается нажатием мыши или клавиши. Без анимаций не показывается.'),
     ),
+    matchMedia('(prefers-reduced-motion: reduce)').matches
+      ? note('В Windows выключены эффекты анимации, поэтому Nova тоже показывает всё без движения. Включить: Параметры Windows → Специальные возможности → Визуальные эффекты → Эффекты анимации.')
+      : null,
   );
 }
 
@@ -545,15 +549,31 @@ function render(): void {
   document.body.scrollTop = top;
 }
 
+/** Карточки открытого раздела поднимаются по очереди. При перерисовке того же раздела стоят на месте. */
+function appear(): void {
+  if (still()) return;
+  [...root.querySelectorAll<HTMLElement>('.content > *')].slice(0, 6).forEach((el, i) => {
+    el.animate([{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], {
+      duration: 220,
+      delay: i * 35,
+      easing: 'cubic-bezier(0.22, 0.8, 0.3, 1)',
+      fill: 'backwards',
+    });
+  });
+}
+
 async function refresh(): Promise<void> {
+  const first = !view;
   view = await call<SettingsView>('get');
   render();
+  if (first) appear();
 }
 
 watchPrefs();
 addEventListener('hashchange', () => {
   render();
   document.body.scrollTop = 0;
+  appear();
 });
 onChange((topic) => {
   if (topic === 'settings') void refresh();

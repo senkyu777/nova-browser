@@ -2,6 +2,7 @@ import type { UiState } from '../../shared/types';
 import { $, h, icon, mountIcons } from '../shared/dom';
 import { EXIT_LABELS } from '../../shared/labels';
 import { setLook } from '../shared/look';
+import { pauseWhenHidden, still } from '../shared/motion';
 import { AddressBar } from './address';
 import { call, command, listen } from './api';
 import { Palette, type PaletteMode } from './palette';
@@ -10,6 +11,7 @@ import { playSplash, prepareSplash, skipSplash } from './splash';
 import { TabStrip } from './tabstrip';
 
 mountIcons();
+pauseWhenHidden();
 
 const pops = new Popovers();
 const strip = new TabStrip();
@@ -184,6 +186,10 @@ function render(s: UiState): void {
   const star = $('#star');
   star.hidden = s.kind !== 'web';
   star.classList.toggle('on', s.bookmarked);
+  // Звёздочка вспыхивает, когда страницу добавили, а не когда открыли вкладку с закладкой.
+  if (s.bookmarked && previous && !previous.bookmarked && previous.url === s.url && !still()) {
+    star.querySelector('svg')?.animate([{ transform: 'scale(0.7)' }, { transform: 'scale(1.3)', offset: 0.5 }, { transform: 'none' }], { duration: 250, easing: 'ease-out' });
+  }
   star.title = s.bookmarked ? 'Убрать из закладок (Ctrl+D)' : 'Добавить в закладки (Ctrl+D)';
   $('#blocked').textContent = s.kind === 'web' && s.blocked ? String(Math.min(s.blocked, 999)) : '';
   shield.classList.toggle('weak', s.level === 'minimal' || s.siteExceptions.length > 0);

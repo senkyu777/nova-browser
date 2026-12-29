@@ -13,8 +13,76 @@
   --halo: 0 0 20px -1px var(--accent-strong);
   --halo-small: 0 0 12px -1px var(--accent-strong);
   /* Длительность перехода выбора, та же в settings/smooth.ts. */
-  --glide: 0.35s;
+  --glide: 0.24s;
   --since: 0s;
+  /* Свечение кнопок при наведении. Стили без свечения его убирают. */
+  --hover-glow: var(--halo-small);
+}
+
+/*
+ * Мягкое наведение на строки меню и мелкие кнопки. Подсветка лежит отдельным слоем,
+ * меняется только её прозрачность. Цвет слоя: --soft.
+ */
+:where(
+  .soft,
+  .tab .x,
+  .tab .sound,
+  .pop button.row,
+  .pop .forget,
+  .pop .tile,
+  #focus-title,
+  #sections button,
+  #recent [role='option'],
+  #recent button,
+  #customize-panel .round,
+  .item .ib,
+  .own-actions .ib
+) {
+  position: relative;
+}
+:where(
+    .soft,
+    .tab .x,
+    .tab .sound,
+    .pop button.row,
+    .pop .forget,
+    .pop .tile,
+    #focus-title,
+    #sections button,
+    #recent [role='option'],
+    #recent button,
+    #customize-panel .round,
+    .item .ib,
+    .own-actions .ib
+  )::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--soft, var(--hover));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s;
+}
+:where(
+    .soft,
+    .tab .x,
+    .tab .sound,
+    .pop button.row,
+    .pop .forget,
+    .pop .tile,
+    #focus-title,
+    #sections button,
+    #recent [role='option'],
+    #recent button,
+    #customize-panel .round,
+    .item .ib,
+    .own-actions .ib
+  ):is(:hover, :focus-visible, .sel, [aria-selected='true'])::before {
+  opacity: 1;
+}
+:where(.soft, .x, .sound, .pop button.row, .pop .tile, .forget, .round, #sections button, #recent [role='option'], #recent button, .item .ib, .own-actions .ib) > * {
+  position: relative;
 }
 
 *,
@@ -81,6 +149,24 @@ svg.i {
   background: var(--surface-3);
   color: var(--text);
   white-space: nowrap;
+  transition: transform 0.15s var(--ease);
+}
+.btn:active {
+  transform: scale(0.97);
+}
+/* Свечение за кнопкой проявляется при наведении. */
+.btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--hover-glow);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+.btn:hover:not(:disabled)::before {
+  opacity: 1;
 }
 .btn::after {
   content: '';
@@ -243,6 +329,13 @@ svg.i {
   border: 3px solid transparent;
   border-radius: calc(6px * var(--round));
   background: var(--surface-3) content-box;
+}
+
+/* Окно свёрнуто или открыта другая вкладка: анимации стоят. */
+.unseen *,
+.unseen *::before,
+.unseen *::after {
+  animation-play-state: paused !important;
 }
 
 .no-motion *,

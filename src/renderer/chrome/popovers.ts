@@ -2,6 +2,7 @@ import { FEATURE_LABELS, LEVEL_LABELS, PERMISSION_LABELS, SITE_FEATURE_LABELS } 
 import { EXIT_LABELS, PROXY_LABELS } from '../../shared/labels';
 import { GROUP_HUES, SITE_FEATURES, type ActionInfo, type AskInfo, type SiteFeature, type TabGroup, type UiState } from '../../shared/types';
 import { $, h, icon, toggle, type IconName } from '../shared/dom';
+import { still } from '../shared/motion';
 import { call, command, listen } from './api';
 import { groupColor } from './tabstrip';
 
@@ -12,6 +13,9 @@ interface PageShot {
   height: number;
   url: string;
 }
+
+/** Столько меню тает, столько же в style.css (.pop). */
+const CLOSE_MS = 150;
 
 export type PopName = 'suggest' | 'menu' | 'site' | 'prompt' | 'proxy-pop' | 'keys-pop' | 'ext-pop' | 'ask-pop' | 'cmd-pop' | 'group-pop';
 
@@ -25,6 +29,8 @@ export class Popovers {
   private readonly scrim = $('#scrim');
   private readonly underlay = $('#underlay');
   private readonly resized = new ResizeObserver(() => this.fit());
+  /** Закрытое меню, которое ещё тает. */
+  private leaving: { el: HTMLElement; timer: number } | null = null;
 
   constructor() {
     listen((channel, data) => {
@@ -40,6 +46,14 @@ export class Popovers {
 
   open(name: PopName): void {
     if (this.current === name) return;
+    const el = $(`#${name}`);
+    // Тает это же меню: оно просто возвращается, без нового появления.
+    if (this.leaving?.el === el) {
+      clearTimeout(this.leaving.timer);
+      this.leaving = null;
+      el.classList.remove('closing');
+      this.underlay.classList.remove('closing');
+    } else this.gone();
     if (this.current) {
       $(`#${this.current}`).hidden = true;
       this.resized.disconnect();
@@ -47,9 +61,22 @@ export class Popovers {
     }
     this.current = name;
     this.scrim.hidden = false;
-    $(`#${name}`).hidden = false;
-    this.resized.observe($(`#${name}`));
+    el.hidden = false;
+    this.resized.observe(el);
     void call('overlay', true);
+  }
+
+  /** Растаявшее меню убирается вместе со снимком под ним. */
+  private gone(): void {
+    if (!this.leaving) return;
+    const { el, timer } = this.leaving;
+    clearTimeout(timer);
+    this.leaving = null;
+    el.hidden = true;
+    el.classList.remove('closing');
+    this.underlay.classList.remove('closing');
+    this.underlay.replaceChildren();
+    document.documentElement.classList.remove('lit');
   }
 
   /** Подкладывает снимок страниц под меню, чтобы стеклу было что размывать. */
@@ -74,11 +101,15 @@ export class Popovers {
     if (!name) return;
     this.current = null;
     this.scrim.hidden = true;
-    $(`#${name}`).hidden = true;
     this.resized.disconnect();
-    this.underlay.replaceChildren();
-    document.documentElement.classList.remove('lit');
-    void call('overlay', false);
+    // Для браузера меню закрыто сразу: клавиатура возвращается странице, не дожидаясь анимации.
+    const ms = still() ? 0 : CLOSE_MS;
+    const el = $(`#${name}`);
+    el.classList.add('closing');
+    this.underlay.classList.add('closing');
+    this.leaving = { el, timer: window.setTimeout(() => this.gone(), ms) };
+    if (!ms) this.gone();
+    void call('overlay', false, ms);
     this.onClose?.(name);
   }
 }

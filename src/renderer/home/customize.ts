@@ -1,6 +1,9 @@
 import { LIMITS, PRESETS, SKY, hasPicture, pictureUrl, type Background } from '../../shared/background';
 import { $, h, icon, slider, toggle } from '../shared/dom';
+import { still } from '../shared/motion';
 import { call } from '../shared/page';
+
+const CLOSE_MS = 160;
 
 /** Длинная сторона сохранённой копии: хватает для монитора 4K, а файл остаётся небольшим. */
 const LONGEST = 3200;
@@ -25,13 +28,14 @@ export class Customize {
   private now: Background = { ...SKY };
   private problem = '';
   private busy = false;
+  private leaving = 0;
 
   constructor(private readonly preview: (b: Background) => void) {
     document.body.append(this.file);
-    this.button.addEventListener('click', () => (this.panel.hidden ? this.open() : this.close()));
+    this.button.addEventListener('click', () => (this.shown ? this.close() : this.open()));
     this.file.addEventListener('change', () => void this.take());
     addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !this.panel.hidden) this.close();
+      if (e.key === 'Escape' && this.shown) this.close();
     });
     const asked = (): void => {
       if (location.hash === '#customize') this.open();
@@ -46,15 +50,38 @@ export class Customize {
     if (!same && !this.panel.hidden) this.render();
   }
 
+  private get shown(): boolean {
+    return !this.panel.hidden && !this.leaving;
+  }
+
   private open(): void {
+    clearTimeout(this.leaving);
+    this.leaving = 0;
+    this.panel.classList.remove('closing');
     this.panel.hidden = false;
     this.button.setAttribute('aria-expanded', 'true');
     this.render();
+    // Плитки появляются по очереди. Перерисовка после выбора создаёт новые, уже без анимации.
+    if (!still()) {
+      [...this.panel.querySelectorAll('.tile')].forEach((el, i) =>
+        el.animate([{ opacity: 0, transform: 'translateY(10px) scale(0.94)' }, { opacity: 1, transform: 'none' }], {
+          duration: 220,
+          delay: 40 + i * 28,
+          easing: 'cubic-bezier(0.22, 0.8, 0.3, 1)',
+          fill: 'backwards',
+        }),
+      );
+    }
     this.panel.querySelector<HTMLElement>('[aria-checked=true]')?.focus({ preventScroll: true });
   }
 
   private close(): void {
-    this.panel.hidden = true;
+    this.panel.classList.add('closing');
+    this.leaving = window.setTimeout(() => {
+      this.leaving = 0;
+      this.panel.hidden = true;
+      this.panel.classList.remove('closing');
+    }, still() ? 0 : CLOSE_MS);
     this.button.setAttribute('aria-expanded', 'false');
     this.button.focus();
     if (location.hash) history.replaceState(null, '', location.pathname);

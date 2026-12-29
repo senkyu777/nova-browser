@@ -67,7 +67,7 @@ a {
   background: var(--accent-soft);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.15s;
+  transition: opacity 0.18s;
 }
 .item.hover:hover::before {
   opacity: 0.6;
@@ -127,9 +127,7 @@ a {
   height: 34px;
   border-radius: calc(9px * var(--round));
 }
-.item .ib:hover {
-  background: var(--hover);
-}
+
 .item .btn,
 .item .field {
   z-index: 1;
@@ -163,6 +161,13 @@ a {
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--line);
   text-align: left;
+  transition: transform 0.2s var(--ease);
+}
+.level:hover {
+  transform: translateY(-2px);
+}
+.level:active {
+  transform: scale(0.985);
 }
 /* Невыбранная карточка при наведении лишь слегка светлеет. */
 .level::before {
@@ -347,8 +352,27 @@ dialog {
 dialog[open] {
   animation: rise 0.2s var(--ease);
 }
+dialog {
+  transition:
+    opacity 0.15s,
+    transform 0.15s;
+}
 dialog::backdrop {
   background: var(--shade);
+  animation: shade 0.2s;
+  transition: opacity 0.15s;
+}
+dialog.closing {
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+}
+dialog.closing::backdrop {
+  opacity: 0;
+}
+@keyframes shade {
+  from {
+    opacity: 0;
+  }
 }
 @keyframes rise {
   from {
@@ -671,7 +695,6 @@ main.with-nav {
 }
 .own-actions .ib:hover {
   color: var(--text);
-  background: var(--hover);
 }
 .own-actions svg.i {
   width: 15px;

@@ -1,7 +1,7 @@
 import { hasPicture, type Background } from '../../shared/background';
 import { Backdrop, middle } from '../shared/backdrop';
 import { $, mountIcons } from '../shared/dom';
-import { call, watchPrefs } from '../shared/page';
+import { call, onChange, watchPrefs } from '../shared/page';
 import { Customize } from './customize';
 import { Sky } from './sky';
 import { Suggest } from './suggest';
@@ -46,7 +46,25 @@ async function legible(b: Background): Promise<void> {
 
 const customize = new Customize(show);
 
+/**
+ * Заголовок, поиск и кнопка появляются по очереди. Под заставкой они ждут, пока она не начнёт таять,
+ * а заголовок уже стоит на месте: в него перетекает её слово.
+ */
+const { classList: stage } = document.documentElement;
+let revealed = false;
+const reveal = (): void => {
+  revealed = true;
+  stage.remove('wait');
+};
+onChange((topic) => {
+  if (topic === 'reveal') reveal();
+});
+
 watchPrefs((prefs) => {
+  if (prefs.splash && !revealed) {
+    stage.add('after-splash', 'wait');
+    setTimeout(reveal, 3000);
+  }
   sky.setEnabled(prefs.animations);
   query.placeholder = `Искать в ${prefs.engine} или ввести адрес`;
   show(prefs.background);

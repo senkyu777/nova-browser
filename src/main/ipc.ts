@@ -56,13 +56,17 @@ export function installIpc(b: Browser): void {
   const panel: Record<string, (...a: unknown[]) => unknown> = {
     // Без анимаций заставка была бы просто пустым экраном.
     ready: () => ({ splash: b.settings.data.splash && b.settings.data.animations, started: b.shell.started, state: b.state() }),
-    splashLeave: (ms) => b.shell.revealControls(num(ms)),
+    splashLeave: (ms) => {
+      b.shell.revealControls(num(ms));
+      b.sendPages('reveal', 'home');
+    },
     splashDone: () => {
       b.shell.revealControls(0);
+      b.sendPages('reveal', 'home');
       b.shell.setOverlay(false);
       b.shell.focusPage();
     },
-    overlay: (on) => b.shell.setOverlay(on === true),
+    overlay: (on, ms) => b.shell.setOverlay(on === true, num(ms)),
     command: (name, arg) => runCommand(b, str(name), typeof arg === 'number' ? arg : undefined),
     activate: (id) => b.tabs.activate(num(id)),
     move: (id, index) => b.tabs.move(num(id), num(index)),

@@ -28,6 +28,7 @@ body {
   inset: 0;
   border-radius: inherit;
   background: var(--accent-soft);
+  box-shadow: var(--hover-glow);
   opacity: 0;
   transform: scale(0.8);
   transition:
@@ -47,7 +48,7 @@ body {
 }
 .ib svg.i {
   position: relative;
-  transition: transform 0.12s;
+  transition: transform 0.15s var(--ease);
 }
 .ib:disabled {
   opacity: 0.35;
@@ -91,8 +92,11 @@ body {
   will-change: transform;
   -webkit-app-region: no-drag;
 }
-.tab.dragging {
+.tab.dragging,
+.tab.settling {
   z-index: 5;
+}
+.tab.dragging {
   transition: none;
 }
 .tab .body {
@@ -114,10 +118,25 @@ body {
   transform: translateY(8px) scale(0.86);
 }
 .tab.leave {
+  z-index: -1;
   pointer-events: none;
 }
 .tab.dragging .body {
   transform: scale(1.03);
+}
+/* Поднятая вкладка отбрасывает тень. */
+.tab .body::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--surface-2);
+  box-shadow: 0 6px 18px var(--shadow);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.tab.dragging .body::before {
+  opacity: 1;
 }
 .tab .body > * {
   position: relative;
@@ -130,6 +149,7 @@ body {
   inset: 0;
   border-radius: inherit;
   opacity: 0;
+  transform-origin: 0 50%;
   transition: opacity 0.22s;
 }
 .tab .hover {
@@ -151,7 +171,7 @@ body {
   border-radius: calc(2px * var(--round));
   background: var(--accent);
   transform: scaleX(0.2);
-  transition: transform 0.28s var(--ease);
+  transition: transform 0.24s var(--ease);
 }
 .tab:hover .hover {
   opacity: 1;
@@ -167,7 +187,8 @@ body {
     0 0 6px var(--accent-glow),
     0 0 14px var(--accent-glow);
   opacity: 0;
-  transition: opacity 0.4s;
+  transform-origin: 0 50%;
+  transition: opacity 0.25s;
   pointer-events: none;
 }
 .tab.proxied .aura {
@@ -260,7 +281,6 @@ body {
 }
 .tab .x:hover,
 .tab .sound:hover {
-  background: var(--hover);
   color: var(--text);
 }
 .tab.narrow:not([aria-selected='true']) .x,
@@ -279,10 +299,17 @@ body {
 .tab.paired .body {
   box-shadow: inset 0 0 0 1px var(--accent-line);
 }
+/* Свёрнутая группа: вкладки тают на месте, потом скрываются совсем. */
 .tab.folded {
   visibility: hidden;
-  opacity: 0;
   pointer-events: none;
+  transition:
+    transform 0.24s var(--ease),
+    visibility 0s 0.2s;
+}
+.tab.folded .body {
+  opacity: 0;
+  transform: scale(0.86);
 }
 .tab.grouped .body::after {
   content: '';
@@ -313,7 +340,15 @@ body {
   font-size: 12px;
   color: var(--text);
   transition: transform 0.24s var(--ease);
+  animation: chip 0.22s var(--ease);
   -webkit-app-region: no-drag;
+}
+/* Место задаёт transform, поэтому появление идёт через отдельное свойство scale. */
+@keyframes chip {
+  from {
+    opacity: 0;
+    scale: 0.8;
+  }
 }
 .chip-group:empty {
   width: 24px;
@@ -354,8 +389,8 @@ body {
   font-size: 13px;
   color: var(--text-2);
 }
-#focus-title:hover {
-  background: var(--accent-soft);
+#focus-title {
+  --soft: var(--accent-soft);
 }
 
 /* ---------- Адресная строка ---------- */
@@ -527,6 +562,13 @@ body {
   gap: 8px;
   height: 44px;
   padding: 0 14px 6px;
+  animation: bar 0.2s var(--ease);
+}
+@keyframes bar {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
 }
 #bar .field {
   height: 34px;
@@ -561,6 +603,10 @@ body {
 #underlay img {
   position: absolute;
 }
+#underlay.closing {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
 .pop {
   position: fixed;
   z-index: 10;
@@ -572,7 +618,16 @@ body {
     0 18px 50px var(--shadow),
     0 0 40px var(--accent-soft);
   transform-origin: top;
-  animation: pop 0.17s var(--ease);
+  animation: pop 0.18s var(--ease);
+  transition:
+    opacity 0.15s,
+    transform 0.15s;
+}
+/* Время совпадает с CLOSE_MS в popovers.ts. */
+.pop.closing {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.98);
+  pointer-events: none;
 }
 @keyframes pop {
   from {
@@ -591,10 +646,11 @@ body {
   border-radius: calc(10px * var(--round));
   text-align: left;
 }
-.pop button.row:hover,
-.pop button.row.sel,
+.pop button.row,
+.pop .tile {
+  --soft: var(--accent-soft);
+}
 .pop button.row:focus-visible {
-  background: var(--accent-soft);
   outline: none;
 }
 .pop .row:disabled {
@@ -652,9 +708,11 @@ body {
 .tile svg.i {
   color: var(--text-2);
 }
-.tile:hover,
-.tile:focus-visible {
-  background: var(--accent-soft);
+.tile svg.i {
+  transition: transform 0.18s var(--ease);
+}
+.tile:hover svg.i {
+  transform: translateY(-1px) scale(1.08);
 }
 .tile.on,
 .tile.on svg.i {
@@ -1111,12 +1169,10 @@ body {
   height: 26px;
   border-radius: calc(8px * var(--round));
   opacity: 0;
+  transition: opacity 0.16s;
 }
 .pop .row:hover .forget {
   opacity: 1;
-}
-.pop .forget:hover {
-  background: var(--surface-3);
 }
 .pop .forget svg.i {
   width: 14px;

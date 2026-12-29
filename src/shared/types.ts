@@ -489,6 +489,8 @@ export interface PagePrefs {
   engine: string;
   proxyReady: boolean;
   background: Background;
+  /** Сверху ещё идёт заставка: главная страница появится вслед за ней. */
+  splash: boolean;
   /** Включён стиль Glass: под содержимым внутренних страниц виден фон. */
   glass: boolean;
 }
