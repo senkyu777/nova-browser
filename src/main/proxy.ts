@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { connect } from 'node:net';
 import { getDomain } from 'tldts';
 import { EXITS, PROXY_MODES, type Exit, type ProxyMode, type ProxyServer, type ProxyState } from '../shared/types';
-import { errorPageUrl, errorTarget, hostOf, isErrorPage, isLocalHost, isTorPage } from './address';
+import { errorPageUrl, errorTarget, hostOf, isErrorPage, isLocalHost, isSignIn, isTorPage } from './address';
 import type { SecretStore } from './secrets';
 import type { SettingsStore } from './settings';
 import { addressOf, type Failure, type Tab, type TabManager } from './tabs';
@@ -352,6 +352,8 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
   private mayRescue(tab: Tab, url: string): boolean {
     const { mode, never } = this.data;
     if (!/^https?:/.test(url) || isLocalHost(hostOf(url)) || this.always) return false;
+    // Вход посреди дороги в другую сессию не переносим: Google увидит чужой адрес, а cookie потеряются.
+    if (isSignIn(url)) return false;
     if (tab.route === 'on') return tab.exit !== '';
     return tab.route === 'auto' && mode === 'auto' && !never.includes(siteOf(hostOf(url)));
   }

@@ -5,7 +5,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { getDomain } from 'tldts';
-import { hostOf } from '../address';
+import { hostOf, isSignIn } from '../address';
 import type { SettingsStore } from '../settings';
 import { JsonStore } from '../store';
 import { LISTS, RESOURCES, type FilterJob } from './filter-lists';
@@ -103,7 +103,12 @@ export class Adblock extends EventEmitter<{ change: [] }> {
   /** Выключатель действует на сайт целиком, вместе со встроенными в него страницами. */
   private allowed(event: IpcMainEvent | IpcMainInvokeEvent, url: string, top: boolean): boolean {
     if (!/^https?:/.test(url)) return false;
-    return this.settings.isOn('adblock', hostOf(top ? url : (event.senderFrame?.top?.url ?? event.sender.getURL())));
+    return this.covers(top ? url : (event.senderFrame?.top?.url ?? event.sender.getURL()));
+  }
+
+  /** Фильтруется ли страница, открытая во вкладке. */
+  covers(page: string): boolean {
+    return !isSignIn(page) && this.settings.isOn('adblock', hostOf(page));
   }
 
   private guard(event: IpcMainEvent, url: string, top: boolean): PageGuard {

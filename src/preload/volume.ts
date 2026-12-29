@@ -4,7 +4,8 @@ import { contextBridge, ipcRenderer } from 'electron';
  * Громкость вкладки. Своей ручки у Chromium нет, только «выключить звук», поэтому
  * умножаем громкость самих плееров и Web Audio. Сайт видит те числа, которые поставил сам.
  */
-if (/^(https?|blob|about):$/.test(location.protocol)) {
+// Страницу входа Google не трогаем. origin, а не адрес: у пустых рамок внутри неё своего адреса нет.
+if (/^(https?|blob|about):$/.test(location.protocol) && origin !== 'https://accounts.google.com') {
   let set: ((level: number) => void) | null = null;
   ipcRenderer.on('nova:volume', (_e, level: number) => set?.(level));
   contextBridge.executeInMainWorld({ func: hook, args: [(ready: (level: number) => void) => void (set = ready)] });

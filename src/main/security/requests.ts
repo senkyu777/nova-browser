@@ -1,6 +1,7 @@
 import type { Session, WebContents } from 'electron';
 import { getDomain } from 'tldts';
 import { errorTarget, hostOf, isLocalHost, isReaderPage } from '../address';
+import { withHints } from '../identity';
 import type { ProxyManager } from '../proxy';
 import type { SettingsStore } from '../settings';
 import type { TabManager } from '../tabs';
@@ -77,7 +78,7 @@ export function installRequestFilter(
     const rest = (): void => {
       if (resourceType === 'mainFrame') return callback({});
       const top = topUrlOf(details);
-      if (!top || !settings.isOn('adblock', hostOf(top))) return callback({});
+      if (!top || !adblock.covers(top)) return callback({});
       const result = adblock.check(details, top);
       if (result.cancel || result.redirectURL) {
         adblock.count();
@@ -101,10 +102,13 @@ export function installRequestFilter(
   });
 
   webRequest.onBeforeSendHeaders((details, callback) => {
-    if (details.resourceType === 'mainFrame') return callback({});
-    const top = topUrlOf(details);
-    if (!isThirdParty(details.url, top) || !settings.isOn('cookies', hostOf(top))) return callback({});
-    const requestHeaders = { ...details.requestHeaders };
+    const mainFrame = details.resourceType === 'mainFrame';
+    const full = mainFrame || details.resourceType === 'subFrame' ? withHints(details.url, details.requestHeaders) : null;
+    const top = mainFrame ? '' : topUrlOf(details);
+    if (!isThirdParty(details.url, top) || !settings.isOn('cookies', hostOf(top))) {
+      return callback(full ? { requestHeaders: full } : {});
+    }
+    const requestHeaders = full ?? { ...details.requestHeaders };
     for (const name of Object.keys(requestHeaders)) {
       if (name.toLowerCase() === 'cookie') delete requestHeaders[name];
     }
@@ -130,7 +134,7 @@ export function installRequestFilter(
       changed = true;
     }
     const pageHost = hostOf(mainFrame ? details.url : top);
-    if (pageHost && settings.isOn('adblock', pageHost)) {
+    if (pageHost && adblock.covers(mainFrame ? details.url : top)) {
       const filtered = adblock.headers({ ...details, responseHeaders: headers });
       if (filtered) {
         headers = filtered;

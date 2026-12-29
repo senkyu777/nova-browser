@@ -1,5 +1,5 @@
 import type { WebContents } from 'electron';
-import { hostOf } from './address';
+import { hostOf, isSignIn } from './address';
 import type { Appearance } from './appearance';
 import { siteOf } from './proxy';
 import type { SettingsStore } from './settings';
@@ -65,7 +65,7 @@ export class DarkSites {
   }
 
   private wanted(url: string): boolean {
-    return this.active && /^https?:/.test(url) && !this.excepted(url) && !this.dark.has(hostOf(url));
+    return this.active && /^https?:/.test(url) && !isSignIn(url) && !this.excepted(url) && !this.dark.has(hostOf(url));
   }
 
   private refresh(): void {

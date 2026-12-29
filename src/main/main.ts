@@ -1,5 +1,6 @@
 import { Menu, app } from 'electron';
 import { Browser } from './browser';
+import { cleanUserAgent } from './identity';
 import { registerNovaScheme } from './protocol';
 import { keepTabs, takeTabs } from './restart';
 import { flushStores } from './store';
@@ -12,11 +13,7 @@ app.enableSandbox();
 registerNovaScheme();
 
 Menu.setApplicationMenu(null);
-// Обычная строка Chromium: многие сайты не пускают неизвестные браузеры.
-// Полную версию Chrome тоже не сообщает: 156.0.0.0 вместо 156.0.8078.109.
-app.userAgentFallback = app.userAgentFallback
-  .replace(/\s(?:Electron|Nova|nova-browser)\/\S+/g, '')
-  .replace(/Chrome\/(\d+)[\d.]*/, 'Chrome/$1.0.0.0');
+cleanUserAgent();
 
 const urlFromArgs = (argv: string[]): string | undefined =>
   argv.slice(1).find((a) => /^https?:\/\//i.test(a));

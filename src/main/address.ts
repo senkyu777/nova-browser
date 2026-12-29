@@ -41,6 +41,9 @@ export function hostOf(url: string): string {
   }
 }
 
+/** Вход в Google: здесь Nova ничего не меняет на странице и не прячет. */
+export const isSignIn = (url: string): boolean => /^https:\/\/accounts\.google\.com(?:[/?#]|$)/i.test(url);
+
 /** Адреса, у которых обычно нет HTTPS: локальные имена и IP. */
 export function isLocalHost(host: string): boolean {
   const h = host.replace(/^\[|\]$/g, '').toLowerCase();

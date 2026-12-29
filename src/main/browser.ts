@@ -12,6 +12,7 @@ import { Downloads } from './downloads';
 import { Drm } from './drm';
 import { Extensions } from './extensions/manager';
 import { serveStorePage } from './extensions/store-page';
+import { introduce } from './identity';
 import { Importer } from './import';
 import { installIpc } from './ipc';
 import { BookmarkStore, HistoryStore, SearchStore, TopSites, localSuggestions } from './library';
@@ -88,6 +89,7 @@ export class Browser {
     this.safeBrowsing.init();
     // Защита, пароли и загрузки во всех сессиях одинаковые.
     for (const s of this.sites) {
+      introduce(s);
       s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'page.js') });
       s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'volume.js') });
       installRequestFilter(s, this.settings, this.adblock, this.safeBrowsing, this.tabs, this.proxy);
