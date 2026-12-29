@@ -1,6 +1,6 @@
 import type { Suggestion } from '../../shared/types';
-import { $, h, icon, type IconName } from '../shared/dom';
-import { call } from '../shared/page';
+import { $, h, icon, type IconName } from './dom';
+import { call } from './page';
 
 const ICONS: Record<Suggestion['type'], IconName> = {
   search: 'search',
@@ -17,7 +17,10 @@ export class Suggest {
   private index = -1;
   private request = 0;
 
-  constructor(private readonly input: HTMLInputElement) {
+  constructor(
+    private readonly input: HTMLInputElement,
+    private readonly open = (value: string): void => void call('navigate', value),
+  ) {
     input.addEventListener('input', () => void this.load());
     input.addEventListener('pointerdown', () => void this.load());
     input.addEventListener('blur', () => this.hide());
@@ -55,6 +58,14 @@ export class Suggest {
     if (id !== this.request) return;
     this.hide();
     if (!items.length) return;
+    const mine = this.request;
+    this.draw(items);
+    const more = await call<Suggestion[]>('hints', this.input.value);
+    // Пока сервер думал, человек мог уже выбрать строку или набрать дальше.
+    if (mine === this.request && more.length && this.index < 0) this.draw(more);
+  }
+
+  private draw(items: Suggestion[]): void {
     this.items = items;
     this.box.hidden = false;
     this.box.replaceChildren(...items.map((s) => this.row(s)));
@@ -70,7 +81,7 @@ export class Suggest {
       {
         role: 'option',
         onpointerdown: (e: Event) => e.preventDefault(),
-        onclick: () => void call('navigate', s.value),
+        onclick: () => this.open(s.value),
       },
       icon(ICONS[s.type]),
       h('span', { class: 'text' }, s.title),

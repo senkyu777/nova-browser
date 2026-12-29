@@ -46,6 +46,10 @@ export interface Settings {
   customEngines: SearchEngine[];
   /** Адрес сервера SearXNG для Nova Search. */
   novaSearch: string;
+  /** Чем искать, если сервер SearXNG не отвечает. */
+  spareEngine: string;
+  /** Спрашивать у сервера SearXNG подсказки во время набора. */
+  searchHints: boolean;
   saveSearches: boolean;
   /** id готовой или своей темы. */
   theme: string;
@@ -221,8 +225,14 @@ export interface FoundItem {
 export interface SearchReply {
   /** Почему сервер не ответил, пусто: всё хорошо. */
   problem: string;
+  /** Название запасного поисковика. */
+  spare: string;
   items: FoundItem[];
+  /** Сколько всего страниц нашли поисковики, 0: не сообщили. */
+  total: number;
   answers: { text: string; url: string }[];
+  /** «Возможно, вы имели в виду». */
+  corrections: string[];
   suggestions: string[];
   card: { title: string; text: string; image: string; links: { title: string; url: string }[] } | null;
   /** Поисковики, которые не ответили серверу. */

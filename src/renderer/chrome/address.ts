@@ -99,8 +99,15 @@ export class AddressBar {
     const items = await call<Suggestion[]>('suggest', this.input.value);
     if (id !== this.request) return;
     if (!items.length) return this.closeList();
-    this.items = items;
     this.selected = this.input.value ? 0 : -1;
+    this.draw(items);
+    const more = await call<Suggestion[]>('hints', this.input.value);
+    // Пока сервер думал, человек мог уже выбрать строку стрелками.
+    if (id === this.request && more.length && this.selected <= 0) this.draw(more);
+  }
+
+  private draw(items: Suggestion[]): void {
+    this.items = items;
     const { left, width } = this.box.getBoundingClientRect();
     this.list.style.cssText = `left:${left}px;width:${width}px;top:88px`;
     this.list.replaceChildren(

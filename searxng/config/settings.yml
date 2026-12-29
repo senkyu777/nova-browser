@@ -10,7 +10,8 @@ general:
 search:
   # 0: без фильтра, 1: умеренный, 2: строгий.
   safe_search: 1
-  autocomplete: ""
+  # Кто подсказывает запросы во время набора. Пусто: подсказок нет.
+  autocomplete: "duckduckgo"
   formats:
     - html
     # Без json Nova не получит результаты.

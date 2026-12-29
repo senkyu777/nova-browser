@@ -5,6 +5,7 @@
     <title>Nova Search</title>
     <link rel="stylesheet" href="/shared/base.css" />
     <link rel="stylesheet" href="/shared/page.css" />
+    <link rel="stylesheet" href="/shared/suggest.css" />
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="/shared/look.css" id="look" />
   </head>
@@ -12,8 +13,9 @@
     <header id="top">
       <a id="logo" href="nova://home/" aria-label="Главная страница Nova">Nova</a>
       <form id="form" role="search">
-        <input id="query" class="field" type="search" autocomplete="off" spellcheck="false" aria-label="Поисковый запрос" />
+        <input id="query" class="field" type="search" autocomplete="off" spellcheck="false" aria-label="Поисковый запрос" aria-autocomplete="list" aria-controls="recent" />
         <button class="btn primary" aria-label="Найти" data-icon="search"></button>
+        <div id="recent" role="listbox" aria-label="Подсказки" hidden></div>
       </form>
       <nav id="kinds" aria-label="Что искать"></nav>
     </header>

@@ -285,7 +285,7 @@ const update = async (patch: object, key: 'home' | null = null): Promise<void> =
 };
 
 const flag = (
-  key: 'animations' | 'splash' | 'ownMotion' | 'restoreTabs' | 'tiles' | 'askDownloadPath' | 'saveSearches',
+  key: 'searchHints' | 'animations' | 'splash' | 'ownMotion' | 'restoreTabs' | 'tiles' | 'askDownloadPath' | 'saveSearches',
   title: string,
   hint: string,
 ): HTMLElement => row(title, hint, toggle(view.settings[key], title, (on) => void update({ [key]: on })));
@@ -322,6 +322,14 @@ let serverBusy = false;
 
 function novaSearch(): HTMLElement {
   const url = h('input', { class: 'field', value: view.settings.novaSearch, 'aria-label': 'Адрес сервера Nova Search', spellcheck: 'false', autocomplete: 'off' });
+  const s = view.settings;
+  const others = [...view.engines, ...s.customEngines].filter((e) => !e.url.startsWith('nova:'));
+  const spare = h(
+    'select',
+    { class: 'field', 'aria-label': 'Запасной поисковик' },
+    ...others.map((e) => h('option', { value: e.id, selected: e.id === s.spareEngine }, e.name)),
+  );
+  spare.addEventListener('change', () => void update({ spareEngine: spare.value }));
   const save = async (e: Event): Promise<void> => {
     e.preventDefault();
     if (serverBusy) return;
@@ -337,6 +345,28 @@ function novaSearch(): HTMLElement {
     h('p', {}, 'Поиск без рекламы: результаты нескольких поисковиков собирает бесплатная программа SearXNG на вашем компьютере. Она работает в Docker, пошаговая установка описана в README.'),
     h('form', { class: 'form', onsubmit: (e: Event) => void save(e) }, url, h('button', { class: 'btn', disabled: serverBusy }, 'Сохранить и проверить')),
     serverNote ? note(serverNote.text, !serverNote.ok) : null,
+    h(
+      'div',
+      { class: 'form' },
+      h(
+        'button',
+        {
+          class: 'btn',
+          type: 'button',
+          onclick: async () => {
+            serverNote = await call<{ ok: boolean; text: string } | null>('novaSearchFiles');
+            render();
+          },
+        },
+        'Сохранить файлы для запуска',
+      ),
+    ),
+    h(
+      'div',
+      { class: 'group' },
+      flag('searchHints', 'Подсказки во время набора', 'Пока вы печатаете, запрос уходит на сервер SearXNG, а он спрашивает DuckDuckGo.'),
+      row('Если сервер не отвечает', 'Nova покажет ошибку и через несколько секунд откроет этот поисковик.', spare),
+    ),
     note('SearXNG не сохраняет запросы. Поисковики, которые она спрашивает, видят запрос и адрес вашей сети, но не ваши cookie.'),
   );
 }

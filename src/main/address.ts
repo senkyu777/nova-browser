@@ -26,7 +26,12 @@ export const engineOf = (s: Settings): SearchEngine =>
 export const searchUrl = (query: string, s: Settings): string =>
   engineOf(s).url.replace('%s', () => encodeURIComponent(query));
 
-export const googleUrl = (query: string): string => ENGINES[0]!.url.replace('%s', () => encodeURIComponent(query));
+/** Поисковик, который заменяет Nova Search, когда сервер SearXNG не отвечает. */
+export const spareEngine = (s: Settings): SearchEngine =>
+  [...ENGINES, ...s.customEngines].find((e) => e.id === s.spareEngine && e.id !== NOVA_SEARCH) ?? ENGINES[0]!;
+
+export const spareUrl = (query: string, s: Settings): string =>
+  spareEngine(s).url.replace('%s', () => encodeURIComponent(query));
 
 export function hostOf(url: string): string {
   try {

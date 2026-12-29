@@ -14,6 +14,10 @@ extraFiles:
 extraResources:
   - from: vendor/tor
     to: tor
+  # Файлы для запуска SearXNG: их сохраняет кнопка в настройках поиска.
+  - from: searxng
+    to: searxng
+    filter: ['**/*', '!.env']
 asar: true
 electronLanguages: [ru, en-US]
 

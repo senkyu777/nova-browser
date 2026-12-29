@@ -5,7 +5,7 @@ import { call, onChange, watchPrefs } from '../shared/page';
 import { Customize } from './customize';
 import { Sites } from './sites';
 import { Sky } from './sky';
-import { Suggest } from './suggest';
+import { Suggest } from '../shared/suggest';
 
 mountIcons();
 

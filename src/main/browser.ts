@@ -5,7 +5,7 @@ import { levelOf } from '../shared/types';
 import { Account } from './cloud/account';
 import { Appearance } from './appearance';
 import { HomeBackground } from './background';
-import { engineOf, hostOf, isErrorPage, isReaderPage, searchUrl, toUrl } from './address';
+import { NOVA_SEARCH, engineOf, hostOf, isErrorPage, isReaderPage, searchUrl, toUrl } from './address';
 import { attachContextMenu, attachShortcuts, attachStop, displayUrl } from './commands';
 import { DarkSites } from './dark-sites';
 import { Downloads } from './downloads';
@@ -354,6 +354,23 @@ export class Browser {
     const url = toUrl(text);
     const first: Suggestion[] = url ? [{ type: 'url', title: text, value: url }, search] : [search];
     return [...first, ...recent.slice(0, 3), ...localSuggestions(text, this.history, this.bookmarks)].slice(0, 9);
+  }
+
+  /** Список suggest() вместе с подсказками сервера SearXNG. Пусто: добавить нечего. */
+  async hints(query: string): Promise<Suggestion[]> {
+    const text = query.trim();
+    const { searchEngine, searchHints } = this.settings.data;
+    // Адреса серверу не отправляем: в них бывает личное.
+    if (text.length < 2 || !searchHints || searchEngine !== NOVA_SEARCH || toUrl(text)) return [];
+    const phrases = await this.novaSearch.hints(text);
+    if (!phrases.length) return [];
+    const base = this.suggest(text);
+    const known = new Set(base.map((s) => s.title.toLowerCase()).concat(text.toLowerCase()));
+    const fresh = phrases
+      .filter((p) => !known.has(p.toLowerCase()))
+      .map((p): Suggestion => ({ type: 'search', title: p, value: `?${p}` }));
+    const at = base.findLastIndex((s) => s.type === 'search' || s.type === 'recent') + 1;
+    return [...base.slice(0, at), ...fresh.slice(0, 6), ...base.slice(at)].slice(0, 10);
   }
 
   toggleBookmark(): void {

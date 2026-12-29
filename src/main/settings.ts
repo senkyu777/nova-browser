@@ -34,6 +34,8 @@ const DEFAULTS: Settings = {
   searchEngine: 'google',
   customEngines: [],
   novaSearch: 'http://127.0.0.1:8888',
+  spareEngine: 'google',
+  searchHints: true,
   saveSearches: true,
   theme: 'dark',
   customThemes: [],
@@ -159,10 +161,10 @@ function revive(raw: unknown, defaults: Settings): Settings {
   if (SITE_THEMES.includes(raw.siteTheme as SiteTheme)) out.siteTheme = raw.siteTheme as SiteTheme;
   if (Array.isArray(raw.darkenExcept)) out.darkenExcept = [...new Set(raw.darkenExcept.filter((x): x is string => typeof x === 'string'))].slice(0, 1000);
   if (typeof raw.style === 'string' && Object.hasOwn(STYLES, raw.style)) out.style = raw.style as StyleName;
-  for (const k of ['searchEngine', 'homeUrl', 'theme', 'novaSearch'] as const) {
+  for (const k of ['searchEngine', 'spareEngine', 'homeUrl', 'theme', 'novaSearch'] as const) {
     if (typeof raw[k] === 'string') out[k] = raw[k];
   }
-  for (const k of ['animations', 'splash', 'ownMotion', 'restoreTabs', 'tiles', 'askDownloadPath', 'saveSearches', 'savePasswords', 'fillPasswords', 'darkenSites'] as const) {
+  for (const k of ['animations', 'splash', 'ownMotion', 'restoreTabs', 'tiles', 'askDownloadPath', 'searchHints', 'saveSearches', 'savePasswords', 'fillPasswords', 'darkenSites'] as const) {
     if (typeof raw[k] === 'boolean') out[k] = raw[k];
   }
   return out;

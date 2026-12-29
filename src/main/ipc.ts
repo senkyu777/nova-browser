@@ -19,8 +19,9 @@ import {
   type TabGroup,
 } from '../shared/types';
 import { randomUUID } from 'node:crypto';
-import { ENGINES, errorTarget, googleUrl, hostOf, toUrl, validSearchTemplate } from './address';
+import { ENGINES, errorTarget, hostOf, spareUrl, toUrl, validSearchTemplate } from './address';
 import type { Browser } from './browser';
+import { saveSearchFiles } from './nova-search';
 import { STORE } from './extensions/store-page';
 import { siteOf } from './proxy';
 import { displayUrl, runCommand } from './commands';
@@ -90,6 +91,7 @@ export function installIpc(b: Browser): void {
       b.navigate(tab, str(input));
     },
     suggest: (q) => b.suggest(str(q)),
+    hints: (q) => b.hints(str(q).slice(0, 200)),
     forgetSearch: (q) => b.searches.remove(str(q)),
     focusPage: () => b.shell.focusPage(),
     answer: (id, allow, remember) => b.tabs.answer(num(id), allow === true, remember === true),
@@ -211,19 +213,26 @@ export function installIpc(b: Browser): void {
     else b.tabs.load(tab, url);
   };
 
+  const typing: Record<string, Handler> = {
+    suggest: (_t, text: string) => b.suggest(str(text)),
+    hints: (_t, text: string) => b.hints(str(text).slice(0, 200)),
+    forgetSearch: (_t, q: string) => b.searches.remove(str(q)),
+  };
+
   const pages: Record<string, Record<string, Handler>> = {
     home: {
       sites: () => b.topSites.list(),
       hideSite: (_t, name: string) => b.topSites.hide(str(name)),
       open: (tab, url: string, newTab: boolean) => open(tab, url, newTab === true),
       navigate: (tab, text: string) => b.navigate(tab, str(text)),
-      suggest: (_t, text: string) => b.suggest(str(text)),
-      forgetSearch: (_t, q: string) => b.searches.remove(str(q)),
+      ...typing,
       background: (_t, patch: Partial<Background>) => b.background.set(patch ?? {}),
       backgroundPhoto: (_t, body: unknown) => b.background.savePhoto(body),
       backgroundForget: () => b.background.removePhoto(),
     },
     search: {
+      ...typing,
+      navigate: (tab, text: string) => b.navigate(tab, str(text)),
       open: (tab, url: string, newTab: boolean) => open(tab, url, newTab === true),
       find: (_t, q: string, kind: SearchKind, page: number) =>
         b.novaSearch.search(str(q).slice(0, 2000), ['images', 'videos', 'news'].includes(kind) ? kind : 'all', Math.max(1, Math.min(10, Math.round(num(page))))),
@@ -233,7 +242,7 @@ export function installIpc(b: Browser): void {
         if (b.settings.data.saveSearches) b.searches.add(text);
         b.tabs.load(tab, `nova://search/?${new URLSearchParams({ q: text, ...(kind === 'all' ? {} : { kind: str(kind) }) })}`);
       },
-      google: (tab, q: string) => b.tabs.load(tab, googleUrl(str(q))),
+      spare: (tab, q: string) => b.tabs.load(tab, spareUrl(str(q), b.settings.data)),
       searchSettings: () => b.openInternal('settings', 'search'),
     },
     reader: {
@@ -297,6 +306,7 @@ export function installIpc(b: Browser): void {
       },
       forgetSearch: (_t, q: string) => b.searches.remove(str(q)),
       novaSearch: (_t, url: string) => b.novaSearch.setServer(str(url)),
+      novaSearchFiles: () => saveSearchFiles(b.shell.win),
       saveTheme: (_t, id: string | null, name: string, palette: unknown) =>
         b.appearance.save(typeof id === 'string' ? id : null, str(name), palette),
       removeTheme: (_t, id: string) => b.appearance.remove(str(id)),
