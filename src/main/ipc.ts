@@ -22,6 +22,7 @@ import { randomUUID } from 'node:crypto';
 import { ENGINES, errorTarget, hostOf, toUrl, validSearchTemplate } from './address';
 import type { Browser } from './browser';
 import { STORE } from './extensions/store-page';
+import { siteOf } from './proxy';
 import { displayUrl, runCommand } from './commands';
 import { sideItems } from './side';
 import { tabMenu } from './tab-menu';
@@ -41,6 +42,13 @@ export function installIpc(b: Browser): void {
   // Предел Chromium для адреса. При меньшем длинные ссылки открывались бы обрезанными.
   const str = (v: unknown): string => (typeof v === 'string' ? v.slice(0, 2 * 1024 * 1024) : '');
   const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+  /** Исключение из затемнения действует на весь сайт вместе с поддоменами. */
+  const darkenSite = (host: string, on: boolean): void => {
+    const site = siteOf(host);
+    const rest = b.settings.data.darkenExcept.filter((s) => s !== site);
+    b.settings.update({ darkenExcept: on ? rest : [...rest, site] });
+  };
 
   // ---------- Верхняя панель ----------
 
@@ -121,6 +129,10 @@ export function installIpc(b: Browser): void {
       const tab = b.tabs.active;
       const known = ['on', 'off', ...EXITS].includes(str(route));
       return tab ? b.proxy.setTab(tab, known ? (route as ProxyRoute) : 'auto') : null;
+    },
+    darken: (on) => {
+      const host = b.tabs.active ? hostOf(displayUrl(b.tabs.active.wc.getURL())) : '';
+      if (host) darkenSite(host, on === true);
     },
     torRenew: () => {
       if (b.tabs.active) b.proxy.renewTor(b.tabs.active);
@@ -294,6 +306,12 @@ export function installIpc(b: Browser): void {
       proxyTest: (_t, kind: string) => b.proxy.test(kind === 'warp' ? 'warp' : 'custom'),
       style: (_t, name: string) => b.appearance.setStyle(str(name)),
       customize: () => runCommand(b, 'customize'),
+      darkenSite: (_t, site: string, on: boolean) => {
+        const url = toUrl(str(site));
+        if (!url || !/^https?:/.test(url)) return 'Введите адрес сайта, например example.com';
+        darkenSite(hostOf(url), on === true);
+        return null;
+      },
       resetLook: () => b.appearance.reset(),
       geminiKey: (_t, key: string) => b.assistant.setKey(str(key)),
       aiTheme: (_t, messages: AiMessage[]) =>

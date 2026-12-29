@@ -10,12 +10,13 @@ import {
   type Theme,
 } from '../../shared/theme';
 import { STYLES, STYLE_NAMES, type StyleName } from '../../shared/styles';
-import type { AiMessage, AiTheme } from '../../shared/types';
+import { SITE_THEMES, type AiMessage, type AiTheme } from '../../shared/types';
 import { confirmDialog } from '../shared/confirm';
 import { GLASS_LIMITS, glassOf } from '../../shared/glass';
-import { h, slider } from '../shared/dom';
+import { SITE_THEME_LABELS } from '../../shared/labels';
+import { h, slider, toggle } from '../shared/dom';
 import { call } from '../shared/page';
-import { button, choice, iconButton, keyForm, note, section, trash, type Child, type Page } from './ui';
+import { button, choice, group, iconButton, keyForm, note, row, section, trash, type Child, type Page } from './ui';
 
 /** Тема, которую сейчас создают или меняют. Живёт, пока открыта страница настроек. */
 let draft: { id: string | null; name: string; palette: Palette } | null = null;
@@ -126,6 +127,49 @@ function glassSliders(page: Page): HTMLElement {
     one('clear', 'Прозрачность', '%'),
     one('blur', 'Размытие', ''),
     note('Самое прозрачное стекло всё равно немного затемняет или осветляет фон: так текст читается на любой картинке.'),
+  );
+}
+
+let siteNote = '';
+
+export function siteThemes(page: Page): HTMLElement {
+  const { siteTheme, darkenSites, darkenExcept } = page.view.settings;
+  const site = h('input', { class: 'field', placeholder: 'example.com', 'aria-label': 'Сайт без затемнения' });
+  const add = (e: Event): void => {
+    e.preventDefault();
+    void call<string | null>('darkenSite', site.value, false).then((problem) => {
+      siteNote = problem ?? '';
+      if (!problem) site.value = '';
+      page.render();
+    });
+  };
+  return section(
+    'Тема сайтов',
+    h(
+      'div',
+      { class: 'levels', role: 'radiogroup', 'aria-label': 'Тема сайтов' },
+      ...SITE_THEMES.map((t) =>
+        choice(siteTheme === t, () => void call('update', { siteTheme: t }), [h('b', {}, SITE_THEME_LABELS[t].title), h('span', {}, SITE_THEME_LABELS[t].hint)]),
+      ),
+    ),
+    group(
+      row(
+        'Затемнять сайты без тёмной темы',
+        'Когда у сайтов включена тёмная тема. Меняются фон и текст, фото и видео остаются как есть.',
+        toggle(darkenSites, 'Затемнять сайты без тёмной темы', (on) => void call('update', { darkenSites: on })),
+      ),
+    ),
+    ...(darkenSites
+      ? [
+          h('h3', {}, 'Не затемнять'),
+          h('p', {}, 'Если затемнение испортило сайт, добавьте его сюда или нажмите на щит в адресной строке.'),
+          h('form', { class: 'form', onsubmit: add }, site, h('button', { class: 'btn' }, 'Добавить')),
+          note(siteNote, true),
+          darkenExcept.length
+            ? group(...[...darkenExcept].sort().map((s) => row(s, '', trash(`Снова затемнять ${s}`, () => void call('darkenSite', s, true)))))
+            : null,
+        ]
+      : []),
   );
 }
 

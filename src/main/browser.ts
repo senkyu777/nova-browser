@@ -7,6 +7,7 @@ import { Appearance } from './appearance';
 import { HomeBackground } from './background';
 import { engineOf, hostOf, isErrorPage, isReaderPage, searchUrl, toUrl } from './address';
 import { attachContextMenu, attachShortcuts, displayUrl } from './commands';
+import { DarkSites } from './dark-sites';
 import { Downloads } from './downloads';
 import { Extensions } from './extensions/manager';
 import { serveStorePage } from './extensions/store-page';
@@ -20,7 +21,7 @@ import { Adblock } from './security/adblock';
 import { installPermissions } from './security/permissions';
 import { installRequestFilter } from './security/requests';
 import { SafeBrowsing } from './security/safe-browsing';
-import { ProxyManager } from './proxy';
+import { ProxyManager, siteOf } from './proxy';
 import { SecretStore } from './secrets';
 import { SettingsStore } from './settings';
 import { ThemeAssistant } from './theme-ai';
@@ -60,6 +61,7 @@ export class Browser {
   readonly proxy = new ProxyManager(this.web, this.exits, [this.service, this.updater], this.settings, this.secrets, this.tabs);
   readonly passwords = new Passwords(this.secrets, this.settings, this.tabs);
   readonly importer = new Importer(this.bookmarks, this.history, this.passwords);
+  readonly darkSites = new DarkSites(this.settings, this.appearance, this.tabs);
   readonly extensions = new Extensions(this.web, this.exits, this.service, this.tabs, () => this.shell.win);
   readonly account = new Account(this.service, this.secrets, this.settings, this.bookmarks, this.history, this.passwords, this.extensions);
   readonly shell: BrowserWindowShell;
@@ -279,6 +281,7 @@ export class Browser {
       login,
       extensions: this.extensions.toolbar(tab),
       ask: this.extensions.ask,
+      darken: this.darkSites.active && web && !error ? { site: siteOf(host), on: !this.darkSites.excepted(url) } : null,
       update: this.updates.news,
     };
   }

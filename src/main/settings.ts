@@ -5,6 +5,7 @@ import {
   LEVELS,
   PROXY_MODES,
   SITE_FEATURES,
+  SITE_THEMES,
   SLEEP_MINUTES,
   type Exit,
   type Feature,
@@ -17,6 +18,7 @@ import {
   type SearchEngine,
   type Settings,
   type SiteFeature,
+  type SiteTheme,
 } from '../shared/types';
 import { SKY, cleanBackground } from '../shared/background';
 import { GLASS, cleanGlass } from '../shared/glass';
@@ -37,6 +39,9 @@ const DEFAULTS: Settings = {
   style: 'standard',
   glass: GLASS,
   background: SKY,
+  siteTheme: 'browser',
+  darkenSites: false,
+  darkenExcept: [],
   proxy: { mode: 'auto', servers: { custom: null, warp: null }, sites: {}, never: [], tor: { on: true, accepted: false, bridges: false } },
   homeUrl: '',
   animations: true,
@@ -55,6 +60,9 @@ export const SYNCED_SETTINGS = [
   'theme',
   'style',
   'glass',
+  'siteTheme',
+  'darkenSites',
+  'darkenExcept',
   'homeUrl',
   'animations',
   'splash',
@@ -143,11 +151,13 @@ function revive(raw: unknown, defaults: Settings): Settings {
   out.proxy = reviveProxy(raw.proxy);
   out.glass = cleanGlass(raw.glass);
   out.background = cleanBackground(raw.background);
+  if (SITE_THEMES.includes(raw.siteTheme as SiteTheme)) out.siteTheme = raw.siteTheme as SiteTheme;
+  if (Array.isArray(raw.darkenExcept)) out.darkenExcept = [...new Set(raw.darkenExcept.filter((x): x is string => typeof x === 'string'))].slice(0, 1000);
   if (typeof raw.style === 'string' && Object.hasOwn(STYLES, raw.style)) out.style = raw.style as StyleName;
   for (const k of ['searchEngine', 'homeUrl', 'theme'] as const) {
     if (typeof raw[k] === 'string') out[k] = raw[k];
   }
-  for (const k of ['animations', 'splash', 'askDownloadPath', 'saveSearches', 'savePasswords', 'fillPasswords'] as const) {
+  for (const k of ['animations', 'splash', 'askDownloadPath', 'saveSearches', 'savePasswords', 'fillPasswords', 'darkenSites'] as const) {
     if (typeof raw[k] === 'boolean') out[k] = raw[k];
   }
   return out;

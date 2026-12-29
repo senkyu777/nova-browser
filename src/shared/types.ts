@@ -29,6 +29,10 @@ export type PermissionKind =
   | 'localNetwork'
   | 'external';
 
+/** browser: такую же, как у браузера. */
+export type SiteTheme = 'browser' | 'light' | 'dark';
+export const SITE_THEMES: SiteTheme[] = ['browser', 'light', 'dark'];
+
 export type PermissionDecision = 'allow' | 'block';
 
 export interface Settings {
@@ -49,6 +53,12 @@ export interface Settings {
   glass: Glass;
   /** Фон главной страницы. */
   background: Background;
+  /** Какую тему просить у сайтов. */
+  siteTheme: SiteTheme;
+  /** Затемнять сайты, у которых нет тёмной темы. */
+  darkenSites: boolean;
+  /** Сайты, которые затемнять не нужно. */
+  darkenExcept: string[];
   proxy: ProxySettings;
   /** Пустая строка означает главную страницу Nova. */
   homeUrl: string;
@@ -431,6 +441,8 @@ export interface UiState {
   login: LoginOffer | null;
   extensions: ActionInfo[];
   ask: AskInfo | null;
+  /** Затемнение открытого сайта: null, если оно сейчас не работает. */
+  darken: { site: string; on: boolean } | null;
   /** Номер новой версии Nova, пустой, если её нет. */
   update: string;
 }

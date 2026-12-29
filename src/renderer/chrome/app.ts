@@ -209,7 +209,7 @@ function render(s: UiState): void {
   if (pops.current === 'menu' && (previous?.zoom !== s.zoom || previous.update !== s.update)) renderMenu(s, pops);
   if (pops.current === 'site') {
     if (previous?.activeId !== s.activeId) pops.close();
-    else if (JSON.stringify(previous?.siteExceptions) !== JSON.stringify(s.siteExceptions)) renderSite(s, shield);
+    else if (JSON.stringify([previous?.siteExceptions, previous?.darken]) !== JSON.stringify([s.siteExceptions, s.darken])) renderSite(s, shield);
   }
   if (pops.current === 'proxy-pop') {
     if (previous?.activeId !== s.activeId) pops.close();

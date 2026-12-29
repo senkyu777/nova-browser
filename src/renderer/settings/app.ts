@@ -15,7 +15,7 @@ import { $, h, icon, toggle } from '../shared/dom';
 import { call, onChange, watchPrefs } from '../shared/page';
 import { about } from './about';
 import { account, passwords } from './account';
-import { homePage, styles, themes } from './appearance';
+import { homePage, siteThemes, styles, themes } from './appearance';
 import { extensions } from './extensions';
 import { importing } from './import';
 import { proxy } from './proxy';
@@ -33,7 +33,7 @@ const MENU: [block: string, sections: Section[]][] = [
     BLOCKS[0],
     [
       ['search', 'Поиск', () => searching()],
-      ['look', 'Оформление', () => blocks(themes(page), [...styles(page), homePage()], [effects()])],
+      ['look', 'Оформление', () => blocks(themes(page), [...styles(page), siteThemes(page), homePage()], [effects()])],
       ['protection', 'Защита', () => blocks([protection()], [safeBrowsing(), exceptions()], [permissions()])],
       ['account', 'Аккаунт', () => account(page)],
     ],

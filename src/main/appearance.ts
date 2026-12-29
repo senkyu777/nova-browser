@@ -42,11 +42,23 @@ export class Appearance extends EventEmitter<{ change: [] }> {
     return `${style}-${Object.values(this.theme.palette).join('').replaceAll('#', '')}${extra}`;
   }
 
+  /** Тёмная ли тема Nova. У цветных и своих тем это решает яркость фона. */
+  get dark(): boolean {
+    return colorsOf(this.theme.palette).dark;
+  }
+  /** Просят ли у сайтов тёмное оформление (prefers-color-scheme). */
+  get sitesDark(): boolean {
+    const { siteTheme } = this.settings.data;
+    return siteTheme === 'browser' ? this.dark : siteTheme === 'dark';
+  }
+
   private apply(): void {
-    if (this.key === this.last) return;
-    this.last = this.key;
-    // Системные меню и сайты с двумя вариантами оформления следуют за темой.
-    nativeTheme.themeSource = colorsOf(this.theme.palette).dark ? 'dark' : 'light';
+    // Меняется сразу во всех вкладках. Вслед за сайтами идут и системные меню.
+    const source = this.sitesDark ? 'dark' : 'light';
+    if (nativeTheme.themeSource !== source) nativeTheme.themeSource = source;
+    const key = `${this.key} ${source}`;
+    if (key === this.last) return;
+    this.last = key;
     this.emit('change');
   }
 
@@ -54,7 +66,12 @@ export class Appearance extends EventEmitter<{ change: [] }> {
     const c = colorsOf(this.theme.palette);
     const { style, glass } = this.settings.data;
     const { radius, acrylic } = STYLES[style];
-    return { bg: c.bg, splash: c.deep, symbol: c.text2, radius, acrylic: acrylic ? glassOf(this.theme.palette, glass).window : 0 };
+    return { bg: c.bg, splash: c.deep, symbol: c.text2, radius, acrylic: acrylic ? this.tint(glassOf(this.theme.palette, glass).window) : 0 };
+  }
+
+  /** Windows красит размытый рабочий стол под тему сайтов. Если она другая, краски окна нужно больше. */
+  private tint(share: number): number {
+    return this.sitesDark === this.dark ? share : Math.max(share, 0.9);
   }
 
   /** look.css: переменные темы и правила стиля. */

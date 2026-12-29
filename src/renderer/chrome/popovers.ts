@@ -216,6 +216,17 @@ export function renderSite(state: UiState, anchor: HTMLElement, confirming: Site
             `Заблокировано: ${state.blocked}.`,
     ),
     ...(web ? rows : []),
+    ...(web && state.darken
+      ? [
+          h('hr'),
+          h(
+            'div',
+            { class: 'row' },
+            h('span', { class: 'grow' }, 'Затемнять этот сайт'),
+            toggle(state.darken.on, 'Затемнять этот сайт', (on) => void call('darken', on)),
+          ),
+        ]
+      : []),
     ...(state.safeBrowsingReady
       ? []
       : [h('p', {}, 'Проверка опасных сайтов не работает: нужен бесплатный ключ Google. Его можно ввести в настройках.')]),
