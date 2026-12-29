@@ -27,7 +27,8 @@ import { ProxyManager, siteOf } from './proxy';
 import { SiteLogin } from './site-login';
 import { SecretStore } from './secrets';
 import { SettingsStore } from './settings';
-import { ThemeAssistant } from './theme-ai';
+import { Ai } from './ai';
+import { Assistant } from './assistant';
 import { TabManager, permissionPromptView, type Tab } from './tabs';
 import { saveTabs } from './restart';
 import { Updates } from './updates';
@@ -50,7 +51,8 @@ export class Browser {
   readonly secrets = new SecretStore();
   readonly appearance = new Appearance(this.settings);
   readonly background = new HomeBackground(this.settings);
-  readonly assistant = new ThemeAssistant(this.service, this.secrets);
+  readonly ai = new Ai(this.service, this.secrets, this.settings);
+  readonly assistant = new Assistant(this);
   readonly history = new HistoryStore();
   readonly bookmarks = new BookmarkStore();
   readonly searches = new SearchStore();
@@ -85,6 +87,7 @@ export class Browser {
     // Защита, пароли и загрузки во всех сессиях одинаковые.
     for (const s of this.sites) {
       s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'page.js') });
+      s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'volume.js') });
       installRequestFilter(s, this.settings, this.adblock, this.safeBrowsing, this.tabs, this.proxy);
       installPermissions(s, this.settings, this.tabs);
       this.downloads.attach(s, this.tabs);
@@ -268,6 +271,7 @@ export class Browser {
         loading: t.loading,
         audible: t.wc.isCurrentlyAudible(),
         muted: t.wc.isAudioMuted(),
+        volume: t.volume,
         group: t.group,
         asleep: t.asleep !== null,
         exit: t.wc.isDestroyed() ? '' : this.proxy.uses(t),
@@ -374,6 +378,16 @@ export class Browser {
       .map((p): Suggestion => ({ type: 'search', title: p, value: `?${p}` }));
     const at = base.findLastIndex((s) => s.type === 'search' || s.type === 'recent') + 1;
     return [...base.slice(0, at), ...fresh.slice(0, 6), ...base.slice(at)].slice(0, 10);
+  }
+
+  async clearData(what: string): Promise<void> {
+    if (what === 'history') this.history.clear();
+    if (what === 'searches') this.searches.clear();
+    if (what === 'cache') await Promise.all(this.sites.map((s) => s.clearCache()));
+    if (what === 'cookies') {
+      await Promise.all(this.sites.map((s) => s.clearStorageData()));
+      await this.extensions.reload();
+    }
   }
 
   toggleBookmark(): void {

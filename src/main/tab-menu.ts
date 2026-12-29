@@ -1,5 +1,6 @@
 import { Menu, type MenuItemConstructorOptions } from 'electron';
 import type { Browser } from './browser';
+import { openSound } from './commands';
 import { addressOf } from './tabs';
 
 /** Меню по правому щелчку на вкладке. */
@@ -21,11 +22,9 @@ export function tabMenu(b: Browser, id: number): void {
     { label: 'Обновить', click: () => tabs.reload(tab) },
     {
       label: tab.wc.isAudioMuted() ? 'Включить звук' : 'Выключить звук',
-      click: () => {
-        tab.wc.setAudioMuted(!tab.wc.isAudioMuted());
-        b.touch();
-      },
+      click: () => tabs.setMuted(tab, !tab.wc.isAudioMuted()),
     },
+    { label: tab.volume < 100 ? `Громкость: ${tab.volume}%…` : 'Громкость…', click: () => openSound(b, id) },
     ...(b.proxy.exits.length && mode !== 'always'
       ? [{ label: tab.exit ? 'Выключить прокси в этой вкладке' : 'Включить прокси в этой вкладке', click: () => void b.proxy.setTab(tab, tab.exit ? 'off' : 'on') }]
       : []),

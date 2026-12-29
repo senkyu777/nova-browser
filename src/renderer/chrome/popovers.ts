@@ -17,7 +17,7 @@ interface PageShot {
 /** Столько меню тает, столько же в style.css (.pop). */
 const CLOSE_MS = 150;
 
-export type PopName = 'login-pop' | 'suggest' | 'menu' | 'site' | 'prompt' | 'proxy-pop' | 'keys-pop' | 'ext-pop' | 'ask-pop' | 'cmd-pop' | 'group-pop';
+export type PopName = 'login-pop' | 'suggest' | 'menu' | 'site' | 'prompt' | 'proxy-pop' | 'keys-pop' | 'ext-pop' | 'ask-pop' | 'cmd-pop' | 'group-pop' | 'sound-pop' | 'ai-pop';
 
 /**
  * Одновременно открыта одна панель. На это время верхний слой растягивается
@@ -117,7 +117,7 @@ export class Popovers {
   }
 }
 
-const place = (el: HTMLElement, anchor: HTMLElement): void => {
+export const place = (el: HTMLElement, anchor: HTMLElement): void => {
   const { left } = anchor.getBoundingClientRect();
   el.style.left = `${Math.max(8, Math.min(left, innerWidth - el.offsetWidth - 8))}px`;
 };
@@ -169,6 +169,7 @@ export function renderMenu(state: UiState, pops: Popovers): void {
     item('plus', 'Новая вкладка', 'new-tab', 'Ctrl+T'),
     item('window', 'Вернуть закрытую вкладку', 'restore-tab', 'Ctrl+Shift+T', !state.canRestore),
     item('command', 'Командная строка', 'palette', 'Ctrl+K'),
+    item('spark', 'Помощник', 'assistant', 'Ctrl+Shift+A'),
     h(
       'div',
       { class: 'tiles' },
@@ -194,6 +195,7 @@ export function renderMenu(state: UiState, pops: Popovers): void {
       zoomButton('+', 'zoom-in', 'Увеличить'),
     ),
     item('find', 'Найти на странице', 'find', 'Ctrl+F'),
+    item('sound', 'Громкость вкладок', 'sound'),
     h('hr'),
     item('puzzle', 'Расширения', 'extensions'),
     item('key', 'Пароли', 'passwords'),

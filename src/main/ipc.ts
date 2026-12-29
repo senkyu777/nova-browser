@@ -1,9 +1,10 @@
 import { app, clipboard, dialog, ipcMain, shell } from 'electron';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import type { Background } from '../shared/background';
-import type { AiMessage, Exit, ProxyRoute, ProxyServer, SearchKind, SyncKind } from '../shared/types';
+import type { AiMessage, AiProvider, Exit, ProxyRoute, ProxyServer, SearchKind, SyncKind } from '../shared/types';
 import { themeFromFile, themeToFile } from './appearance';
 import {
+  AI_PROVIDERS,
   EXITS,
   FEATURES,
   SIDE_SECTIONS,
@@ -27,6 +28,7 @@ import { siteOf } from './proxy';
 import { displayUrl, runCommand } from './commands';
 import { sideItems } from './side';
 import { LISTS } from './security/filter-lists';
+import { suggestTheme } from './theme-ai';
 import { tabMenu } from './tab-menu';
 import type { Tab } from './tabs';
 
@@ -73,6 +75,17 @@ export function installIpc(b: Browser): void {
     activate: (id) => b.tabs.activate(num(id)),
     move: (id, index) => b.tabs.move(num(id), num(index)),
     tabMenu: (id) => tabMenu(b, num(id)),
+    mute: (id) => {
+      const tab = b.tabs.byId(num(id));
+      if (tab) b.tabs.setMuted(tab, !tab.wc.isAudioMuted());
+    },
+    volume: (id, percent) => {
+      const tab = b.tabs.byId(num(id));
+      if (tab) b.tabs.setVolume(tab, num(percent));
+    },
+    assistant: (text) => b.assistant.run(str(text)),
+    assistantAnswer: (id, yes) => b.assistant.confirm(num(id), yes === true),
+    assistantUndo: () => b.assistant.undo(),
     beside: (id) => b.tabs.openBeside(num(id)),
     group: (id, patch) => b.tabs.editGroup(num(id), (patch ?? {}) as Partial<TabGroup>),
     groupAction: (id, action) => {
@@ -190,7 +203,7 @@ export function installIpc(b: Browser): void {
     searches: b.searches.list(),
     hiddenSites: b.topSites.hidden,
     safeBrowsing: b.safeBrowsing.status,
-    geminiKey: b.assistant.hasKey,
+    ai: b.ai.view(),
     account: b.account.view(),
     extensions: b.extensions.list(),
     otherExtensions: b.extensions.others(),
@@ -360,9 +373,10 @@ export function installIpc(b: Browser): void {
         return null;
       },
       resetLook: () => b.appearance.reset(),
-      geminiKey: (_t, key: string) => b.assistant.setKey(str(key)),
+      aiKey: (_t, provider: AiProvider, key: string) => (AI_PROVIDERS.includes(provider) ? b.ai.setKey(provider, str(key)) : null),
       aiTheme: (_t, messages: AiMessage[]) =>
-        b.assistant.suggest(
+        suggestTheme(
+          b.ai,
           (Array.isArray(messages) ? messages : [])
             .slice(-13)
             .map((m) => ({ role: m?.role === 'model' ? 'model' : 'user', text: str(m?.text) })),
@@ -449,15 +463,7 @@ export function installIpc(b: Browser): void {
       safeBrowsingKey: (_t, key: string) => b.safeBrowsing.setKey(str(key)),
       updateFilters: () => b.adblock.load(),
       restoreSites: () => b.topSites.restore(),
-      clearData: async (_t, what: string) => {
-        if (what === 'history') b.history.clear();
-        if (what === 'searches') b.searches.clear();
-        if (what === 'cache') await Promise.all(b.sites.map((s) => s.clearCache()));
-        if (what === 'cookies') {
-          await Promise.all(b.sites.map((s) => s.clearStorageData()));
-          await b.extensions.reload();
-        }
-      },
+      clearData: (_t, what: string) => b.clearData(str(what)),
     },
     error: {
       retry: (tab) => b.tabs.reload(tab),

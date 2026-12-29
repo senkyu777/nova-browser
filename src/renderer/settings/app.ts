@@ -17,6 +17,7 @@ import { call, onChange, watchPrefs } from '../shared/page';
 import { about } from './about';
 import { account, passwords } from './account';
 import { homePage, siteThemes, styles, themes } from './appearance';
+import { assistant } from './assistant';
 import { extensions } from './extensions';
 import { importing } from './import';
 import { media } from './media';
@@ -48,6 +49,7 @@ const MENU: [block: string, sections: Section[]][] = [
       ['proxy', 'Прокси', () => proxy(page)],
       ['general', 'Вкладки и загрузки', () => general()],
       ['media', 'Музыка и видео', () => media(page)],
+      ['assistant', 'Помощник ИИ', () => assistant(page)],
     ],
   ],
   [

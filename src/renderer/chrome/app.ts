@@ -5,6 +5,8 @@ import { setLook } from '../shared/look';
 import { pauseWhenHidden, still } from '../shared/motion';
 import { AddressBar } from './address';
 import { call, command, listen } from './api';
+import { AssistantPop } from './assistant';
+import { openSound, updateSound } from './sound';
 import { Palette, type PaletteMode } from './palette';
 import { Popovers, renderActions, renderAsk, renderExtensions, renderGroup, renderKeys, renderMenu, renderPrompt, renderProxy, renderSite, renderSiteLogin } from './popovers';
 import { playSplash, prepareSplash, skipSplash } from './splash';
@@ -17,6 +19,12 @@ const pops = new Popovers();
 const strip = new TabStrip();
 const address = new AddressBar(pops);
 const palette = new Palette(pops, () => state);
+const assistant = new AssistantPop(pops);
+palette.onAsk = (text) => assistant.open(text);
+const sound = (id: number): void => {
+  if (state) openSound(state, id, strip.tab(id), pops);
+};
+strip.onSound = sound;
 const shield = $('#shield');
 const proxy = $('#proxy');
 const proxyName = proxy.appendChild(h('span', { class: 'exit' }));
@@ -79,6 +87,7 @@ keys.addEventListener('click', () => {
   pops.open('keys-pop');
   renderKeys(state, keys, pops);
 });
+$('#assistant').addEventListener('click', () => assistant.open());
 $('#menu').addEventListener('keydown', (e) => {
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
   e.preventDefault();
@@ -223,6 +232,7 @@ function render(s: UiState): void {
     if (previous?.activeId !== s.activeId) pops.close();
     else if (JSON.stringify(previous?.proxy) !== JSON.stringify(s.proxy)) renderProxy(s, proxy, pops);
   }
+  updateSound(s, pops);
   renderActions(s.extensions);
   if (pops.current === 'ext-pop' && JSON.stringify(previous?.extensions) !== JSON.stringify(s.extensions)) renderExtensions(s, puzzle, pops);
   if (s.ask) {
@@ -256,6 +266,8 @@ listen((channel, data) => {
   if (channel === 'state') render(data as UiState);
   else if (channel === 'focus-address') address.focus();
   else if (channel === 'palette') palette.open(data as PaletteMode);
+  else if (channel === 'sound') sound(data as number);
+  else if (channel === 'assistant') assistant.open();
   // Название новой группы приходит вместе с ближайшим состоянием.
   else if (channel === 'edit-group') setTimeout(() => editGroup(data as number), 40);
   else if (channel === 'focus-find') {

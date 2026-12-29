@@ -16,13 +16,13 @@ import { GLASS_LIMITS, glassOf } from '../../shared/glass';
 import { SITE_THEME_LABELS } from '../../shared/labels';
 import { h, slider, toggle } from '../shared/dom';
 import { call } from '../shared/page';
-import { button, choice, group, iconButton, keyForm, note, row, section, trash, type Child, type Page } from './ui';
+import { button, choice, group, iconButton, note, row, section, trash, type Child, type Page } from './ui';
 
 /** Тема, которую сейчас создают или меняют. Живёт, пока открыта страница настроек. */
 let draft: { id: string | null; name: string; palette: Palette } | null = null;
 let chat: AiMessage[] = [];
 let busy = false;
-const notes = { theme: '', ai: '', key: '' };
+const notes = { theme: '', ai: '' };
 
 /** Маленький макет браузера в цветах темы. */
 function preview(palette: Palette): HTMLElement {
@@ -261,7 +261,8 @@ function contrastReport(p: Palette): HTMLElement[] {
 // ---------- Помощник ----------
 
 function assistant(page: Page, d: NonNullable<typeof draft>): HTMLElement {
-  const ready = page.view.geminiKey;
+  const { provider, keys } = page.view.ai;
+  const ready = keys[provider];
   const input = h('input', {
     class: 'field',
     placeholder: chat.length ? 'Что изменить? Например: теплее и темнее' : 'Например: ночной Токио после дождя',
@@ -314,32 +315,8 @@ function assistant(page: Page, d: NonNullable<typeof draft>): HTMLElement {
     note(reply),
     note(notes.ai, true),
     ready
-      ? h('p', { class: 'note' }, 'Описание уходит в Google Gemini. На бесплатном тарифе Google может использовать его для улучшения своих продуктов, поэтому не пишите личного.')
-      : h('p', {}, 'Опишите тему словами, и ИИ предложит палитру. Нужен бесплатный ключ Gemini API: создайте его на aistudio.google.com в разделе «API keys».'),
-    ready ? h('details', {}, h('summary', {}, 'Ключ Gemini API'), keyBlock(page, ready)) : keyBlock(page, ready),
-  );
-}
-
-let keyBusy = false;
-function keyBlock(page: Page, saved: boolean): HTMLElement {
-  return h(
-    'div',
-    {},
-    keyForm({
-      label: 'Ключ Gemini API',
-      saved,
-      busy: keyBusy,
-      save: (key) => {
-        keyBusy = true;
-        notes.key = 'Проверяю ключ…';
-        page.render();
-        void call<string | null>('geminiKey', key).then((problem) => {
-          keyBusy = false;
-          notes.key = problem ?? (key ? 'Ключ работает и сохранён.' : 'Ключ удалён.');
-          return page.refresh();
-        });
-      },
-    }),
-    note(notes.key),
+      ? h('p', { class: 'note' }, 'Описание уходит бесплатному сервису ИИ, он может его сохранить, поэтому не пишите личного.')
+      : h('p', {}, 'Опишите тему словами, и ИИ предложит палитру. Нужен бесплатный ключ, он вводится в разделе «Помощник ИИ».'),
+    h('a', { class: 'btn', href: '#assistant' }, ready ? 'Настройки помощника' : 'Ввести ключ'),
   );
 }

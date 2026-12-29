@@ -32,6 +32,8 @@ export const groupColor = (g: TabGroup): string => `oklch(0.7 0.14 ${GROUP_HUES[
 export class TabStrip {
   /** Правый щелчок по названию группы. */
   onEditGroup: (id: number) => void = () => {};
+  /** Правый щелчок по значку звука. */
+  onSound: (id: number) => void = () => {};
   private readonly box = $('#tabs');
   private readonly plus = $('#new-tab');
   private readonly views = new Map<number, TabView>();
@@ -53,6 +55,10 @@ export class TabStrip {
     new ResizeObserver(() => this.layout(false)).observe(this.box);
     this.box.addEventListener('pointerleave', () => this.release());
     this.box.addEventListener('wheel', (e) => (this.box.scrollLeft += e.deltaY || e.deltaX), { passive: true });
+  }
+
+  tab(id: number): HTMLElement | undefined {
+    return this.views.get(id)?.root;
   }
 
   chip(group: number): HTMLElement | undefined {
@@ -124,7 +130,7 @@ export class TabStrip {
   private build(id: number): TabView {
     const ico = h('span', { class: 'ico' });
     const title = h('span', { class: 'title' });
-    const sound = h('button', { class: 'sound', 'aria-label': 'Звук вкладки', tabindex: -1, hidden: true });
+    const sound = h('button', { class: 'sound', tabindex: -1, hidden: true }, h('span', {}, icon('sound')), h('span', {}, icon('mute')));
     const close = h('button', { class: 'x', title: 'Закрыть (Ctrl+W)', 'aria-label': 'Закрыть вкладку' }, icon('close'));
     const root = h(
       'div',
@@ -136,9 +142,20 @@ export class TabStrip {
       if (e.detail && this.order.at(-1) !== id) this.keepWidth();
       command('close-tab', id);
     });
-    sound.addEventListener('click', () => {
-      void call('activate', id).then(() => command('mute'));
+    sound.addEventListener('click', () => void call('mute', id));
+    sound.addEventListener('contextmenu', (e) => {
+      e.stopPropagation();
+      this.onSound(id);
     });
+    sound.addEventListener(
+      'wheel',
+      (e) => {
+        // Иначе колесо заодно прокрутит полосу вкладок.
+        e.stopPropagation();
+        void call('volume', id, Math.max(0, Math.min(100, Number(sound.dataset.volume) - Math.sign(e.deltaY) * 5)));
+      },
+      { passive: true },
+    );
     root.addEventListener('auxclick', (e) => {
       if (e.button === 1) command('close-tab', id);
     });
@@ -169,7 +186,14 @@ export class TabStrip {
     if (v.root.title !== hint) v.root.title = hint;
     const audible = t.audible || t.muted;
     v.sound.hidden = !audible;
-    if (audible) v.sound.replaceChildren(icon(t.muted ? 'mute' : 'sound'));
+    v.root.classList.toggle('sounding', audible);
+    v.sound.classList.toggle('off', t.muted);
+    if (audible) {
+      const label = `${t.muted ? 'Включить' : 'Выключить'} звук вкладки`;
+      v.sound.setAttribute('aria-label', label);
+      v.sound.title = `${label}. Громкость ${t.volume}%: колесо мыши или правый щелчок`;
+      v.sound.dataset.volume = String(t.volume);
+    }
     if (v.favicon !== t.favicon) {
       v.favicon = t.favicon;
       const image = t.favicon ? h('img', { src: t.favicon, alt: '', draggable: 'false' }) : icon('globe');

@@ -1,4 +1,4 @@
-import { WebContentsView, type Session, type WebContents } from 'electron';
+import { WebContentsView, ipcMain, type Session, type WebContents, type WebFrameMain } from 'electron';
 import { EventEmitter } from 'node:events';
 import { GROUP_HUES, type PermissionKind, type PermissionPrompt, type Exit, type ProxyRoute, type TabGroup } from '../shared/types';
 import { HOME, errorPageUrl, errorTarget, hostOf, isErrorPage } from './address';
@@ -25,6 +25,9 @@ const WEB_PREFERENCES: Electron.WebPreferences = {
   sandbox: true,
   contextIsolation: true,
   nodeIntegration: false,
+  // Node.js страницам это не даёт, он выключен строкой выше. Это запускает preload и внутри
+  // встроенных кадров: там тоже есть реклама, плееры и формы входа.
+  nodeIntegrationInSubFrames: true,
   webSecurity: true,
   webviewTag: false,
   spellcheck: false,
@@ -81,6 +84,8 @@ export interface Tab {
   heading: string;
   /** Вкладку перенесли, но новая страница ещё не открылась. */
   landing: boolean;
+  /** Громкость, 0–100. Держится, пока вкладка открыта. */
+  volume: number;
 }
 
 const withoutHash = (url: string): string => url.split('#')[0]!;
@@ -176,6 +181,30 @@ export class TabManager extends EventEmitter<TabEvents> {
   ) {
     super();
     setInterval(() => void this.sweep(), SWEEP_MS).unref();
+    // Страница или кадр внутри неё загрузились заново: громкость там снова полная.
+    ipcMain.on('nova:volume', (e) => {
+      const tab = this.byContents(e.sender.id);
+      if (tab && tab.volume < 100 && e.senderFrame) this.tellVolume(tab, e.senderFrame);
+    });
+  }
+
+  // ---------- Звук ----------
+
+  setMuted(tab: Tab, muted: boolean): void {
+    tab.wc.setAudioMuted(muted);
+    this.emit('change');
+  }
+
+  setVolume(tab: Tab, percent: number): void {
+    tab.volume = Math.max(0, Math.min(100, Math.round(percent)));
+    for (const frame of tab.wc.mainFrame.framesInSubtree) this.tellVolume(tab, frame);
+    // Прибавили громкость на вкладке без звука: ждут, что она заиграет.
+    if (tab.volume && tab.wc.isAudioMuted()) tab.wc.setAudioMuted(false);
+    this.emit('change');
+  }
+
+  private tellVolume(tab: Tab, frame: WebFrameMain): void {
+    if (!frame.isDestroyed()) frame.send('nova:volume', tab.volume / 100);
   }
 
   get active(): Tab | undefined {
@@ -236,6 +265,7 @@ export class TabManager extends EventEmitter<TabEvents> {
       chain: { id: 0, url: '', start: '' },
       heading: '',
       landing: false,
+      volume: 100,
     };
     this.list.splice(index, 0, tab);
     this.wire(tab);

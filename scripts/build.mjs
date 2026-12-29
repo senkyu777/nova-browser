@@ -64,6 +64,7 @@ results.push(await build({
     chrome: join(src, 'preload/chrome.ts'),
     page: join(src, 'preload/page.ts'),
     guard: join(src, 'preload/guard.ts'),
+    volume: join(src, 'preload/volume.ts'),
   },
   outdir: join(dist, 'preload'),
   platform: 'node',

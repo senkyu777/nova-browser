@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import {
+  AI_PROVIDERS,
   EXITS,
   FEATURES,
   LEVELS,
@@ -7,6 +8,7 @@ import {
   SITE_FEATURES,
   SITE_THEMES,
   SLEEP_MINUTES,
+  type AiProvider,
   type Exit,
   type Feature,
   type LevelName,
@@ -56,6 +58,7 @@ const DEFAULTS: Settings = {
   sleepAfter: 30,
   savePasswords: true,
   fillPasswords: true,
+  aiProvider: 'gemini',
 };
 
 /** Что переносится между компьютерами. Прокси, фон и разрешения сайтов остаются на своём. */
@@ -158,6 +161,7 @@ function revive(raw: unknown, defaults: Settings): Settings {
   out.proxy = reviveProxy(raw.proxy);
   out.glass = cleanGlass(raw.glass);
   out.background = cleanBackground(raw.background);
+  if (AI_PROVIDERS.includes(raw.aiProvider as AiProvider)) out.aiProvider = raw.aiProvider as AiProvider;
   if (SITE_THEMES.includes(raw.siteTheme as SiteTheme)) out.siteTheme = raw.siteTheme as SiteTheme;
   if (Array.isArray(raw.darkenExcept)) out.darkenExcept = [...new Set(raw.darkenExcept.filter((x): x is string => typeof x === 'string'))].slice(0, 1000);
   if (typeof raw.style === 'string' && Object.hasOwn(STYLES, raw.style)) out.style = raw.style as StyleName;

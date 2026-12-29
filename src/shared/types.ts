@@ -81,6 +81,8 @@ export interface Settings {
   sleepAfter: number;
   savePasswords: boolean;
   fillPasswords: boolean;
+  /** Кто отвечает за помощника. */
+  aiProvider: AiProvider;
 }
 
 export const SYNC_KINDS = ['bookmark', 'history', 'setting', 'theme', 'password', 'extension'] as const;
@@ -316,6 +318,26 @@ export interface TorView {
 /** on: первое, что сработает. Имя выхода: только он. */
 export type ProxyRoute = 'auto' | 'on' | 'off' | Exit;
 
+/** Помощники ИИ. Только те, которыми можно пользоваться бесплатно. */
+export const AI_PROVIDERS = ['gemini', 'openrouter'] as const;
+export type AiProvider = (typeof AI_PROVIDERS)[number];
+
+export interface AiView {
+  provider: AiProvider;
+  /** Сохранён ли ключ. Сами ключи в интерфейс не передаются. */
+  keys: Record<AiProvider, boolean>;
+}
+
+/** Ответ помощника. ask: что он сделает только с согласия. */
+export interface AssistantReply {
+  text: string;
+  bad?: boolean;
+  needKey?: boolean;
+  /** Тему можно вернуть. */
+  undo?: boolean;
+  ask?: { id: number; title: string; list: string[]; note: string; yes: string };
+}
+
 export interface AiMessage {
   role: 'user' | 'model';
   text: string;
@@ -360,8 +382,7 @@ export interface SettingsView {
   /** Сколько плиток убрано с главной страницы. */
   hiddenSites: number;
   safeBrowsing: SafeBrowsingStatus;
-  /** Сохранён ли ключ Gemini. Сам ключ в интерфейс не передаётся. */
-  geminiKey: boolean;
+  ai: AiView;
   account: AccountView;
   passwords: { list: LoginInfo[]; never: string[]; lost: boolean };
   extensions: ExtensionInfo[];
@@ -409,6 +430,8 @@ export interface TabInfo {
   loading: boolean;
   audible: boolean;
   muted: boolean;
+  /** Громкость вкладки, 0–100. */
+  volume: number;
   /** id группы, 0: вне групп. */
   group: number;
   asleep: boolean;
