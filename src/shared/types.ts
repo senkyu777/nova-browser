@@ -159,8 +159,6 @@ export interface ProxySite {
   time: number;
   /** Добавлен человеком: сам из списка не исчезает. */
   manual: boolean;
-  /** Другие домены, без которых сайт не работает. */
-  related: string[];
 }
 
 export interface ProxySettings {
@@ -177,7 +175,13 @@ export interface ProxyState {
   /** Идёт ли эта вкладка через прокси. */
   via: boolean;
   site: string;
+  /** Решение человека для этой вкладки. auto: выбирает Nova. */
+  route: ProxyRoute;
+  /** Этот сайт всегда открывается через прокси. */
+  listed: boolean;
 }
+
+export type ProxyRoute = 'auto' | 'on' | 'off';
 
 export interface AiMessage {
   role: 'user' | 'model';
@@ -250,6 +254,8 @@ export interface TabInfo {
   /** id группы, 0: вне групп. */
   group: number;
   asleep: boolean;
+  /** Страница идёт через прокси. */
+  proxied: boolean;
 }
 
 /** Оттенки групп вкладок. Насыщенность и яркость общие, подпись берёт цвет темы. */

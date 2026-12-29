@@ -27,7 +27,9 @@ import { BrowserWindowShell } from './window';
 /** Собирает части браузера вместе и рассылает состояние интерфейсу. */
 export class Browser {
   readonly web = session.defaultSession;
-  /** Служебные запросы (фильтры, Safe Browsing, значки) идут отдельно, без cookie. */
+  /** Вкладки с прокси. Cookie и данные сайтов здесь свои и сохраняются между запусками. */
+  readonly via = session.fromPartition('persist:nova-proxy');
+  /** Служебные запросы (фильтры, Safe Browsing) идут отдельно, без cookie. */
   readonly service = session.fromPartition('nova-service');
   readonly settings = new SettingsStore();
   readonly secrets = new SecretStore();
@@ -39,11 +41,11 @@ export class Browser {
   readonly safeBrowsing = new SafeBrowsing(this.service);
   readonly adblock = new Adblock(this.settings, this.service);
   readonly downloads = new Downloads(this.settings, this.safeBrowsing);
-  readonly tabs = new TabManager(this.web, this.settings, this.history);
-  readonly proxy = new ProxyManager(this.web, this.service, this.settings, this.secrets, this.tabs);
+  readonly tabs = new TabManager(this.web, this.via, this.settings, this.history);
+  readonly proxy = new ProxyManager(this.web, this.via, this.service, this.settings, this.secrets, this.tabs);
   readonly passwords = new Passwords(this.secrets, this.settings, this.tabs);
   readonly account = new Account(this.service, this.secrets, this.settings, this.bookmarks, this.history, this.passwords);
-  readonly extensions = new Extensions(this.web, this.service, this.tabs, () => this.shell.win);
+  readonly extensions = new Extensions(this.web, this.via, this.service, this.tabs, () => this.shell.win);
   readonly shell: BrowserWindowShell;
   private find: { active: number; total: number } | null = null;
   private pending: NodeJS.Timeout | null = null;
@@ -54,12 +56,15 @@ export class Browser {
 
   constructor() {
     serveNova(this.web, () => this.appearance.css());
-    this.web.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'page.js') });
     this.safeBrowsing.init();
-    installRequestFilter(this.web, this.settings, this.adblock, this.safeBrowsing, this.tabs, this.proxy);
-    installPermissions(this.web, this.settings, this.tabs);
-    this.adblock.attach(this.web);
-    this.downloads.attach(this.web, this.tabs);
+    // Защита, пароли и загрузки в обеих сессиях одинаковые.
+    for (const s of [this.web, this.via]) {
+      s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'page.js') });
+      installRequestFilter(s, this.settings, this.adblock, this.safeBrowsing, this.tabs, this.proxy);
+      installPermissions(s, this.settings, this.tabs);
+      this.downloads.attach(s, this.tabs);
+    }
+    this.adblock.attach(this.web, this.via);
     this.tabs.background = this.appearance.native().bg;
     this.shell = new BrowserWindowShell(this.tabs, this.appearance.native(), this.web);
     if (this.shell.side) attachShortcuts(this, this.shell.side.webContents);
@@ -87,6 +92,10 @@ export class Browser {
       });
       // Ctrl и колесо мыши.
       tab.wc.on('zoom-changed', (_e, direction) => this.zoom(tab, direction === 'in' ? 1 : -1));
+    });
+    this.proxy.on('change', () => {
+      if (this.settings.data.proxy.server) void this.extensions.openProxied();
+      this.touch();
     });
     this.tabs.on('activated', () => this.closeFind());
     this.tabs.on('change', () => this.touch());
@@ -195,6 +204,7 @@ export class Browser {
         muted: t.wc.isAudioMuted(),
         group: t.group,
         asleep: t.asleep !== null,
+        proxied: !t.wc.isDestroyed() && this.proxy.uses(t),
       })),
       activeId: tab.id,
       groups: [...this.tabs.groups.values()],
@@ -225,7 +235,7 @@ export class Browser {
       downloads: this.downloads.summary(),
       animations,
       look: this.appearance.key,
-      proxy: this.proxy.state(/^https?:/.test(url) ? host : ''),
+      proxy: this.proxy.state(tab, /^https?:/.test(url) ? host : ''),
       logins: web && !error ? this.passwords.forSite(url) : [],
       login,
       extensions: this.extensions.toolbar(tab),

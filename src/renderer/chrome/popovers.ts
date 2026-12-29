@@ -190,7 +190,7 @@ export function renderSite(state: UiState, anchor: HTMLElement, confirming: Site
 // ---------- Прокси ----------
 
 export function renderProxy(state: UiState, anchor: HTMLElement, pops: Popovers): void {
-  const { mode, name, via, site } = state.proxy;
+  const { mode, name, via, site, route, listed } = state.proxy;
   const settings = (): void => {
     pops.close();
     command('proxy-settings');
@@ -199,10 +199,13 @@ export function renderProxy(state: UiState, anchor: HTMLElement, pops: Popovers)
   const status = !name
     ? 'Прокси не настроен. Подойдёт свой сервер или бесплатный Cloudflare WARP.'
     : !site
-      ? `${name}. На этой странице прокси не нужен.`
+      ? route === 'on'
+        ? `Сайты в этой вкладке будут открываться через ${name}.`
+        : `${name}. На этой странице прокси не нужен.`
       : via
         ? `${site} открыт через ${name}.`
         : `${site} открыт напрямую.`;
+  const own = name !== '' && mode !== 'always';
   el.replaceChildren(
     h('h2', {}, 'Прокси'),
     h('p', { role: 'status' }, status),
@@ -222,14 +225,28 @@ export function renderProxy(state: UiState, anchor: HTMLElement, pops: Popovers)
           h('p', {}, PROXY_LABELS[mode].hint),
         ]
       : []),
-    ...(name && site && mode === 'auto'
+    ...(own
       ? [
           h(
             'div',
             { class: 'row' },
-            h('span', { class: 'grow' }, `Открывать ${site} через прокси`),
-            toggle(via, `Открывать ${site} через прокси`, (on) => void call('proxySite', on)),
+            h('span', { class: 'grow' }, 'Прокси в этой вкладке'),
+            toggle(via || route === 'on', 'Прокси в этой вкладке', (on) => void call('proxyTab', on ? 'on' : 'off')),
           ),
+          ...(site && mode === 'auto'
+            ? [
+                h(
+                  'div',
+                  { class: 'row' },
+                  h('span', { class: 'grow' }, `Всегда открывать ${site} так`),
+                  toggle(listed, `Всегда открывать ${site} через прокси`, (on) => void call('proxySite', on)),
+                ),
+              ]
+            : []),
+          ...(route !== 'auto' && mode === 'auto'
+            ? [h('button', { class: 'row', onclick: () => void call('proxyTab', 'auto') }, icon('reload'), h('span', { class: 'grow' }, 'Снова выбирать автоматически'))]
+            : []),
+          ...(via ? [h('p', {}, 'У вкладок с прокси свои cookie: на сайты в них нужно войти отдельно.')] : []),
         ]
       : []),
     h('hr'),

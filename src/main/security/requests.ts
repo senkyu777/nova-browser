@@ -48,6 +48,10 @@ export function installRequestFilter(
     const host = hostOf(url);
     const tab = details.webContentsId ? tabs.byContents(details.webContentsId) : undefined;
 
+    if (resourceType === 'mainFrame' && tab && tabs.checkRoute(tab, details.id, url, details.method) === 'stop') {
+      return callback({ cancel: true });
+    }
+
     if (resourceType === 'mainFrame' && tab && url.startsWith('http:')) {
       const upgradable =
         details.method === 'GET' &&
@@ -98,11 +102,6 @@ export function installRequestFilter(
     callback({ requestHeaders });
   });
 
-  webRequest.onErrorOccurred((details) => {
-    if (details.resourceType === 'mainFrame' || !isWeb(details.url)) return;
-    const tab = details.webContentsId ? tabs.byContents(details.webContentsId) : undefined;
-    if (tab) proxy.resourceFailed(tab, details.url, details.error);
-  });
 
   webRequest.onHeadersReceived((details, callback) => {
     if (!isWeb(details.url)) return callback({});

@@ -189,7 +189,7 @@ function render(s: UiState): void {
   if (pops.current === 'keys-pop' && previous?.activeId !== s.activeId) pops.close();
   proxy.classList.toggle('via', s.proxy.via);
   proxy.classList.toggle('idle', s.proxy.mode === 'off');
-  proxy.title = s.proxy.via ? `Открыто через прокси: ${s.proxy.name}` : 'Прокси: эта вкладка работает напрямую';
+  proxy.title = s.proxy.via ? `Эта вкладка идёт через прокси: ${s.proxy.name}` : 'Прокси: эта вкладка работает напрямую';
   const zoom = $('#zoom');
   zoom.hidden = s.zoom === 100;
   zoom.textContent = `${s.zoom}%`;

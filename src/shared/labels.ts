@@ -1,9 +1,9 @@
 import type { Feature, LevelName, PermissionKind, ProxyMode, SiteFeature } from './types';
 
 export const PROXY_LABELS: Record<ProxyMode, { title: string; hint: string }> = {
-  auto: { title: 'Авто', hint: 'Только сайты, которые не открываются напрямую. Остальные вкладки работают без прокси.' },
+  auto: { title: 'Авто', hint: 'Включается сам и только во вкладке, где сайт не открылся напрямую. Остальные вкладки работают без прокси.' },
   always: { title: 'Всегда', hint: 'Все сайты во всех вкладках идут через прокси.' },
-  off: { title: 'Выключено', hint: 'Прокси не используется.' },
+  off: { title: 'Вручную', hint: 'Сам не включается. Его можно включить для отдельной вкладки.' },
 };
 
 export const FEATURE_LABELS: Record<Feature, { title: string; hint: string; risk: string }> = {

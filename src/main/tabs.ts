@@ -1,6 +1,6 @@
 import { WebContentsView, type Session, type WebContents } from 'electron';
 import { EventEmitter } from 'node:events';
-import { GROUP_HUES, type PermissionKind, type PermissionPrompt, type TabGroup } from '../shared/types';
+import { GROUP_HUES, type PermissionKind, type PermissionPrompt, type ProxyRoute, type TabGroup } from '../shared/types';
 import { HOME, errorPageUrl, errorTarget, hostOf, isErrorPage } from './address';
 import type { HistoryStore } from './library';
 import type { SettingsStore } from './settings';
@@ -62,7 +62,22 @@ export interface Tab {
   busy: boolean;
   /** На странице есть статья для режима чтения. */
   readable: boolean;
+  /** Вкладка живёт в отдельной сессии, где всё идёт через прокси. */
+  proxied: boolean;
+  /** Решение человека о прокси для этой вкладки. */
+  route: ProxyRoute;
+  /** Адрес, ради которого вкладку переносят в другую сессию, пока он не открылся. */
+  moving: string;
+  /** Последний запрос страницы: по нему видно цепочку перенаправлений. */
+  chain: { id: number; url: string };
+  /** Куда вкладка идёт сейчас, вместе с частью после «#». */
+  heading: string;
+  /** Вкладку перенесли, но новая страница ещё не открылась. */
+  landing: boolean;
 }
+
+const withoutHash = (url: string): string => url.split('#')[0]!;
+const sameAddress = (a: string | undefined, b: string): boolean => a !== undefined && withoutHash(a) === withoutHash(b);
 
 /** Адрес вкладки, в том числе спящей. */
 export const addressOf = (tab: Tab): string =>
@@ -72,6 +87,7 @@ interface ClosedTab {
   entries: Electron.NavigationEntry[];
   active: number;
   index: number;
+  route: ProxyRoute;
 }
 
 export interface CreateOptions {
@@ -82,6 +98,9 @@ export interface CreateOptions {
   group?: number;
   /** Готовое содержимое от window.open(), чтобы сохранить связь с открывшей страницей. */
   adopt?: WebContents;
+  /** Сессия готового содержимого. */
+  proxied?: boolean;
+  route?: ProxyRoute;
 }
 
 type TabEvents = {
@@ -92,7 +111,7 @@ type TabEvents = {
   removed: [Tab];
   /** Для подключения клавиш и контекстного меню. */
   attach: [Tab];
-  /** У вкладки сменилось содержимое: она уснула. */
+  /** У вкладки сменилось содержимое: она уснула или перешла в другую сессию. */
   swapped: [Tab, WebContentsView];
   /** Изменилось, какие вкладки видны и как они расположены. */
   arrange: [];
@@ -101,8 +120,10 @@ type TabEvents = {
 
 export class TabManager extends EventEmitter<TabEvents> {
   readonly list: Tab[] = [];
-  /** Последняя попытка перед страницей ошибки. true: вкладка уже загружается другим путём. */
-  rescue: (tab: Tab, url: string, error: string) => boolean = () => false;
+  /** Последняя попытка перед страницей ошибки. true: вкладка уже загружается другим путём, строка: какую ошибку показать. */
+  rescue: (tab: Tab, url: string, error: string) => boolean | string = () => false;
+  /** Через прокси ли открывать адрес. Решает ProxyManager. */
+  routes: (tab: Pick<Tab, 'id' | 'proxied' | 'route'>, url: string, from: string) => boolean = () => false;
   /** Фон внутренних страниц до первой отрисовки. */
   background = '#05070f';
   activeId = 0;
@@ -121,6 +142,7 @@ export class TabManager extends EventEmitter<TabEvents> {
 
   constructor(
     private readonly session: Session,
+    private readonly via: Session,
     private readonly settings: SettingsStore,
     private readonly history: HistoryStore,
   ) {
@@ -146,16 +168,19 @@ export class TabManager extends EventEmitter<TabEvents> {
 
   // ---------- Открытие, закрытие, порядок ----------
 
-  private newView(adopt?: WebContents): WebContentsView {
+  private newView(proxied: boolean, adopt?: WebContents): WebContentsView {
     const view = adopt
       ? new WebContentsView({ webContents: adopt })
-      : new WebContentsView({ webPreferences: { ...WEB_PREFERENCES, session: this.session } });
+      : new WebContentsView({ webPreferences: { ...WEB_PREFERENCES, session: proxied ? this.via : this.session } });
     view.setBackgroundColor(this.background);
     return view;
   }
 
   create(o: CreateOptions = {}): Tab {
-    const view = this.newView(o.adopt);
+    const route = o.route ?? o.closed?.route ?? 'auto';
+    const start = o.closed ? (o.closed.entries[o.closed.active]?.url ?? '') : (o.url ?? this.homeUrl());
+    const proxied = o.adopt ? o.proxied === true : this.routes({ id: 0, proxied: false, route }, start, '');
+    const view = this.newView(proxied, o.adopt);
     const index = Math.min(o.index ?? this.list.length, this.list.length);
     const tab: Tab = {
       id: this.nextId++,
@@ -177,6 +202,12 @@ export class TabManager extends EventEmitter<TabEvents> {
       typed: false,
       busy: false,
       readable: false,
+      proxied,
+      route,
+      moving: '',
+      chain: { id: 0, url: '' },
+      heading: '',
+      landing: false,
     };
     this.list.splice(index, 0, tab);
     this.wire(tab);
@@ -217,7 +248,7 @@ export class TabManager extends EventEmitter<TabEvents> {
     const worthKeeping = entries.length > 1 || (entries[0] && entries[0].url !== HOME);
     if (worthKeeping) {
       const before = all.slice(0, current + 1).filter((e) => !isErrorPage(e.url)).length;
-      this.closed.push({ entries, active: Math.max(0, before - 1), index: this.list.indexOf(tab) });
+      this.closed.push({ entries, active: Math.max(0, before - 1), index: this.list.indexOf(tab), route: tab.route });
       if (this.closed.length > CLOSED_LIMIT) this.closed.shift();
     }
     this.remove(tab);
@@ -407,17 +438,93 @@ export class TabManager extends EventEmitter<TabEvents> {
     if (!this.canSleep(tab)) return false;
     const nav = tab.wc.navigationHistory;
     tab.asleep = { entries: nav.getAllEntries(), active: nav.getActiveIndex() };
+    this.replace(tab, tab.proxied);
+    this.emit('change');
+    return true;
+  }
+
+  /** Ставит вкладке пустое содержимое в нужной сессии вместо прежнего. */
+  private replace(tab: Tab, proxied: boolean): void {
     const old = tab.view;
     this.endUpgrade(tab);
-    tab.view = this.newView();
+    this.dropPrompts(tab);
+    tab.proxied = proxied;
+    tab.view = this.newView(proxied);
     tab.wc = tab.view.webContents;
-    tab.loading = false;
+    tab.wc.setAudioMuted(old.webContents.isAudioMuted());
+    tab.loading = tab.typed = tab.busy = tab.readable = false;
     this.wire(tab);
     this.emit('swapped', tab, old);
     this.emit('attach', tab);
-    old.webContents.close();
+    // Мы можем быть внутри события этой самой страницы.
+    setImmediate(() => {
+      if (!old.webContents.isDestroyed()) old.webContents.close();
+    });
+  }
+
+  // ---------- Перенос в сессию с прокси и обратно ----------
+
+  /**
+   * Открывает адрес в другой сессии. Менять сессию готовой страницы Chromium не
+   * умеет, поэтому вкладка получает новое содержимое, а её история сохраняется.
+   */
+  transfer(tab: Tab, proxied: boolean, url: string): void {
+    const nav = tab.wc.navigationHistory;
+    const all = tab.asleep?.entries ?? nav.getAllEntries();
+    const at = tab.asleep?.active ?? nav.getActiveIndex();
+    const target = sameAddress(tab.heading, url) ? tab.heading : url;
+    // «Назад» или «Вперёд» на страницу из другой сессии: место в истории сохраняем.
+    // Пока идёт такой переход, номер записи уже указывает на его цель, а адрес ещё прежний.
+    const moved = sameAddress(all[at]?.url, url) && !sameAddress(tab.wc.getURL(), url);
+    const step = tab.failedUrl ? undefined : moved ? at : [at - 1, at + 1].find((i) => sameAddress(all[i]?.url, url));
+    const before = all.slice(0, at + 1).filter((e) => !isErrorPage(e.url));
+    while (before.length && sameAddress(before.at(-1)!.url, url)) before.pop();
+
+    const focused = tab.wc.isFocused();
+    tab.asleep = null;
+    this.replace(tab, proxied);
+    tab.moving = URL.canParse(target) ? new URL(target).href : target;
+    tab.loading = tab.landing = true;
+    const { navigationHistory } = tab.wc;
+    if (step !== undefined) void navigationHistory.restore({ entries: all, index: step }).catch(() => {});
+    else {
+      // Восстановленная страница тут же уступает место новой, её запрос отменит фильтр.
+      if (before.length) void navigationHistory.restore({ entries: before, index: before.length - 1 }).catch(() => {});
+      tab.wc.loadURL(target).catch(() => {});
+    }
+    if (this.visible.includes(tab)) this.emit('arrange');
+    if (focused) tab.wc.focus();
     this.emit('change');
-    return true;
+  }
+
+  /**
+   * Решает судьбу запроса страницы. stop: запрос нужно отменить, потому что
+   * вкладка откроет адрес в другой сессии или уже открывает другой адрес.
+   */
+  checkRoute(tab: Tab, id: number, url: string, method: string): 'go' | 'stop' {
+    if (tab.moving) {
+      if (!sameAddress(tab.moving, url)) return 'stop';
+      tab.moving = '';
+    }
+    const from = tab.chain.id === id ? tab.chain.url : tab.wc.getURL();
+    tab.chain = { id, url };
+    // Отправленную форму заново в другой сессии не повторить.
+    if (method !== 'GET') return 'go';
+    const proxied = this.routes(tab, url, from);
+    if (proxied === tab.proxied) return 'go';
+    const { wc } = tab;
+    // Раньше, чем придёт событие об отменённом запросе.
+    queueMicrotask(() => {
+      if (tab.wc === wc && this.list.includes(tab)) this.transfer(tab, proxied, url);
+    });
+    return 'stop';
+  }
+
+  /** Вместо страницы началась загрузка файла: возвращаем вкладку туда, где она была. */
+  settle(tab: Tab): void {
+    if (!tab.landing) return;
+    tab.landing = false;
+    if (tab.wc.navigationHistory.length()) tab.wc.reload();
   }
 
   private wake(tab: Tab): void {
@@ -459,6 +566,8 @@ export class TabManager extends EventEmitter<TabEvents> {
 
   load(tab: Tab, url: string): void {
     this.dropPrompts(tab);
+    const proxied = this.routes(tab, url, '');
+    if (proxied !== tab.proxied) return this.transfer(tab, proxied, url);
     tab.asleep = null;
     // Ошибки загрузки обрабатывает событие did-fail-load.
     tab.wc.loadURL(url).catch(() => {});
@@ -495,7 +604,7 @@ export class TabManager extends EventEmitter<TabEvents> {
     if (!up) return;
     this.endUpgrade(tab);
     // Отказ на порту HTTPS обычно значит, что у сайта его нет, и прокси не поможет.
-    if (error !== 'ERR_CONNECTION_REFUSED' && this.rescue(tab, up.from, error)) return;
+    if (error !== 'ERR_CONNECTION_REFUSED' && !tab.proxied && this.rescue(tab, up.from, error) === true) return;
     if (this.settings.isOn('httpsOnly', up.host)) {
       this.load(tab, errorPageUrl('https', up.from));
     } else {
@@ -539,9 +648,17 @@ export class TabManager extends EventEmitter<TabEvents> {
 
   private wire(tab: Tab): void {
     const { wc, view } = tab;
-    const changed = (): void => void this.emit('change');
+    // После сна или переноса прежняя страница ещё шлёт события, они уже не о вкладке.
+    const live = (): boolean => tab.wc === wc;
+    const changed = (): void => {
+      if (live()) this.emit('change');
+    };
 
+    wc.on('did-start-navigation', (d) => {
+      if (live() && d.isMainFrame && !d.isSameDocument) tab.heading = d.url;
+    });
     wc.on('did-start-loading', () => {
+      if (!live()) return;
       tab.loading = true;
       changed();
     });
@@ -563,11 +680,14 @@ export class TabManager extends EventEmitter<TabEvents> {
       if (tab.wc === wc && tab.id !== this.activeId && this.visible.includes(tab)) this.activate(tab.id);
     });
     wc.on('page-title-updated', (_e, title) => {
+      if (!live()) return;
       tab.title = title;
       this.history.setTitle(wc.getURL(), title);
       changed();
     });
-    wc.on('page-favicon-updated', (_e, urls) => void this.loadFavicon(tab, urls));
+    wc.on('page-favicon-updated', (_e, urls) => {
+      if (live()) void this.loadFavicon(tab, urls);
+    });
     wc.on('audio-state-changed', changed);
 
     wc.on('input-event', (_e, input) => {
@@ -578,6 +698,9 @@ export class TabManager extends EventEmitter<TabEvents> {
     });
 
     wc.on('did-navigate', (_e, url) => {
+      if (!live()) return;
+      tab.moving = '';
+      tab.landing = false;
       this.endUpgrade(tab);
       this.dropPrompts(tab);
       tab.blocked = 0;
@@ -598,7 +721,9 @@ export class TabManager extends EventEmitter<TabEvents> {
     });
 
     wc.on('did-fail-load', (_e, code, description, url, isMainFrame) => {
-      if (!isMainFrame) return;
+      if (!isMainFrame || !live()) return;
+      // Восстановленная страница уступила место новой.
+      if (tab.moving && !sameAddress(tab.moving, url)) return;
       const threat = tab.threat;
       tab.threat = null;
       if (threat && hostOf(threat.url) === hostOf(url)) {
@@ -612,10 +737,11 @@ export class TabManager extends EventEmitter<TabEvents> {
         this.upgradeFailed(tab, description);
         return;
       }
-      if (this.rescue(tab, url, description)) return;
+      const rescued = this.rescue(tab, url, description);
+      if (rescued === true) return;
       // Коды от -200 до -299: ошибки сертификата. Обойти их нельзя.
       const kind = code <= -200 && code > -300 ? 'cert' : 'network';
-      this.load(tab, errorPageUrl(kind, url, description));
+      this.load(tab, errorPageUrl(kind, url, rescued || description));
     });
 
     wc.on('render-process-gone', (_e, d) => {
@@ -637,7 +763,7 @@ export class TabManager extends EventEmitter<TabEvents> {
     wc.on('enter-html-full-screen', () => this.emit('fullscreen', tab, true));
     wc.on('leave-html-full-screen', () => this.emit('fullscreen', tab, false));
 
-    wc.setWindowOpenHandler(({ url, disposition }) => {
+    wc.setWindowOpenHandler(({ url, disposition, postBody }) => {
       const from = wc.getURL();
       if (url.startsWith('nova:') && !from.startsWith('nova:')) return { action: 'deny' };
       const host = hostOf(from);
@@ -649,18 +775,20 @@ export class TabManager extends EventEmitter<TabEvents> {
       }
       // Одно нажатие открывает не больше одной вкладки.
       tab.gestureAt = 0;
+      const place = { index: this.list.indexOf(tab) + 1, group: tab.group, background: disposition === 'background-tab' };
+      // Новой вкладке нужен другой путь: открываем её отдельно, без связи с этой страницей.
+      const other = /^https?:/.test(url) && this.routes({ id: 0, proxied: tab.proxied, route: 'auto' }, url, from) !== tab.proxied;
+      if (other && !postBody) {
+        this.create({ ...place, url });
+        return { action: 'deny' };
+      }
       return {
         action: 'allow',
         outlivesOpener: true,
         overrideBrowserWindowOptions: { webPreferences: WEB_PREFERENCES },
         createWindow: (options) => {
           const adopt = (options as { webContents?: WebContents }).webContents;
-          return this.create({
-            ...(adopt ? { adopt } : { url }),
-            index: this.list.indexOf(tab) + 1,
-            group: tab.group,
-            background: disposition === 'background-tab',
-          }).wc;
+          return this.create({ ...place, ...(adopt ? { adopt, proxied: tab.proxied } : { url }) }).wc;
         },
       };
     });
@@ -687,7 +815,7 @@ export class TabManager extends EventEmitter<TabEvents> {
     if (!url) return;
     let icon = this.icons.get(url);
     if (icon === undefined) {
-      icon = await this.fetchIcon(url);
+      icon = await this.fetchIcon(url, tab.wc.session);
       if (this.icons.size > 500) this.icons.clear();
       this.icons.set(url, icon);
     }
@@ -696,11 +824,11 @@ export class TabManager extends EventEmitter<TabEvents> {
     this.emit('change');
   }
 
-  private async fetchIcon(url: string): Promise<string | null> {
+  private async fetchIcon(url: string, from: Session): Promise<string | null> {
     if (url.startsWith('data:')) return url.startsWith('data:image/') && url.length < FAVICON_LIMIT ? url : null;
     try {
       // Та же сессия, что у страницы: значок идёт тем же путём, напрямую или через прокси.
-      const res = await this.session.fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(8000) });
+      const res = await from.fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(8000) });
       const type = (res.headers.get('content-type') ?? '').split(';')[0]!.trim();
       if (!res.ok || !/^image\/[\w.+-]+$/.test(type)) return null;
       const body = Buffer.from(await res.arrayBuffer());

@@ -107,7 +107,9 @@ export async function toggleReader(b: Browser, tab: Tab): Promise<void> {
   // Пока страница читалась, вкладка могла уйти на другой адрес.
   if (tab.wc.isDestroyed() || tab.wc.getURL() !== url) return;
   b.articles.delete(url);
-  b.articles.set(url, html);
+  // Страница чтения живёт в обычной сессии: картинки пошли бы мимо прокси и выдали бы настоящий адрес.
+  b.articles.set(url, tab.proxied ? html.replace(/<(img|picture|source)\b[^>]*>/gi, '') : html);
+  if (tab.proxied) b.say('Режим чтения без картинок: они загрузились бы в обход прокси');
   if (b.articles.size > ARTICLES) b.articles.delete(b.articles.keys().next().value!);
   b.tabs.load(tab, readerPageUrl(url));
 }

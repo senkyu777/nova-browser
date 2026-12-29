@@ -13,9 +13,11 @@ export function tabMenu(b: Browser, id: number): void {
   const groups = [...tabs.groups.values()].filter((g) => g.id !== tab.group);
   const paired = tabs.visible.length > 1 && tabs.visible.includes(tab);
 
+  const { mode, server } = b.settings.data.proxy;
+
   const items: MenuItemConstructorOptions[] = [
     { label: 'Новая вкладка справа', click: () => tabs.create({ index: index + 1, group: tab.group }) },
-    { label: 'Дублировать', click: () => tabs.create({ url: addressOf(tab) || tabs.homeUrl(), index: index + 1, group: tab.group }) },
+    { label: 'Дублировать', click: () => tabs.create({ url: addressOf(tab) || tabs.homeUrl(), index: index + 1, group: tab.group, route: tab.route }) },
     { label: 'Обновить', click: () => tabs.reload(tab) },
     {
       label: tab.wc.isAudioMuted() ? 'Включить звук' : 'Выключить звук',
@@ -24,6 +26,9 @@ export function tabMenu(b: Browser, id: number): void {
         b.touch();
       },
     },
+    ...(server && mode !== 'always'
+      ? [{ label: tab.proxied ? 'Выключить прокси в этой вкладке' : 'Включить прокси в этой вкладке', click: () => void b.proxy.setTab(tab, tab.proxied ? 'off' : 'on') }]
+      : []),
     { type: 'separator' },
     { label: 'Добавить в новую группу', click: () => b.sendPanel('edit-group', tabs.newGroup(id)) },
     ...(groups.length

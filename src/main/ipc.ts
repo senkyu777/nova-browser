@@ -113,11 +113,11 @@ export function installIpc(b: Browser): void {
     proxySite: async (on) => {
       const tab = b.tabs.active;
       const url = tab ? displayUrl(tab.wc.getURL()) : '';
-      if (!tab || !/^https?:/.test(url)) return null;
-      const problem = await b.proxy.setSite(url, on === true);
-      // Мимо кэша, чтобы сразу было видно, помог ли новый путь.
-      if (!problem) b.tabs.reload(tab, true);
-      return problem;
+      return /^https?:/.test(url) ? b.proxy.setSite(url, on === true) : null;
+    },
+    proxyTab: (route) => {
+      const tab = b.tabs.active;
+      return tab ? b.proxy.setTab(tab, route === 'on' || route === 'off' ? route : 'auto') : null;
     },
     find: (text, forward, next) => b.findText(str(text), forward !== false, next === true),
     closeFind: () => {
@@ -336,9 +336,9 @@ export function installIpc(b: Browser): void {
       clearData: async (_t, what: string) => {
         if (what === 'history') b.history.clear();
         if (what === 'searches') b.searches.clear();
-        if (what === 'cache') await b.web.clearCache();
+        if (what === 'cache') await Promise.all([b.web.clearCache(), b.via.clearCache()]);
         if (what === 'cookies') {
-          await b.web.clearStorageData();
+          await Promise.all([b.web.clearStorageData(), b.via.clearStorageData()]);
           await b.extensions.reload();
         }
       },
@@ -346,11 +346,7 @@ export function installIpc(b: Browser): void {
     error: {
       retry: (tab) => b.tabs.reload(tab),
       proxySettings: () => b.openInternal('settings', 'proxy'),
-      viaProxy: async (tab) => {
-        const target = errorTarget(tab.wc.getURL());
-        if (b.settings.data.proxy.mode === 'off') await b.proxy.setMode('auto');
-        if ((await b.proxy.setSite(target, true)) === null) b.tabs.load(tab, target);
-      },
+      viaProxy: (tab) => void b.proxy.setTab(tab, 'on'),
       back: (tab) => {
         const nav = tab.wc.navigationHistory;
         if (nav.canGoBack()) nav.goBack();

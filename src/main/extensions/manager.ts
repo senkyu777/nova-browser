@@ -37,6 +37,14 @@ interface ActionState {
   iconModified?: number;
 }
 
+/** Расширения в одной сессии: в Chromium у каждой сессии свой набор. */
+interface Realm {
+  session: Session;
+  chrome: ElectronChromeExtensions;
+  actions: Actions;
+  grant: (id: string, tab: number) => void;
+}
+
 const compare = (a: string, b: string): number => {
   const [x, y] = [a, b].map((v) => v.split('.').map(Number));
   for (let i = 0; i < 4; i++) if ((x![i] ?? 0) !== (y![i] ?? 0)) return (x![i] ?? 0) - (y![i] ?? 0);
@@ -52,9 +60,9 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
     typeof raw === 'object' && raw !== null ? (raw as Record<string, Saved>) : d,
   );
   private readonly root = join(app.getPath('userData'), 'Extensions');
-  private readonly chrome: ElectronChromeExtensions;
-  private readonly actions: Actions;
-  private readonly grant: (id: string, tab: number) => void;
+  private readonly main: Realm;
+  /** Вкладки с прокси. Создаётся, только когда прокси настроен. */
+  private second: Realm | null = null;
   private readonly icons = new Map<string, string>();
   private readonly busy = new Set<string>();
   private answer: ((yes: boolean) => void) | null = null;
@@ -62,17 +70,50 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
 
   constructor(
     private readonly web: Session,
+    private readonly via: Session,
     private readonly service: Session,
     private readonly tabs: TabManager,
-    window: () => BaseWindow,
+    private readonly window: () => BaseWindow,
   ) {
     super();
+    this.main = this.realm(web);
+    // Вызовы для панели из другого сеанса: Nova рисует значки сама.
+    ipcMain.removeHandler('crx-msg-remote');
+    const add = (tab: Tab): void => this.addTab(tab);
+    tabs.on('created', add);
+    tabs.on('swapped', add);
+    tabs.on('activated', (tab) => this.of(tab).chrome.selectTab(tab.wc));
+  }
+
+  private of(tab: Tab): Realm {
+    return (tab.proxied && this.second) || this.main;
+  }
+
+  private addTab(tab: Tab): void {
+    const { tabs } = this;
+    // Библиотека считает активной каждую новую вкладку, даже фоновую.
+    this.adding = true;
+    this.of(tab).chrome.addTab(tab.wc, this.window());
+    this.adding = false;
+    if (tabs.active && tabs.active !== tab) this.of(tabs.active).chrome.selectTab(tabs.active.wc);
+  }
+
+  /** Включает расширения во вкладках с прокси. Настройки расширений там отдельные. */
+  async openProxied(): Promise<void> {
+    if (this.second) return;
+    const realm = (this.second = this.realm(this.via));
+    for (const tab of this.tabs.list) if (tab.proxied) this.addTab(tab);
+    for (const e of Object.values(this.store.data)) if (e.enabled) await this.loadIn(realm, e).catch(() => {});
+  }
+
+  private realm(web: Session): Realm {
+    const { tabs, window } = this;
     const open = (url: string | undefined, active = true): [WebContents, BaseWindow] => {
       const at = tabs.active ? tabs.list.indexOf(tabs.active) + 1 : undefined;
       const tab = tabs.create({ ...(url ? { url } : {}), ...(at === undefined ? {} : { index: at }), background: !active });
       return [tab.wc, window()];
     };
-    this.chrome = new ElectronChromeExtensions({
+    const chrome = new ElectronChromeExtensions({
       session: web,
       createTab: async (d) => open(d.url, d.active !== false),
       createWindow: async (d) => open([d.url].flat()[0])[1],
@@ -92,29 +133,19 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
       },
       requestPermissions: (extension, p) => this.askMore(extension, { permissions: p.permissions ?? [], host_permissions: p.origins ?? [] }),
     });
-    const inner = this.chrome as unknown as { ctx: { router: Router }; api: { browserAction: Actions } };
-    this.actions = inner.api.browserAction;
-    this.grant = guardRouter(inner.ctx.router, web, (id) => tabs.list.find((t) => t.wc.id === id)?.wc.getURL() ?? '').grant;
-    // Вызовы для панели из другого сеанса: Nova рисует значки сама.
-    ipcMain.removeHandler('crx-msg-remote');
-    this.actions.observers.add({ isDestroyed: () => false, send: () => this.emit('action') });
-    this.chrome.on('browser-action-popup-created', (popup: { browserWindow?: BrowserWindow }) => {
+    const inner = chrome as unknown as { ctx: { router: Router; store: { windows: Set<BaseWindow> } }; api: { browserAction: Actions } };
+    // Окно у Nova одно. Иначе библиотека забывает его вместе с последней вкладкой сессии и потом подписывается снова.
+    inner.ctx.store.windows.delete = () => false;
+    const actions = inner.api.browserAction;
+    const { grant } = guardRouter(inner.ctx.router, web, (id) => tabs.list.find((t) => t.wc.id === id)?.wc.getURL() ?? '');
+    actions.observers.add({ isDestroyed: () => false, send: () => this.emit('action') });
+    chrome.on('browser-action-popup-created', (popup: { browserWindow?: BrowserWindow }) => {
       popup.browserWindow?.webContents.setWindowOpenHandler(({ url }) => {
         if (/^https?:/.test(url)) open(url);
         return { action: 'deny' };
       });
     });
-
-    const add = (tab: Tab): void => {
-      // Библиотека считает активной каждую новую вкладку, даже фоновую.
-      this.adding = true;
-      this.chrome.addTab(tab.wc, window());
-      this.adding = false;
-      if (tabs.active && tabs.active !== tab) this.chrome.selectTab(tabs.active.wc);
-    };
-    tabs.on('created', add);
-    tabs.on('swapped', add);
-    tabs.on('activated', (tab) => this.chrome.selectTab(tab.wc));
+    return { session: web, chrome, actions, grant };
   }
 
   /** Загружает установленное. Вызывается один раз при запуске. */
@@ -146,12 +177,17 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
     return Object.hasOwn(this.store.data, id) ? this.store.data[id] : undefined;
   }
 
+  private async loadIn({ session }: Realm, e: Saved): Promise<void> {
+    const loaded = await session.extensions.loadExtension(e.path);
+    const m = loaded.manifest as Manifest;
+    if (m.background?.service_worker) await session.serviceWorkers.startWorkerForScope(loaded.url).catch(() => {});
+  }
+
   private async load(e: Saved): Promise<string> {
     try {
-      const loaded = await this.web.extensions.loadExtension(e.path);
+      await this.loadIn(this.main, e);
       e.error = '';
-      const m = loaded.manifest as Manifest;
-      if (m.background?.service_worker) await this.web.serviceWorkers.startWorkerForScope(loaded.url).catch(() => {});
+      if (this.second) await this.loadIn(this.second, e).catch(() => {});
     } catch (error) {
       console.error('Расширение не загрузилось:', text(error));
       e.error = (await readManifest(e.path)) ? 'Расширение не запустилось: Nova его не поддерживает или в нём ошибка' : 'Папка расширения не найдена или повреждена';
@@ -160,7 +196,7 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
   }
 
   private unload(id: string): void {
-    if (this.web.extensions.getExtension(id)) this.web.extensions.removeExtension(id);
+    for (const { extensions } of [this.web, this.via]) if (extensions.getExtension(id)) extensions.removeExtension(id);
     for (const key of this.icons.keys()) if (key.startsWith(id)) this.icons.delete(key);
   }
 
@@ -367,7 +403,7 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
     this.unload(id);
     delete this.store.data[id];
     this.changed();
-    await this.web.clearStorageData({ origin: `chrome-extension://${id}` }).catch(() => {});
+    for (const s of [this.web, this.via]) await s.clearStorageData({ origin: `chrome-extension://${id}` }).catch(() => {});
     // Папку пользователя не трогаем, удаляем только то, что скачали сами.
     if (e.source === 'store' && isExtensionId(id)) await rm(join(this.root, id), { recursive: true, force: true }).catch(() => {});
   }
@@ -425,7 +461,8 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
 
   toolbar(tab: Tab): ActionInfo[] {
     const tabId = tab.wc.id;
-    return this.actions.getState().actions.flatMap((a) => {
+    const { actions } = this.of(tab);
+    return actions.getState().actions.flatMap((a) => {
       const e = this.get(a.id);
       if (!e?.enabled) return [];
       const own = a.tabs[tabId] ?? {};
@@ -437,20 +474,20 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
           name: e.name,
           badge: String(own.text ?? a.text ?? '').slice(0, 5),
           color: /^#[0-9a-f]{3,8}$/i.test(String(own.color ?? a.color)) ? String(own.color ?? a.color) : '',
-          icon: this.icon(a.id, tabId, stamp) || e.icon,
+          icon: this.icon(actions, a.id, tabId, stamp) || e.icon,
           pinned: e.pinned,
         },
       ];
     });
   }
 
-  private icon(id: string, tabId: number, stamp: number): string {
+  private icon(actions: Actions, id: string, tabId: number, stamp: number): string {
     const key = `${id} ${stamp ? tabId : 0} ${stamp}`;
     const known = this.icons.get(key);
     if (known !== undefined) return known;
     if (this.icons.size > 300) this.icons.clear();
     this.icons.set(key, '');
-    const res = this.actions.handleCRXRequest({ url: `crx://extension-icon/${id}/32/2?tabId=${tabId}` });
+    const res = actions.handleCRXRequest({ url: `crx://extension-icon/${id}/32/2?tabId=${tabId}` });
     if (res.ok) {
       void res.arrayBuffer().then((body) => {
         this.icons.set(key, `data:image/png;base64,${Buffer.from(body).toString('base64')}`);
@@ -462,11 +499,13 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
 
   activate(id: string, tab: Tab, anchorRect: Electron.Rectangle): void {
     if (!this.get(id)?.enabled) return;
-    this.grant(id, tab.wc.id);
-    this.actions.activateClick({ eventType: 'click', extensionId: id, tabId: tab.wc.id, anchorRect });
+    const { grant, actions } = this.of(tab);
+    grant(id, tab.wc.id);
+    actions.activateClick({ eventType: 'click', extensionId: id, tabId: tab.wc.id, anchorRect });
   }
 
   menu(wc: WebContents, params: Electron.ContextMenuParams): MenuItem[] {
-    return /^https?:/.test(wc.getURL()) ? this.chrome.getContextMenuItems(wc, params) : [];
+    const tab = this.tabs.byContents(wc.id);
+    return tab && /^https?:/.test(wc.getURL()) ? this.of(tab).chrome.getContextMenuItems(wc, params) : [];
   }
 }

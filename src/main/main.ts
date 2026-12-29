@@ -39,6 +39,7 @@ if (!app.requestSingleInstanceLock()) {
     const { shell, tabs } = browser;
     void browser.adblock.load();
     // Расширения готовы раньше первой страницы: иначе она откроется без них.
+    if (browser.settings.data.proxy.server) await browser.extensions.openProxied();
     await browser.extensions.start();
 
     shell.win.on('close', () => flushStores());

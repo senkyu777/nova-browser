@@ -22,7 +22,7 @@ function offerProxy(ready: boolean): void {
     proxyError
       ? h('button', { class: 'btn', onclick: () => void call('proxySettings') }, 'Настройки прокси')
       : ready
-        ? h('button', { class: 'btn', onclick: () => void call('viaProxy') }, 'Открыть этот сайт через прокси')
+        ? h('button', { class: 'btn', onclick: () => void call('viaProxy') }, 'Включить прокси в этой вкладке')
         : h(
             'p',
             { class: 'note' },

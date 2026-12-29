@@ -115,7 +115,7 @@ export class TabStrip {
     const root = h(
       'div',
       { class: 'tab', role: 'tab', 'data-id': id },
-      h('div', { class: 'body' }, h('span', { class: 'active' }), h('span', { class: 'hover' }), ico, title, sound, close),
+      h('div', { class: 'body' }, h('span', { class: 'active' }), h('span', { class: 'hover' }), h('span', { class: 'aura' }), ico, title, sound, close),
     );
     close.addEventListener('click', () => command('close-tab', id));
     sound.addEventListener('click', () => {
@@ -142,11 +142,12 @@ export class TabStrip {
     v.root.setAttribute('aria-selected', String(active));
     v.root.classList.toggle('loading', t.loading);
     v.root.classList.toggle('asleep', t.asleep);
+    v.root.classList.toggle('proxied', t.proxied);
     const group = this.groups.get(t.group);
     v.root.classList.toggle('grouped', group !== undefined);
     if (group) v.root.style.setProperty('--g', groupColor(group));
     if (v.title.textContent !== t.title) v.title.textContent = t.title;
-    const hint = t.asleep ? `${t.title} (спит)` : t.title;
+    const hint = t.title + (t.proxied ? ' (через прокси)' : '') + (t.asleep ? ' (спит)' : '');
     if (v.root.title !== hint) v.root.title = hint;
     const audible = t.audible || t.muted;
     v.sound.hidden = !audible;

@@ -40,7 +40,8 @@ const COMMANDS: Command[] = [
   ['puzzle', 'Расширения', 'extensions'],
   ['key', 'Пароли', 'passwords'],
   ['user', 'Аккаунт и синхронизация', 'account'],
-  ['route', 'Настройки прокси', 'proxy-settings', '', 'vpn warp'],
+  ['route', 'Прокси в этой вкладке', 'proxy-tab', '', 'vpn warp впн включить выключить'],
+  ['route', 'Настройки прокси', 'proxy-settings', '', 'vpn warp впн'],
   ['settings', 'Настройки', 'settings', 'Ctrl+,', 'тема стиль'],
   ['reload', 'Обновить без кэша', 'hard-reload', 'Ctrl+F5'],
 ];

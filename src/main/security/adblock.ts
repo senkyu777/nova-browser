@@ -33,11 +33,13 @@ export class Adblock extends EventEmitter<{ change: [] }> {
   }
 
   /** Подключает косметические фильтры: скрытие пустых рекламных блоков. */
-  attach(session: Session): void {
-    session.registerPreloadScript({
-      type: 'frame',
-      filePath: join(__dirname, '..', 'preload', 'adblock.js'),
-    });
+  attach(...sessions: Session[]): void {
+    for (const session of sessions) {
+      session.registerPreloadScript({
+        type: 'frame',
+        filePath: join(__dirname, '..', 'preload', 'adblock.js'),
+      });
+    }
     ipcMain.handle('@ghostery/adblocker/inject-cosmetic-filters', (event, url: string, msg) => {
       const top = hostOf(event.sender.getURL());
       if (!this.engine || !/^https?:/.test(String(url)) || !this.settings.isOn('adblock', top)) return;

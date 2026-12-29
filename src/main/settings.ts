@@ -87,9 +87,7 @@ function reviveProxy(raw: unknown): ProxySettings {
   }
   if (isObject(raw.sites)) {
     for (const [site, v] of Object.entries(raw.sites)) {
-      if (!isObject(v)) continue;
-      const related = Array.isArray(v.related) ? v.related.filter((x) => typeof x === 'string') : [];
-      out.sites[site] = { time: Number(v.time) || 0, manual: v.manual === true, related };
+      if (isObject(v)) out.sites[site] = { time: Number(v.time) || 0, manual: v.manual === true };
     }
   }
   return out;

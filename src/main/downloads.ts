@@ -79,6 +79,7 @@ export class Downloads extends EventEmitter<{ change: [] }> {
       // Вкладка, открытая только ради загрузки, осталась бы пустой.
       const tab = wc ? tabs.byContents(wc.id) : undefined;
       if (tab && !tab.wc.getURL() && tabs.list.length > 1) setImmediate(() => tabs.close(tab.id));
+      else if (tab) setImmediate(() => tabs.settle(tab));
     });
   }
 

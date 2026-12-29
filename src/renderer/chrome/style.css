@@ -65,8 +65,9 @@ body {
 }
 #tabs {
   position: relative;
-  height: 36px;
-  margin-right: 38px;
+  /* Запас сверху: сияние вкладки с прокси не должно обрезаться. */
+  height: 42px;
+  margin: -6px 38px 0 0;
   overflow: auto hidden;
   scrollbar-width: none;
 }
@@ -83,7 +84,7 @@ body {
 .tab {
   position: absolute;
   left: 0;
-  top: 0;
+  top: 6px;
   height: 34px;
   padding-right: 4px;
   transition: transform 0.24s var(--ease);
@@ -154,6 +155,32 @@ body {
 }
 .tab:hover .hover {
   opacity: 1;
+}
+/* Страница идёт через прокси: мягкое сияние вокруг вкладки. */
+.tab .aura {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 1.5px var(--accent),
+    inset 0 0 12px var(--accent-glow),
+    0 0 6px var(--accent-glow),
+    0 0 14px var(--accent-glow);
+  opacity: 0;
+  transition: opacity 0.4s;
+  pointer-events: none;
+}
+.tab.proxied .aura {
+  opacity: 0.85;
+  animation: aura 2.6s ease-in-out infinite alternate;
+}
+@keyframes aura {
+  from {
+    opacity: 0.5;
+  }
+  to {
+    opacity: 1;
+  }
 }
 .tab[aria-selected='true'] .active {
   opacity: 1;
@@ -272,7 +299,7 @@ body {
 .chip-group {
   position: absolute;
   left: 0;
-  top: 5px;
+  top: 11px;
   min-width: 24px;
   max-width: 130px;
   height: 24px;

@@ -128,6 +128,10 @@ export function runCommand(b: Browser, name: string, arg?: number): void {
     case 'proxy-settings':
       b.openInternal('settings', 'proxy');
       break;
+    case 'proxy-tab':
+      if (b.settings.data.proxy.server) b.proxy.setTab(tab, b.proxy.uses(tab) ? 'off' : 'on');
+      else b.openInternal('settings', 'proxy');
+      break;
     case 'account':
     case 'passwords':
     case 'extensions':

@@ -48,6 +48,11 @@ export function proxy(page: Page): Child[] {
         ),
       ),
       note(modeNote, true),
+      h(
+        'p',
+        { class: 'note' },
+        'Вкладка с прокси светится. Cookie и входы на сайты у таких вкладок свои, отдельно от обычных.',
+      ),
     ),
     connection(page, server),
     section(
@@ -55,8 +60,9 @@ export function proxy(page: Page): Child[] {
       h(
         'p',
         {},
-        'В режиме «Авто» сюда попадают сайты, которые не открылись напрямую, но открылись через прокси. ' +
-          'Через неделю Nova снова попробует прямое соединение. Сайты, которые вы добавили сами, остаются.',
+        'Сюда попадают сайты, которые не открылись напрямую, но открылись через прокси: в следующий раз их вкладка ' +
+          'сразу пойдёт через него. Через неделю Nova снова попробует прямое соединение. Сайты, которые вы добавили ' +
+          'сами, остаются. Список действует в режиме «Авто».',
       ),
       h(
         'form',
@@ -80,11 +86,9 @@ export function proxy(page: Page): Child[] {
             'div',
             { class: 'group', style: 'margin-top:12px' },
             ...names.map((name) => {
-              const { manual, related } = sites[name]!;
-              const extra = related.length ? ` Вместе с ним: ${related.join(', ')}.` : '';
               return row(
                 name,
-                (manual ? 'Добавлен вами.' : 'Добавлен автоматически.') + extra,
+                sites[name]!.manual ? 'Добавлен вами.' : 'Добавлен автоматически.',
                 trash(`Убрать ${name}`, () => void call('proxySite', name, false)),
               );
             }),
