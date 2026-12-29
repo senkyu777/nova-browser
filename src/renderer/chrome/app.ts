@@ -11,12 +11,14 @@ import { Palette, type PaletteMode } from './palette';
 import { Popovers, renderActions, renderAsk, renderExtensions, renderGroup, renderKeys, renderMenu, renderPrompt, renderProxy, renderSite, renderSiteLogin } from './popovers';
 import { playSplash, prepareSplash, skipSplash } from './splash';
 import { TabStrip } from './tabstrip';
+import { Visualizer } from './visualizer';
 
 mountIcons();
 pauseWhenHidden();
 
 const pops = new Popovers();
 const strip = new TabStrip();
+const visualizer = new Visualizer(strip);
 const address = new AddressBar(pops);
 const palette = new Palette(pops, () => state);
 const assistant = new AssistantPop(pops);
@@ -182,6 +184,7 @@ function render(s: UiState): void {
   document.documentElement.classList.toggle('no-motion', !s.animations);
   setLook(s.look);
   strip.update(s);
+  visualizer.setup(s.visualizer);
   $('#panel').classList.toggle('focus', s.focus);
   $('#focus-bar').hidden = !s.focus;
   $('#focus-title').textContent = s.tabs.find((t) => t.id === s.activeId)?.title ?? '';

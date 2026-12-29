@@ -203,6 +203,28 @@ body {
     opacity: 1;
   }
 }
+/* Визуализер: полосы под названием звучащей вкладки, вместо черты под активной. */
+.tab .viz {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+}
+.tab.playing .viz {
+  opacity: 1;
+}
+.tab .active::after {
+  transition:
+    transform 0.24s var(--ease),
+    opacity 0.3s;
+}
+.tab.playing .active::after {
+  opacity: 0;
+}
 .tab[aria-selected='true'] .active {
   opacity: 1;
 }

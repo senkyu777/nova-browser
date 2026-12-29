@@ -190,7 +190,7 @@ export class Assistant {
     if (which === 'all') return [...list];
     if (which === 'current') return active ? [active] : [];
     if (which === 'others') return list.filter((t) => t !== active);
-    if (which === 'sounding') return list.filter((t) => t.wc.isCurrentlyAudible());
+    if (which === 'sounding') return list.filter((t) => t.sounding);
     const has = (s: string): boolean => which.some((w) => s.toLowerCase().includes(w));
     const sites = list.filter((t) => has(hostOf(addressOf(t))));
     return sites.length ? sites : list.filter((t) => has(t.title));

@@ -338,6 +338,10 @@ export class BrowserWindowShell {
   private get top(): number {
     return (this.focusMode ? FOCUS_HEIGHT : PANEL_HEIGHT) + (this.bar ? BAR_HEIGHT : 0);
   }
+  /** Полосу вкладок сейчас видно. */
+  get stripShown(): boolean {
+    return !this.full && !this.focusMode && !this.win.isMinimized() && this.win.isVisible();
+  }
   private get sideShown(): boolean {
     return this.section !== '' && !this.full && !this.focusMode;
   }

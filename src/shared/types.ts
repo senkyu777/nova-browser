@@ -2,6 +2,7 @@
 import type { Background } from './background';
 import type { Glass } from './glass';
 import type { StyleName } from './styles';
+import type { VisualizerSettings } from './visualizer';
 import type { Palette, Theme } from './theme';
 
 /** Функции защиты, у каждой свой переключатель в настройках. */
@@ -83,6 +84,7 @@ export interface Settings {
   fillPasswords: boolean;
   /** Кто отвечает за помощника. */
   aiProvider: AiProvider;
+  visualizer: VisualizerSettings;
 }
 
 export const SYNC_KINDS = ['bookmark', 'history', 'setting', 'theme', 'password', 'extension'] as const;
@@ -521,6 +523,7 @@ export interface UiState {
   find: { active: number; total: number } | null;
   downloads: { active: number; progress: number };
   animations: boolean;
+  visualizer: VisualizerSettings;
   look: string;
   proxy: ProxyState;
   /** Сохранённые входы для открытого сайта. */

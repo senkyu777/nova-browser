@@ -26,6 +26,7 @@ import { SKY, cleanBackground } from '../shared/background';
 import { GLASS, cleanGlass } from '../shared/glass';
 import { STYLES, type StyleName } from '../shared/styles';
 import { cleanPalette, isPalette, type Theme } from '../shared/theme';
+import { VISUALIZER, cleanVisualizer } from '../shared/visualizer';
 import { validSearchTemplate } from './address';
 import { JsonStore } from './store';
 
@@ -59,6 +60,7 @@ const DEFAULTS: Settings = {
   savePasswords: true,
   fillPasswords: true,
   aiProvider: 'gemini',
+  visualizer: VISUALIZER,
 };
 
 /** Что переносится между компьютерами. Прокси, фон и разрешения сайтов остаются на своём. */
@@ -75,6 +77,7 @@ export const SYNCED_SETTINGS = [
   'homeUrl',
   'animations',
   'splash',
+  'visualizer',
   'tiles',
   'askDownloadPath',
   'sleepAfter',
@@ -160,6 +163,7 @@ function revive(raw: unknown, defaults: Settings): Settings {
   if (SLEEP_MINUTES.includes(raw.sleepAfter as number)) out.sleepAfter = raw.sleepAfter as number;
   out.proxy = reviveProxy(raw.proxy);
   out.glass = cleanGlass(raw.glass);
+  out.visualizer = cleanVisualizer(raw.visualizer);
   out.background = cleanBackground(raw.background);
   if (AI_PROVIDERS.includes(raw.aiProvider as AiProvider)) out.aiProvider = raw.aiProvider as AiProvider;
   if (SITE_THEMES.includes(raw.siteTheme as SiteTheme)) out.siteTheme = raw.siteTheme as SiteTheme;

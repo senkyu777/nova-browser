@@ -12,6 +12,8 @@ const FAVICON_LIMIT = 256 * 1024;
 const ERR_ABORTED = -3;
 const SWEEP_MS = 20_000;
 const SPLIT_MIN = 0.2;
+/** Chromium снимает отметку «звучит» в каждой паузе между нотами, а вкладка молчит только после двух секунд. */
+const HUSH_MS = 2000;
 /** Плееры, которыми управляют с телефона: уснувшая вкладка пропала бы из списка устройств. */
 const PLAYERS = /^https:\/\/open\.spotify\.com\//;
 /** Отдельный мир для своих проверок страницы: её скрипты их не видят. */
@@ -86,6 +88,9 @@ export interface Tab {
   landing: boolean;
   /** Громкость, 0–100. Держится, пока вкладка открыта. */
   volume: number;
+  /** На вкладке что-то играет. Короткие паузы не считаются тишиной. */
+  sounding: boolean;
+  hushTimer: NodeJS.Timeout | null;
 }
 
 const withoutHash = (url: string): string => url.split('#')[0]!;
@@ -203,6 +208,19 @@ export class TabManager extends EventEmitter<TabEvents> {
     this.emit('change');
   }
 
+  private heard(tab: Tab, audible: boolean): void {
+    if (tab.hushTimer) clearTimeout(tab.hushTimer);
+    tab.hushTimer = null;
+    if (audible === tab.sounding) return;
+    const set = (): void => {
+      tab.hushTimer = null;
+      tab.sounding = audible;
+      this.emit('change');
+    };
+    if (audible) set();
+    else tab.hushTimer = setTimeout(set, HUSH_MS);
+  }
+
   private tellVolume(tab: Tab, frame: WebFrameMain): void {
     if (!frame.isDestroyed()) frame.send('nova:volume', tab.volume / 100);
   }
@@ -266,6 +284,8 @@ export class TabManager extends EventEmitter<TabEvents> {
       heading: '',
       landing: false,
       volume: 100,
+      sounding: false,
+      hushTimer: null,
     };
     this.list.splice(index, 0, tab);
     this.wire(tab);
@@ -526,6 +546,7 @@ export class TabManager extends EventEmitter<TabEvents> {
       !this.visible.includes(tab) &&
       /^https?:/.test(tab.wc.getURL()) &&
       !PLAYERS.test(tab.wc.getURL()) &&
+      !tab.sounding &&
       !tab.wc.isCurrentlyAudible() &&
       !tab.wc.isDevToolsOpened()
     );
@@ -550,6 +571,7 @@ export class TabManager extends EventEmitter<TabEvents> {
     tab.view = this.newView(exit);
     tab.wc = tab.view.webContents;
     tab.wc.setAudioMuted(old.webContents.isAudioMuted());
+    this.heard(tab, false);
     tab.loading = tab.typed = tab.busy = tab.readable = false;
     this.wire(tab);
     this.emit('swapped', tab, old);
@@ -795,7 +817,9 @@ export class TabManager extends EventEmitter<TabEvents> {
     wc.on('page-favicon-updated', (_e, urls) => {
       if (live()) void this.loadFavicon(tab, urls);
     });
-    wc.on('audio-state-changed', changed);
+    wc.on('audio-state-changed', (e) => {
+      if (live()) this.heard(tab, e.audible);
+    });
 
     wc.on('input-event', (_e, input) => {
       if (input.type === 'mouseDown' || input.type === 'keyDown' || input.type === 'rawKeyDown') {

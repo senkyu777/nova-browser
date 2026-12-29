@@ -32,6 +32,7 @@ import { Assistant } from './assistant';
 import { TabManager, permissionPromptView, type Tab } from './tabs';
 import { saveTabs } from './restart';
 import { Updates } from './updates';
+import { Visualizer } from './visualizer';
 import { BrowserWindowShell } from './window';
 
 /** Собирает части браузера вместе и рассылает состояние интерфейсу. */
@@ -74,6 +75,7 @@ export class Browser {
   readonly extensions = new Extensions(this.web, this.exits, this.service, this.tabs, () => this.shell.win);
   readonly account = new Account(this.service, this.secrets, this.settings, this.bookmarks, this.history, this.passwords, this.extensions);
   readonly shell: BrowserWindowShell;
+  readonly visualizer: Visualizer;
   private find: { active: number; total: number } | null = null;
   private pending: NodeJS.Timeout | null = null;
   /** Страницы, открытые в режиме чтения: адрес -> исходный HTML. */
@@ -95,6 +97,7 @@ export class Browser {
     this.adblock.attach(...this.sites);
     this.tabs.background = this.appearance.native().bg;
     this.shell = new BrowserWindowShell(this.tabs, this.appearance.native(), this.web);
+    this.visualizer = new Visualizer(this);
     if (this.shell.side) attachShortcuts(this, this.shell.side.webContents);
     this.appearance.on('change', () => {
       const look = this.appearance.native();
@@ -203,6 +206,7 @@ export class Browser {
       if (this.shell.win.isDestroyed()) return;
       const state = this.state();
       if (state) this.sendPanel('state', state);
+      this.visualizer.update();
       this.sendPages('tabs', 'side');
     }, 8);
   }
@@ -269,7 +273,7 @@ export class Browser {
         title: t.title,
         favicon: t.favicon,
         loading: t.loading,
-        audible: t.wc.isCurrentlyAudible(),
+        audible: t.sounding,
         muted: t.wc.isAudioMuted(),
         volume: t.volume,
         group: t.group,
@@ -305,6 +309,7 @@ export class Browser {
       find: this.find,
       downloads: this.downloads.summary(),
       animations,
+      visualizer: this.settings.data.visualizer,
       look: this.appearance.key,
       proxy: this.proxy.state(tab, /^https?:/.test(url) ? host : ''),
       logins: web && !error ? this.passwords.forSite(url) : [],

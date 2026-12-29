@@ -74,6 +74,8 @@ export function installPermissions(session: Session, settings: SettingsStore, ta
 
   session.setPermissionRequestHandler((wc, permission, callback, details) => {
     if (ALWAYS.has(permission)) return callback(true);
+    // Звук вкладки нужен визуализеру в панели. Какой именно, решает main/visualizer.ts, сайтам захват закрыт.
+    if (permission === 'display-capture') return callback(wc.getURL() === 'nova://chrome/' && details.isMainFrame);
     const tab = tabs.byContents(wc.id);
     const origin = originOf(details.requestingUrl || wc.getURL());
     if (!tab || !/^https?:/.test(origin)) return callback(false);

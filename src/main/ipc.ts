@@ -67,6 +67,7 @@ export function installIpc(b: Browser): void {
     splashDone: () => {
       b.shell.revealControls(0);
       b.sendPages('reveal', 'home');
+      b.visualizer.reset();
       b.shell.setOverlay(false);
       b.shell.focusPage();
     },
