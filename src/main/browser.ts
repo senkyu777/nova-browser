@@ -1,0 +1,329 @@
+import { session } from 'electron';
+import type { PagePrefs, SideSection, Suggestion, UiState } from '../shared/types';
+import { levelOf } from '../shared/types';
+import { Account } from './cloud/account';
+import { Appearance } from './appearance';
+import { engineOf, hostOf, isErrorPage, isReaderPage, searchUrl, toUrl } from './address';
+import { attachContextMenu, attachShortcuts, displayUrl } from './commands';
+import { Downloads } from './downloads';
+import { Extensions } from './extensions/manager';
+import { serveStorePage } from './extensions/store-page';
+import { installIpc } from './ipc';
+import { BookmarkStore, HistoryStore, SearchStore, localSuggestions } from './library';
+import { join } from 'node:path';
+import { Passwords } from './passwords';
+import { serveNova } from './protocol';
+import { Adblock } from './security/adblock';
+import { installPermissions } from './security/permissions';
+import { installRequestFilter } from './security/requests';
+import { SafeBrowsing } from './security/safe-browsing';
+import { ProxyManager } from './proxy';
+import { SecretStore } from './secrets';
+import { SettingsStore } from './settings';
+import { ThemeAssistant } from './theme-ai';
+import { TabManager, permissionPromptView, type Tab } from './tabs';
+import { BrowserWindowShell } from './window';
+
+/** Собирает части браузера вместе и рассылает состояние интерфейсу. */
+export class Browser {
+  readonly web = session.defaultSession;
+  /** Служебные запросы (фильтры, Safe Browsing, значки) идут отдельно, без cookie. */
+  readonly service = session.fromPartition('nova-service');
+  readonly settings = new SettingsStore();
+  readonly secrets = new SecretStore();
+  readonly appearance = new Appearance(this.settings);
+  readonly assistant = new ThemeAssistant(this.service, this.secrets);
+  readonly history = new HistoryStore();
+  readonly bookmarks = new BookmarkStore();
+  readonly searches = new SearchStore();
+  readonly safeBrowsing = new SafeBrowsing(this.service);
+  readonly adblock = new Adblock(this.settings, this.service);
+  readonly downloads = new Downloads(this.settings, this.safeBrowsing);
+  readonly tabs = new TabManager(this.web, this.settings, this.history);
+  readonly proxy = new ProxyManager(this.web, this.service, this.settings, this.secrets, this.tabs);
+  readonly passwords = new Passwords(this.secrets, this.settings, this.tabs);
+  readonly account = new Account(this.service, this.secrets, this.settings, this.bookmarks, this.history, this.passwords);
+  readonly extensions = new Extensions(this.web, this.service, this.tabs, () => this.shell.win);
+  readonly shell: BrowserWindowShell;
+  private find: { active: number; total: number } | null = null;
+  private pending: NodeJS.Timeout | null = null;
+  /** Страницы, открытые в режиме чтения: адрес -> исходный HTML. */
+  readonly articles = new Map<string, string>();
+  notice: { text: string; path: string } | null = null;
+  private noticeTimer: NodeJS.Timeout | null = null;
+
+  constructor() {
+    serveNova(this.web, () => this.appearance.css());
+    this.web.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'page.js') });
+    this.safeBrowsing.init();
+    installRequestFilter(this.web, this.settings, this.adblock, this.safeBrowsing, this.tabs, this.proxy);
+    installPermissions(this.web, this.settings, this.tabs);
+    this.adblock.attach(this.web);
+    this.downloads.attach(this.web, this.tabs);
+    this.tabs.background = this.appearance.native().bg;
+    this.shell = new BrowserWindowShell(this.tabs, this.appearance.native(), this.web);
+    if (this.shell.side) attachShortcuts(this, this.shell.side.webContents);
+    this.appearance.on('change', () => {
+      const look = this.appearance.native();
+      this.tabs.setBackground(look.bg);
+      this.shell.setLook(look);
+    });
+    installIpc(this);
+    this.web.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'webstore.js') });
+    serveStorePage(this.extensions, this.tabs);
+    this.extensions.on('action', () => this.touch());
+    this.extensions.on('change', () => {
+      this.touch();
+      this.sendPages('settings', 'settings');
+    });
+
+    this.tabs.on('attach', (tab) => {
+      attachShortcuts(this, tab.wc);
+      attachContextMenu(this, tab);
+      tab.wc.on('found-in-page', (_e, r) => {
+        if (tab !== this.tabs.active || !this.find) return;
+        this.find = { active: r.activeMatchOrdinal, total: r.matches };
+        this.touch();
+      });
+      // Ctrl и колесо мыши.
+      tab.wc.on('zoom-changed', (_e, direction) => this.zoom(tab, direction === 'in' ? 1 : -1));
+    });
+    this.tabs.on('activated', () => this.closeFind());
+    this.tabs.on('change', () => this.touch());
+    this.settings.on('change', () => {
+      this.touch();
+      this.sendPages('settings');
+    });
+    this.history.on('change', () => this.sendPages('history', 'history'));
+    this.searches.on('change', () => this.sendPages('settings', 'settings'));
+    this.bookmarks.on('change', () => {
+      this.touch();
+      this.sendPages('bookmarks', 'bookmarks');
+    });
+    this.downloads.on('change', () => {
+      this.touch();
+      this.sendPages('downloads', 'downloads');
+    });
+    this.passwords.on('change', () => {
+      this.touch();
+      this.sendPages('settings', 'settings');
+    });
+    this.passwords.on('offer', () => this.touch());
+    this.account.on('change', () => this.sendPages('settings', 'settings'));
+    this.adblock.on('change', () => this.sendPages('settings', 'settings'));
+    this.safeBrowsing.on('change', () => {
+      this.touch();
+      this.sendPages('settings', 'settings');
+    });
+    attachShortcuts(this, this.shell.panel.webContents);
+  }
+
+  /** Отложенная отправка состояния: много событий подряд дают одно обновление. */
+  touch(): void {
+    this.pending ??= setTimeout(() => {
+      this.pending = null;
+      if (this.shell.win.isDestroyed()) return;
+      const state = this.state();
+      if (state) this.sendPanel('state', state);
+      this.sendPages('tabs', 'side');
+    }, 8);
+  }
+
+  /** Сообщение под панелью, исчезает само. */
+  say(text: string, path = ''): void {
+    this.notice = { text, path };
+    if (this.noticeTimer) clearTimeout(this.noticeTimer);
+    this.noticeTimer = setTimeout(() => this.hush(), 7000);
+    this.touch();
+  }
+
+  hush(): void {
+    this.notice = null;
+    this.touch();
+  }
+
+  showSide(section: SideSection | ''): void {
+    const { shell } = this;
+    const fresh = !shell.side;
+    shell.openSide(section);
+    if (fresh && shell.side) attachShortcuts(this, shell.side.webContents);
+    if (section && shell.focusMode) shell.setFocusMode(false);
+    this.sendPages('section', 'side');
+    this.touch();
+  }
+
+  sendPanel(channel: string, data?: unknown): void {
+    if (this.shell.win.isDestroyed()) return;
+    const wc = this.shell.panel.webContents;
+    if (!wc.isDestroyed()) wc.send('nova:panel', channel, data);
+  }
+
+  /** Сообщает внутренним страницам, что данные изменились. */
+  sendPages(topic: string, host?: string): void {
+    const side = this.shell.side?.webContents;
+    // Боковая панель показывает и закладки, и историю, и загрузки.
+    for (const wc of [...this.tabs.list.map((t) => t.wc), ...(side ? [side] : [])]) {
+      if (wc === side && host && host !== 'settings') {
+        wc.send('nova:page', topic);
+        continue;
+      }
+      const url = wc.getURL();
+      if (url.startsWith(host ? `nova://${host}/` : 'nova://')) wc.send('nova:page', topic);
+    }
+  }
+
+  state(): UiState | null {
+    const tab = this.tabs.active;
+    if (!tab || tab.wc.isDestroyed()) return null;
+    const real = tab.wc.getURL();
+    const url = displayUrl(real);
+    const host = hostOf(url);
+    const { protection, animations } = this.settings.data;
+    const error = isErrorPage(real);
+    const reader = isReaderPage(real);
+    const web = !reader && /^https?:/.test(url);
+    const login = this.passwords.offer(tab);
+    this.shell.setBar(this.find !== null || tab.popup !== null || login !== null || this.notice !== null);
+    const { split } = this.tabs;
+    return {
+      tabs: this.tabs.list.map((t) => ({
+        id: t.id,
+        title: t.title,
+        favicon: t.favicon,
+        loading: t.loading,
+        audible: t.wc.isCurrentlyAudible(),
+        muted: t.wc.isAudioMuted(),
+        group: t.group,
+        asleep: t.asleep !== null,
+      })),
+      activeId: tab.id,
+      groups: [...this.tabs.groups.values()],
+      split: split ? { left: split.left, right: split.right } : null,
+      focus: this.shell.focusMode,
+      side: this.shell.section !== '',
+      reader,
+      readable: web && !error && tab.readable,
+      notice: this.notice ? { text: this.notice.text, folder: this.notice.path !== '' } : null,
+      url,
+      host: web ? host : '',
+      kind: error ? 'error' : web ? 'web' : 'internal',
+      secure: !error && url.startsWith('https:'),
+      loading: tab.loading,
+      canBack: tab.wc.navigationHistory.canGoBack(),
+      canForward: tab.wc.navigationHistory.canGoForward(),
+      canRestore: this.tabs.canRestore,
+      bookmarked: web && this.bookmarks.has(url),
+      blocked: tab.blocked,
+      zoom: Math.round(tab.wc.getZoomFactor() * 100),
+      protection,
+      level: levelOf(protection),
+      siteExceptions: web ? this.settings.exceptionsFor(host) : [],
+      safeBrowsingReady: this.safeBrowsing.status.hasKey,
+      prompt: permissionPromptView(tab),
+      popup: tab.popup,
+      find: this.find,
+      downloads: this.downloads.summary(),
+      animations,
+      look: this.appearance.key,
+      proxy: this.proxy.state(/^https?:/.test(url) ? host : ''),
+      logins: web && !error ? this.passwords.forSite(url) : [],
+      login,
+      extensions: this.extensions.toolbar(tab),
+      ask: this.extensions.ask,
+    };
+  }
+
+  prefs(): PagePrefs {
+    const { data } = this.settings;
+    return {
+      animations: data.animations,
+      look: this.appearance.key,
+      engine: engineOf(data).name,
+      proxyReady: data.proxy.server !== null,
+    };
+  }
+
+  navigate(tab: Tab, input: string): void {
+    const text = input.trim();
+    if (!text) return;
+    // «?» в начале: искать, даже если текст похож на адрес.
+    const forced = text.startsWith('?') && text.length > 1;
+    const url = forced ? null : toUrl(text);
+    this.tabs.load(tab, url ?? this.search(forced ? text.slice(1) : text));
+    tab.wc.focus();
+  }
+
+  /** Адрес страницы поиска. Запрос попадает в историю поиска. */
+  search(query: string): string {
+    if (this.settings.data.saveSearches) this.searches.add(query);
+    return searchUrl(query.trim(), this.settings.data);
+  }
+
+  suggest(query: string): Suggestion[] {
+    const text = query.trim();
+    const recent = this.searches
+      .list(text, text ? 4 : 8)
+      .filter((s) => s.query.toLowerCase() !== text.toLowerCase())
+      .map((s): Suggestion => ({ type: 'recent', title: s.query, value: `?${s.query}` }));
+    if (!text) return recent;
+    const search: Suggestion = {
+      type: 'search',
+      title: `${text} — поиск в ${engineOf(this.settings.data).name}`,
+      value: `?${text}`,
+    };
+    const url = toUrl(text);
+    const first: Suggestion[] = url ? [{ type: 'url', title: text, value: url }, search] : [search];
+    return [...first, ...recent.slice(0, 3), ...localSuggestions(text, this.history, this.bookmarks)].slice(0, 9);
+  }
+
+  toggleBookmark(): void {
+    const tab = this.tabs.active;
+    const url = tab?.wc.getURL() ?? '';
+    if (tab && /^https?:/.test(url)) this.bookmarks.toggle(url, tab.title, tab.favicon);
+  }
+
+  /** Открывает внутреннюю страницу или переключается на уже открытую. */
+  openInternal(name: string, part = ''): void {
+    const url = `nova://${name}/${part ? `#${part}` : ''}`;
+    const existing = this.tabs.list.find((t) => t.wc.getURL().startsWith(`nova://${name}/`));
+    if (existing) {
+      if (part) this.tabs.load(existing, url);
+      this.tabs.activate(existing.id);
+    } else if (this.tabs.active?.wc.getURL().startsWith('nova://home')) this.tabs.load(this.tabs.active, url);
+    else this.tabs.create({ url });
+  }
+
+  zoom(tab: Tab, step: number): void {
+    const level = step === 0 ? 0 : Math.max(-4, Math.min(5, tab.wc.getZoomLevel() + step * 0.5));
+    tab.wc.setZoomLevel(level);
+    this.touch();
+  }
+
+  // ---------- Поиск по странице ----------
+
+  openFind(): void {
+    this.find ??= { active: 0, total: 0 };
+    this.touch();
+    this.shell.focusPanel();
+    this.sendPanel('focus-find');
+  }
+
+  findText(text: string, forward: boolean, next: boolean): void {
+    const tab = this.tabs.active;
+    if (!tab || !this.find) return;
+    if (text) {
+      tab.wc.findInPage(text, { forward, findNext: !next });
+    } else {
+      tab.wc.stopFindInPage('clearSelection');
+      this.find = { active: 0, total: 0 };
+      this.touch();
+    }
+  }
+
+  closeFind(): void {
+    if (!this.find) return;
+    this.find = null;
+    for (const t of this.tabs.list) t.wc.stopFindInPage('keepSelection');
+    this.touch();
+  }
+}

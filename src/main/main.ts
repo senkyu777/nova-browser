@@ -1,0 +1,54 @@
+import { Menu, app } from 'electron';
+import { Browser } from './browser';
+import { registerNovaScheme } from './protocol';
+import { flushStores } from './store';
+
+// Отдельный профиль для разработки и проверок, только в несобранной версии.
+if (!app.isPackaged && process.env.NOVA_PROFILE) app.setPath('userData', process.env.NOVA_PROFILE);
+
+// Песочница включается для всех процессов до запуска.
+app.enableSandbox();
+registerNovaScheme();
+
+Menu.setApplicationMenu(null);
+// Обычная строка Chromium: многие сайты не пускают неизвестные браузеры.
+app.userAgentFallback = app.userAgentFallback.replace(/\s(?:Electron|Nova|nova-browser)\/\S+/g, '');
+
+const urlFromArgs = (argv: string[]): string | undefined =>
+  argv.slice(1).find((a) => /^https?:\/\//i.test(a));
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  let browser: Browser | null = null;
+
+  app.on('second-instance', (_e, argv) => {
+    if (!browser) return;
+    const { win } = browser.shell;
+    if (win.isMinimized()) win.restore();
+    win.focus();
+    const url = urlFromArgs(argv);
+    if (url) browser.tabs.create({ url });
+  });
+
+  app.on('window-all-closed', () => app.quit());
+  app.on('will-quit', flushStores);
+
+  void app.whenReady().then(async () => {
+    browser = new Browser();
+    const { shell, tabs } = browser;
+    void browser.adblock.load();
+    // Расширения готовы раньше первой страницы: иначе она откроется без них.
+    await browser.extensions.start();
+
+    shell.win.on('close', () => flushStores());
+    shell.win.on('closed', () => tabs.dispose());
+
+    const url = urlFromArgs(process.argv);
+    tabs.create(url ? { url } : {});
+    shell.layout();
+    await shell.panel.webContents.loadURL('nova://chrome/');
+    await shell.showWhenPainted();
+    browser.sendPanel('start');
+  });
+}

@@ -1,0 +1,245 @@
+import type { UiState } from '../../shared/types';
+import { $, h, icon, mountIcons } from '../shared/dom';
+import { setLook } from '../shared/look';
+import { AddressBar } from './address';
+import { call, command, listen } from './api';
+import { Palette, type PaletteMode } from './palette';
+import { Popovers, renderActions, renderAsk, renderExtensions, renderGroup, renderKeys, renderMenu, renderPrompt, renderProxy, renderSite } from './popovers';
+import { playSplash } from './splash';
+import { TabStrip } from './tabstrip';
+
+mountIcons();
+
+const pops = new Popovers();
+const strip = new TabStrip();
+const address = new AddressBar(pops);
+const palette = new Palette(pops, () => state);
+const shield = $('#shield');
+const proxy = $('#proxy');
+const keys = $('#keys');
+const reload = $('#reload');
+const bar = $('#bar');
+let state: UiState | null = null;
+let shownPrompt = 0;
+let shownAsk = '';
+let barKind = '';
+
+// ---------- Кнопки ----------
+
+for (const [id, name] of [
+  ['new-tab', 'new-tab'],
+  ['back', 'back'],
+  ['forward', 'forward'],
+  ['home', 'home'],
+  ['star', 'bookmark'],
+  ['downloads', 'downloads'],
+  ['zoom', 'zoom-reset'],
+  ['side-button', 'side'],
+  ['reader', 'reader'],
+  ['focus-exit', 'focus-mode'],
+  ['focus-title', 'palette'],
+] as const) {
+  $(`#${id}`).addEventListener('click', () => command(name));
+}
+const editGroup = (id: number): void => {
+  const group = state?.groups.find((g) => g.id === id);
+  if (group) renderGroup(group, strip.chip(id), pops);
+};
+strip.onEditGroup = editGroup;
+reload.addEventListener('click', () => command(state?.loading ? 'stop' : 'reload'));
+$('#menu-button').addEventListener('click', () => {
+  if (!state) return;
+  renderMenu(state, pops);
+  pops.open('menu');
+  $('#menu').querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+});
+shield.addEventListener('click', () => {
+  if (!state) return;
+  pops.open('site');
+  renderSite(state, shield);
+});
+proxy.addEventListener('click', () => {
+  if (!state) return;
+  pops.open('proxy-pop');
+  renderProxy(state, proxy, pops);
+});
+const puzzle = $('#puzzle');
+puzzle.addEventListener('click', () => {
+  if (!state) return;
+  pops.open('ext-pop');
+  renderExtensions(state, puzzle, pops);
+});
+keys.addEventListener('click', () => {
+  if (!state) return;
+  pops.open('keys-pop');
+  renderKeys(state, keys, pops);
+});
+$('#menu').addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  e.preventDefault();
+  const rows = [...$('#menu').querySelectorAll<HTMLButtonElement>('button.row:not(:disabled)')];
+  const i = rows.indexOf(document.activeElement as HTMLButtonElement);
+  rows[(i + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length]?.focus();
+});
+
+pops.onClose = (name) => {
+  // Закрытый без ответа запрос означает отказ.
+  if (name === 'prompt' && state?.prompt) void call('answer', state.prompt.id, false, false);
+  if (name === 'ask-pop' && state?.ask) void call('ask', state.ask.id, false);
+};
+
+// ---------- Полоса: поиск по странице и всплывающие окна ----------
+
+function renderBar(s: UiState): void {
+  const kind = s.find
+    ? 'find'
+    : s.login
+      ? `login:${s.activeId}:${s.login.host}:${s.login.username}`
+      : s.popup
+        ? `popup:${s.popup.url}`
+        : s.notice
+          ? `notice:${s.notice.text}`
+          : '';
+  if (kind !== barKind) {
+    barKind = kind;
+    bar.hidden = !kind;
+    if (s.find) bar.replaceChildren(...findBar());
+    else if (s.login) {
+      const { host, username, update } = s.login;
+      const act = (a: string) => () => void call('login', a);
+      const who = username ? `${username} на ${host}` : host;
+      bar.replaceChildren(
+        icon('key'),
+        h('span', { class: 'text' }, update ? `Обновить пароль для ${who}?` : `Сохранить пароль для ${who}?`),
+        ...(update ? [] : [h('button', { class: 'btn quiet', onclick: act('never') }, 'Никогда для этого сайта')]),
+        h('button', { class: 'btn primary', onclick: act('save') }, update ? 'Обновить' : 'Сохранить'),
+        h('button', { class: 'ib', 'aria-label': 'Не сейчас', title: 'Не сейчас', onclick: act('hide') }, icon('close')),
+      );
+    }
+    else if (s.popup) {
+      const act = (a: string) => () => void call('popup', a);
+      bar.replaceChildren(
+        icon('window'),
+        h('span', { class: 'text' }, `Заблокировано всплывающее окно с ${s.popup.site}`),
+        h('button', { class: 'btn quiet', onclick: act('always') }, 'Всегда разрешать'),
+        h('button', { class: 'btn', onclick: act('open') }, 'Открыть'),
+        h('button', { class: 'ib', 'aria-label': 'Скрыть', onclick: act('hide') }, icon('close')),
+      );
+    } else if (s.notice) {
+      bar.replaceChildren(
+        h('span', { class: 'text', role: 'status' }, s.notice.text),
+        ...(s.notice.folder ? [h('button', { class: 'btn', onclick: () => void call('notice', 'folder') }, 'Показать в папке')] : []),
+        h('button', { class: 'ib', 'aria-label': 'Скрыть', onclick: () => void call('notice', 'hide') }, icon('close')),
+      );
+    }
+  }
+  if (s.find) {
+    const typed = bar.querySelector('input')?.value;
+    const count = bar.querySelector('.count');
+    if (count) count.textContent = !typed ? '' : s.find.total ? `${s.find.active} из ${s.find.total}` : 'Не найдено';
+  }
+}
+
+function findBar(): HTMLElement[] {
+  const input = h('input', { class: 'field', placeholder: 'Найти на странице', 'aria-label': 'Найти на странице' });
+  const find = (forward: boolean, next: boolean): void => void call('find', input.value, forward, next);
+  input.addEventListener('input', () => find(true, false));
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') find(!e.shiftKey, true);
+    if (e.key === 'Escape') void call('closeFind');
+  });
+  const button = (name: 'up' | 'down' | 'close', label: string, run: () => void): HTMLElement =>
+    h('button', { class: 'ib', 'aria-label': label, title: label, onclick: run }, icon(name));
+  return [
+    input,
+    h('span', { class: 'text count', role: 'status' }),
+    button('up', 'Предыдущее', () => find(false, true)),
+    button('down', 'Следующее', () => find(true, true)),
+    button('close', 'Закрыть', () => void call('closeFind')),
+  ];
+}
+
+// ---------- Состояние ----------
+
+function render(s: UiState): void {
+  const previous = state;
+  state = s;
+  document.documentElement.classList.toggle('no-motion', !s.animations);
+  setLook(s.look);
+  strip.update(s);
+  $('#panel').classList.toggle('focus', s.focus);
+  $('#focus-bar').hidden = !s.focus;
+  $('#focus-title').textContent = s.tabs.find((t) => t.id === s.activeId)?.title ?? '';
+  $('#side-button').classList.toggle('on', s.side);
+  const reader = $('#reader');
+  reader.hidden = !s.readable && !s.reader;
+  reader.classList.toggle('on', s.reader);
+  address.update(s);
+
+  $<HTMLButtonElement>('#back').disabled = !s.canBack;
+  $<HTMLButtonElement>('#forward').disabled = !s.canForward;
+  reload.classList.toggle('busy', s.loading);
+  const star = $('#star');
+  star.hidden = s.kind !== 'web';
+  star.classList.toggle('on', s.bookmarked);
+  star.title = s.bookmarked ? 'Убрать из закладок (Ctrl+D)' : 'Добавить в закладки (Ctrl+D)';
+  $('#blocked').textContent = s.kind === 'web' && s.blocked ? String(Math.min(s.blocked, 999)) : '';
+  shield.classList.toggle('weak', s.level === 'minimal' || s.siteExceptions.length > 0);
+  keys.hidden = !s.logins.length;
+  if (pops.current === 'keys-pop' && previous?.activeId !== s.activeId) pops.close();
+  proxy.classList.toggle('via', s.proxy.via);
+  proxy.classList.toggle('idle', s.proxy.mode === 'off');
+  proxy.title = s.proxy.via ? `Открыто через прокси: ${s.proxy.name}` : 'Прокси: эта вкладка работает напрямую';
+  const zoom = $('#zoom');
+  zoom.hidden = s.zoom === 100;
+  zoom.textContent = `${s.zoom}%`;
+  const downloads = $('#downloads');
+  downloads.classList.toggle('busy', s.downloads.active > 0);
+  downloads.style.setProperty('--done', String(Math.max(6, s.downloads.progress * 100)));
+
+  renderBar(s);
+  if (pops.current === 'menu' && previous?.zoom !== s.zoom) renderMenu(s, pops);
+  if (pops.current === 'site') {
+    if (previous?.activeId !== s.activeId) pops.close();
+    else if (JSON.stringify(previous?.siteExceptions) !== JSON.stringify(s.siteExceptions)) renderSite(s, shield);
+  }
+  if (pops.current === 'proxy-pop') {
+    if (previous?.activeId !== s.activeId) pops.close();
+    else if (JSON.stringify(previous?.proxy) !== JSON.stringify(s.proxy)) renderProxy(s, proxy, pops);
+  }
+  renderActions(s.extensions);
+  if (pops.current === 'ext-pop' && JSON.stringify(previous?.extensions) !== JSON.stringify(s.extensions)) renderExtensions(s, puzzle, pops);
+  if (s.ask) {
+    if (s.ask.id !== shownAsk) {
+      shownAsk = s.ask.id;
+      renderAsk(s.ask);
+      pops.open('ask-pop');
+    }
+    return;
+  }
+  if (pops.current === 'ask-pop') pops.close();
+  if (s.prompt && s.prompt.id !== shownPrompt) {
+    shownPrompt = s.prompt.id;
+    pops.open('prompt');
+    renderPrompt(s, shield);
+  } else if (!s.prompt && pops.current === 'prompt') pops.close();
+}
+
+listen((channel, data) => {
+  if (channel === 'state') render(data as UiState);
+  else if (channel === 'focus-address') address.focus();
+  else if (channel === 'palette') palette.open(data as PaletteMode);
+  // Название новой группы приходит вместе с ближайшим состоянием.
+  else if (channel === 'edit-group') setTimeout(() => editGroup(data as number), 40);
+  else if (channel === 'focus-find') {
+    const input = bar.querySelector('input');
+    // Полоса поиска появляется вместе с ближайшим обновлением состояния.
+    if (input) input.select();
+    else setTimeout(() => bar.querySelector('input')?.select(), 40);
+  } else if (channel === 'start') void ready.then(({ splash }) => playSplash(splash, () => call('splashDone')));
+});
+
+const ready = call<{ splash: boolean; state: UiState | null }>('ready');
+void ready.then((r) => {
+  if (r.state && !state) render(r.state);
+});

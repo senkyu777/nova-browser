@@ -1,0 +1,112 @@
+import { nativeTheme } from 'electron';
+import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { STYLES, type StyleName } from '../shared/styles';
+import { THEMES, cleanPalette, colorsOf, isPalette, themeCss, type Palette, type Theme } from '../shared/theme';
+import type { SettingsStore } from './settings';
+
+const MAX_THEMES = 100;
+
+/** Цвета, которые нужны окну и вкладкам вне HTML. */
+export interface NativeLook {
+  bg: string;
+  splash: string;
+  symbol: string;
+  radius: number;
+  acrylic: boolean;
+}
+
+/** Оформление: действующая тема и стиль, их CSS и свои темы пользователя. */
+export class Appearance extends EventEmitter<{ change: [] }> {
+  private last = '';
+
+  constructor(private readonly settings: SettingsStore) {
+    super();
+    this.apply();
+    settings.on('change', () => this.apply());
+  }
+
+  get theme(): Theme {
+    const { theme, customThemes } = this.settings.data;
+    return [...THEMES, ...customThemes].find((t) => t.id === theme) ?? THEMES[0]!;
+  }
+
+  /** Меняется вместе с оформлением: по нему страницы узнают, что пора обновить look.css. */
+  get key(): string {
+    return `${this.settings.data.style}-${Object.values(this.theme.palette).join('').replaceAll('#', '')}`;
+  }
+
+  private apply(): void {
+    if (this.key === this.last) return;
+    this.last = this.key;
+    // Системные меню и сайты с двумя вариантами оформления следуют за темой.
+    nativeTheme.themeSource = colorsOf(this.theme.palette).dark ? 'dark' : 'light';
+    this.emit('change');
+  }
+
+  native(): NativeLook {
+    const c = colorsOf(this.theme.palette);
+    const { radius, acrylic = false } = STYLES[this.settings.data.style];
+    return { bg: c.bg, splash: c.deep, symbol: c.text2, radius, acrylic };
+  }
+
+  /** look.css: переменные темы и правила стиля. */
+  async css(): Promise<string> {
+    const { style } = this.settings.data;
+    const rules = await readFile(join(__dirname, '..', 'renderer', 'shared', 'styles', `${style}.css`), 'utf8');
+    return themeCss(this.theme.palette) + rules;
+  }
+
+  /** Создаёт тему или меняет свою уже сохранённую и сразу включает её. */
+  save(id: string | null, name: string, palette: unknown): string | null {
+    const title = name.trim().slice(0, 40);
+    if (!title) return 'Введите название темы';
+    if (!isPalette(palette)) return 'В теме не хватает цветов';
+    const list = this.settings.data.customThemes;
+    const own = list.some((t) => t.id === id);
+    if (!own && list.length >= MAX_THEMES) return `Можно сохранить не больше ${MAX_THEMES} тем`;
+    const theme: Theme = { id: own ? id! : randomUUID(), name: title, palette: cleanPalette(palette) };
+    const customThemes = own ? list.map((t) => (t.id === id ? theme : t)) : [...list, theme];
+    this.settings.update({ customThemes, theme: theme.id });
+    return null;
+  }
+
+  remove(id: string): void {
+    const { customThemes, theme } = this.settings.data;
+    this.settings.update({
+      customThemes: customThemes.filter((t) => t.id !== id),
+      ...(theme === id ? { theme: THEMES[0]!.id } : {}),
+    });
+  }
+
+  setStyle(style: string): void {
+    if (Object.hasOwn(STYLES, style)) this.settings.update({ style: style as StyleName });
+  }
+
+  /** Исходный вид Nova. Свои темы остаются в списке. */
+  reset(): void {
+    this.settings.update({ theme: THEMES[0]!.id, style: 'standard' });
+  }
+}
+
+interface ThemeFile {
+  format: 'nova-theme';
+  version: 1;
+  name: string;
+  palette: Palette;
+}
+
+export const themeToFile = (t: Theme): string =>
+  JSON.stringify({ format: 'nova-theme', version: 1, name: t.name, palette: t.palette } satisfies ThemeFile, null, 2);
+
+export function themeFromFile(text: string): { name: string; palette: Palette } | null {
+  try {
+    const raw = JSON.parse(text) as Partial<ThemeFile> | null;
+    if (raw?.format !== 'nova-theme' || !isPalette(raw.palette)) return null;
+    return { name: String(raw.name ?? '').trim().slice(0, 40) || 'Импортированная тема', palette: cleanPalette(raw.palette) };
+  } catch {
+    return null;
+  }
+}

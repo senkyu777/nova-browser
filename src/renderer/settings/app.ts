@@ -1,0 +1,512 @@
+import { FEATURE_LABELS, LEVEL_LABELS, PERMISSION_LABELS, SITE_FEATURE_LABELS } from '../../shared/labels';
+import {
+  FEATURES,
+  LEVELS,
+  SITE_FEATURES,
+  SLEEP_MINUTES,
+  type Feature,
+  type LevelName,
+  type PermissionKind,
+  type SettingsView,
+  type SiteFeature,
+} from '../../shared/types';
+import { confirmDialog } from '../shared/confirm';
+import { $, h, icon, toggle } from '../shared/dom';
+import { call, onChange, watchPrefs } from '../shared/page';
+import { account, passwords } from './account';
+import { styles, themes } from './appearance';
+import { extensions } from './extensions';
+import { proxy } from './proxy';
+import { keyForm, note, row, section, trash, type Child, type Page } from './ui';
+
+const root = $('#root');
+let view: SettingsView;
+
+/** Разделы настроек. Открытый раздел хранится в адресе: nova://settings/#search */
+const PAGES: [id: string, title: string, content: () => Child[]][] = [
+  ['protection', 'Защита', () => [protection(), safeBrowsing(), exceptions(), permissions()]],
+  ['search', 'Поиск', () => searching()],
+  ['look', 'Оформление', () => [...themes(page), ...styles(page)]],
+  ['extensions', 'Расширения', () => extensions(page)],
+  ['passwords', 'Пароли', () => passwords(page)],
+  ['account', 'Аккаунт', () => account(page)],
+  ['proxy', 'Прокси', () => proxy(page)],
+  ['general', 'Основное', () => general()],
+  ['data', 'Данные', () => data()],
+];
+const current = (): string => PAGES.find(([id]) => id === location.hash.slice(1))?.[0] ?? PAGES[0]![0];
+
+/** Сообщения под полями, которые должны пережить перерисовку. */
+const notes = { exception: '', home: '', engine: '', key: '', data: '' };
+let keyBusy = false;
+const page: Page = {
+  get view() {
+    return view;
+  },
+  render: () => render(),
+  refresh: () => refresh(),
+};
+
+// ---------- Защита ----------
+
+async function chooseLevel(level: LevelName): Promise<void> {
+  const lost = FEATURES.filter((f) => view.settings.protection[f] && !LEVELS[level][f]);
+  if (lost.length) {
+    const ok = await confirmDialog({
+      title: 'Защита станет слабее',
+      list: lost.map((f) => FEATURE_LABELS[f].risk),
+      keep: 'Оставить как есть',
+      go: `Включить «${LEVEL_LABELS[level].title}»`,
+    });
+    if (!ok) return;
+  }
+  await call('level', level);
+}
+
+async function setFeature(f: Feature, on: boolean): Promise<void> {
+  if (!on) {
+    const ok = await confirmDialog({
+      title: 'Защита станет слабее',
+      text: FEATURE_LABELS[f].risk,
+      keep: 'Оставить включённой',
+      go: 'Отключить',
+    });
+    if (!ok) return;
+  }
+  await call('feature', f, on);
+}
+
+function protection(): HTMLElement {
+  const { settings, level } = view;
+  return section(
+    'Защита',
+    h(
+      'div',
+      { class: 'levels', role: 'radiogroup', 'aria-label': 'Уровень защиты' },
+      ...(['strict', 'normal', 'minimal'] as const).map((l) =>
+        h(
+          'button',
+          { class: 'level', role: 'radio', 'aria-checked': String(level === l), onclick: () => void chooseLevel(l) },
+          h('b', {}, LEVEL_LABELS[l].title),
+          h('span', {}, LEVEL_LABELS[l].hint),
+        ),
+      ),
+    ),
+    level === 'custom' ? h('p', {}, 'Сейчас включён ваш собственный набор функций.') : null,
+    h(
+      'div',
+      { class: 'group' },
+      ...FEATURES.map((f) =>
+        row(
+          FEATURE_LABELS[f].title,
+          FEATURE_LABELS[f].hint,
+          toggle(settings.protection[f], FEATURE_LABELS[f].title, (on) => void setFeature(f, on)),
+        ),
+      ),
+    ),
+    h(
+      'p',
+      { class: 'note' },
+      'Песочница, изоляция сайтов и проверка сертификатов включены всегда, отключить их нельзя. ',
+      adblockStatus(),
+    ),
+  );
+}
+
+function adblockStatus(): string {
+  const { ready, error, updatedAt } = view.adblock;
+  if (error) return `${error}, реклама пока не блокируется. Nova попробует снова через минуту.`;
+  if (!ready) return 'Списки фильтров загружаются.';
+  return updatedAt ? `Списки фильтров обновлены ${new Date(updatedAt).toLocaleDateString('ru')}.` : '';
+}
+
+// ---------- Google Safe Browsing ----------
+
+function safeBrowsing(): HTMLElement {
+  const { hasKey, error } = view.safeBrowsing;
+
+  const save = async (key: string): Promise<void> => {
+    keyBusy = true;
+    notes.key = 'Проверяю ключ…';
+    render();
+    const problem = await call<string | null>('safeBrowsingKey', key);
+    keyBusy = false;
+    notes.key = problem ?? (key ? 'Ключ работает и сохранён.' : 'Ключ удалён.');
+    await refresh();
+  };
+  const status = error ?? (hasKey ? '' : 'Без ключа Nova не предупреждает об опасных сайтах.');
+  return h(
+    'div',
+    {},
+    h('h3', {}, 'Ключ Google Safe Browsing'),
+    h(
+      'p',
+      {},
+      'Ключ бесплатный для некоммерческого использования. Создайте проект на console.cloud.google.com, ' +
+        'включите в нём Safe Browsing API и скопируйте ключ из раздела «Credentials». ' +
+        'Nova хранит его зашифрованным на этом компьютере.',
+    ),
+    keyForm({ label: 'Ключ Google Safe Browsing', saved: hasKey, busy: keyBusy, save: (key) => void save(key) }),
+    notes.key ? note(notes.key) : note(status, true),
+    h(
+      'p',
+      { class: 'note' },
+      'Google старается давать точные и свежие сведения об опасных сайтах, но не гарантирует, что они полные и без ошибок.',
+    ),
+  );
+}
+
+// ---------- Исключения и разрешения ----------
+
+function exceptions(): HTMLElement {
+  const list = Object.entries(view.settings.exceptions).sort(([a], [b]) => a.localeCompare(b));
+  const site = h('input', { class: 'field', placeholder: 'example.com', 'aria-label': 'Сайт' });
+  const feature = h(
+    'select',
+    { class: 'field', 'aria-label': 'Что отключить' },
+    ...SITE_FEATURES.map((f) => h('option', { value: f }, SITE_FEATURE_LABELS[f])),
+  );
+  const add = async (e: Event): Promise<void> => {
+    e.preventDefault();
+    const host = site.value.trim();
+    if (!host) return;
+    const f = feature.value as SiteFeature;
+    const ok = await confirmDialog({
+      title: `Защита на ${host} станет слабее`,
+      text: FEATURE_LABELS[f].risk,
+      keep: 'Не добавлять',
+      go: 'Добавить исключение',
+    });
+    if (!ok) return;
+    notes.exception = (await call<string | null>('exception', host, f, true)) ?? '';
+    await refresh();
+  };
+  return section(
+    'Исключения для сайтов',
+    h('p', {}, 'На этих сайтах отключены выбранные функции защиты. Исключение действует и на поддомены.'),
+    h('form', { class: 'form', onsubmit: (e: Event) => void add(e) }, site, feature, h('button', { class: 'btn' }, 'Добавить')),
+    note(notes.exception, true),
+    list.length
+      ? h(
+          'div',
+          { class: 'group', style: 'margin-top:12px' },
+          ...list.map(([host, features]) =>
+            h(
+              'div',
+              { class: 'item' },
+              h(
+                'div',
+                { class: 'grow' },
+                h('div', { class: 'name' }, host),
+                h(
+                  'div',
+                  { class: 'hint' },
+                  features.length ? `Отключено: ${features.map((f) => SITE_FEATURE_LABELS[f].toLowerCase()).join(', ')}` : 'Вся защита включена',
+                ),
+              ),
+              h(
+                'button',
+                {
+                  class: 'ib',
+                  title: 'Удалить исключение',
+                  'aria-label': `Удалить исключение для ${host}`,
+                  onclick: () => void call('removeException', host),
+                },
+                icon('trash'),
+              ),
+            ),
+          ),
+        )
+      : null,
+  );
+}
+
+function permissions(): HTMLElement {
+  const list = Object.entries(view.settings.permissions);
+  return section(
+    'Доступ сайтов к устройствам',
+    list.length
+      ? h('p', {}, 'Нажмите на решение, чтобы забыть его. В следующий раз Nova снова спросит.')
+      : h('p', {}, 'Сохранённых решений нет. Nova спросит, когда сайту понадобится доступ.'),
+    list.length
+      ? h(
+          'div',
+          { class: 'group' },
+          ...list.map(([origin, kinds]) =>
+            h(
+              'div',
+              { class: 'item' },
+              h(
+                'div',
+                { class: 'grow' },
+                h('div', { class: 'name' }, origin),
+                h(
+                  'div',
+                  { class: 'chips' },
+                  ...Object.entries(kinds).map(([k, d]) =>
+                    h(
+                      'button',
+                      { class: 'chip', onclick: () => void call('permission', origin, k, null) },
+                      `${PERMISSION_LABELS[k as PermissionKind] ?? k}: ${d === 'allow' ? 'разрешено' : 'запрещено'}`,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        )
+      : null,
+  );
+}
+
+// ---------- Поиск ----------
+
+const update = async (patch: object, key: 'home' | null = null): Promise<void> => {
+  const problem = await call<string | null>('update', patch);
+  if (key) notes[key] = problem ?? '';
+  await refresh();
+};
+
+const flag = (
+  key: 'animations' | 'splash' | 'askDownloadPath' | 'saveSearches',
+  title: string,
+  hint: string,
+): HTMLElement => row(title, hint, toggle(view.settings[key], title, (on) => void update({ [key]: on })));
+
+
+function sleepSelect(): HTMLElement {
+  const label = (m: number): string => (!m ? 'Никогда' : m < 60 ? `Через ${m} минут` : m === 60 ? 'Через час' : 'Через 3 часа');
+  const el = h(
+    'select',
+    { class: 'field', 'aria-label': 'Усыплять неактивные вкладки' },
+    ...SLEEP_MINUTES.map((m) => h('option', { value: m, selected: m === view.settings.sleepAfter }, label(m))),
+  );
+  el.addEventListener('change', () => void update({ sleepAfter: Number(el.value) }));
+  return el;
+}
+
+const clearButton = (what: string, title: string, text: string, finished: string): HTMLElement =>
+  h(
+    'button',
+    {
+      class: 'btn',
+      onclick: async () => {
+        if (!(await confirmDialog({ title, text, keep: 'Отмена', go: 'Удалить' }))) return;
+        await call('clearData', what);
+        notes.data = finished;
+        await refresh();
+      },
+    },
+    'Удалить',
+  );
+
+function searching(): Child[] {
+  const { settings: s, engines, searches } = view;
+  const engine = h(
+    'select',
+    { class: 'field', 'aria-label': 'Поисковая система' },
+    ...[...engines, ...s.customEngines].map((e) =>
+      h('option', { value: e.id, selected: e.id === s.searchEngine }, e.name),
+    ),
+  );
+  engine.addEventListener('change', () => void update({ searchEngine: engine.value }));
+  const name = h('input', { class: 'field', placeholder: 'Название', 'aria-label': 'Название поисковой системы' });
+  const url = h('input', {
+    class: 'field',
+    placeholder: 'https://example.com/search?q=%s',
+    'aria-label': 'Адрес поиска, %s заменяет запрос',
+    spellcheck: 'false',
+  });
+  const add = async (e: Event): Promise<void> => {
+    e.preventDefault();
+    notes.engine = (await call<string | null>('addEngine', name.value, url.value)) ?? '';
+    if (!notes.engine) name.value = url.value = '';
+    await refresh();
+  };
+
+  return [
+    section(
+      'Поисковая система',
+      h(
+        'div',
+        { class: 'group' },
+        row('Искать через', 'Адресная строка, главная страница и меню выделенного текста.', engine),
+      ),
+      h('h3', {}, 'Добавить свою'),
+      h('p', {}, 'Найдите что-нибудь на нужном сайте, скопируйте адрес и замените в нём запрос на %s.'),
+      h('form', { class: 'form', onsubmit: (e: Event) => void add(e) }, name, url, h('button', { class: 'btn' }, 'Добавить')),
+      note(notes.engine, true),
+      s.customEngines.length
+        ? h(
+            'div',
+            { class: 'group', style: 'margin-top:12px' },
+            ...s.customEngines.map((e) =>
+              row(e.name, e.url, trash(`Удалить ${e.name}`, () => void call('removeEngine', e.id))),
+            ),
+          )
+        : null,
+    ),
+    section(
+      'История поиска',
+      h(
+        'div',
+        { class: 'group' },
+        flag('saveSearches', 'Запоминать запросы', 'Запросы видны в подсказках адресной строки и главной страницы.'),
+        row(
+          'Очистить историю поиска',
+          searches.length ? `Сохранено запросов: ${searches.length}.` : 'Запросов пока нет.',
+          clearButton('searches', 'Удалить историю поиска?', 'Вернуть её будет нельзя.', ''),
+        ),
+      ),
+      searches.length
+        ? h(
+            'div',
+            { class: 'group', style: 'margin-top:12px' },
+            ...searches
+              .slice(0, 50)
+              .map((r) =>
+                h(
+                  'div',
+                  { class: 'item' },
+                  h('div', { class: 'grow name' }, r.query),
+                  trash('Удалить запрос', () => void call('forgetSearch', r.query)),
+                ),
+              ),
+          )
+        : null,
+    ),
+  ];
+}
+
+// ---------- Остальное ----------
+
+function general(): Child[] {
+  const { settings: s, version } = view;
+  const field = (value: string, placeholder: string, label: string, save: (v: string) => void): HTMLElement => {
+    const input = h('input', { class: 'field', value, placeholder, 'aria-label': label, spellcheck: 'false' });
+    return h(
+      'form',
+      {
+        class: 'form',
+        style: 'padding:0 12px 12px',
+        onsubmit: (e: Event) => {
+          e.preventDefault();
+          save(input.value.trim());
+        },
+      },
+      input,
+      h('button', { class: 'btn' }, 'Сохранить'),
+    );
+  };
+
+  return [
+    section(
+      'Главная страница',
+      h(
+        'div',
+        { class: 'group' },
+        row('Домашняя страница', 'Открывается в новой вкладке и по кнопке «Домой». Пустое поле: главная страница Nova.', h('span')),
+        field(s.homeUrl, 'Главная страница Nova', 'Домашняя страница', (v) => void update({ homeUrl: v }, 'home')),
+        note(notes.home, true),
+      ),
+    ),
+    section(
+      'Внешний вид',
+      h(
+        'div',
+        { class: 'group' },
+        flag('animations', 'Анимации', 'Вкладки, меню, мерцание и падающие звёзды на главной странице.'),
+        flag('splash', 'Заставка при запуске', 'Около двух секунд, пропускается нажатием.'),
+      ),
+    ),
+    section(
+      'Вкладки',
+      h(
+        'div',
+        { class: 'group' },
+        row(
+          'Усыплять неактивные вкладки',
+          'Страница выгружается из памяти и загружается снова, когда вы к ней вернётесь. Вкладки со звуком, набранным текстом, камерой или микрофоном не засыпают.',
+          sleepSelect(),
+        ),
+      ),
+    ),
+    section(
+      'Загрузки',
+      h(
+        'div',
+        { class: 'group' },
+        flag('askDownloadPath', 'Спрашивать, куда сохранить', 'Если выключено, файлы попадают в папку «Загрузки».'),
+      ),
+    ),
+    section(
+      'О браузере',
+      h('p', {}, `Nova ${version.app}. Chromium ${version.chromium}, Electron ${version.electron}.`),
+    ),
+  ];
+}
+
+function data(): Child[] {
+  return [
+    section(
+      'Данные',
+      h(
+        'div',
+        { class: 'group' },
+        row('История', 'Все посещённые страницы.', clearButton('history', 'Удалить всю историю?', 'Вернуть её будет нельзя.', 'История удалена.')),
+        row(
+          'Cookie и данные сайтов',
+          'Вы выйдете из аккаунтов на всех сайтах.',
+          clearButton('cookies', 'Удалить cookie и данные сайтов?', 'Вы выйдете из аккаунтов на всех сайтах.', 'Cookie и данные сайтов удалены.'),
+        ),
+        row(
+          'Кэш',
+          'Сохранённые картинки и файлы страниц.',
+          clearButton('cache', 'Очистить кэш?', 'Страницы один раз загрузятся медленнее.', 'Кэш очищен.'),
+        ),
+      ),
+      note(notes.data),
+    ),
+  ];
+}
+
+function render(): void {
+  // Перерисовка не должна сбрасывать прокрутку, фокус и недописанный текст.
+  const top = scrollY;
+  const label = document.activeElement?.getAttribute('aria-label');
+  const drafts = new Map(
+    [...root.querySelectorAll('input')].map((i) => [i.getAttribute('aria-label'), [i.value, i.defaultValue] as const]),
+  );
+  const open = PAGES.find(([id]) => id === current())!;
+  const nav = h(
+    'nav',
+    { 'aria-label': 'Разделы настроек' },
+    h('h1', {}, 'Настройки'),
+    ...PAGES.map(([id, title]) => h('a', { href: `#${id}`, 'aria-current': id === open[0] ? 'page' : null }, title)),
+  );
+  root.className = 'with-nav';
+  root.replaceChildren(nav, h('div', { class: 'content' }, ...open[2]().filter((x) => x !== null)));
+  for (const i of root.querySelectorAll('input')) {
+    const [value, initial] = drafts.get(i.getAttribute('aria-label')) ?? ['', ''];
+    // Ключи после отправки в поле не возвращаем, цвета хранит сам редактор темы.
+    const keep = 'keep' in i.dataset || (i.type !== 'password' && i.type !== 'color');
+    if (value !== initial && keep) i.value = value;
+  }
+  if (label) root.querySelector<HTMLElement>(`[aria-label="${CSS.escape(label)}"]`)?.focus({ preventScroll: true });
+  scrollTo(0, top);
+}
+
+async function refresh(): Promise<void> {
+  view = await call<SettingsView>('get');
+  render();
+}
+
+watchPrefs();
+addEventListener('hashchange', () => {
+  render();
+  scrollTo(0, 0);
+});
+onChange((topic) => {
+  if (topic === 'settings') void refresh();
+});
+void refresh();

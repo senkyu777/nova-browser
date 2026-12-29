@@ -1,0 +1,40 @@
+appId: app.nova.browser
+productName: Nova
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - package.json
+# Тексты лицензий лежат рядом с программой, как требуют библиотеки.
+extraFiles:
+  - from: dist/THIRD_PARTY_LICENSES.txt
+    to: THIRD_PARTY_LICENSES.txt
+asar: true
+electronLanguages: [ru, en-US]
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.png
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  installerLanguages: [ru_RU, en_US]
+  shortcutName: Nova
+  # Закладки и история остаются после удаления программы.
+  deleteAppDataOnUninstall: false
+  artifactName: Nova-Setup-${version}.exe
+
+# Запрещаем запускать готовый браузер как Node.js и подменять его код.
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false

@@ -1,0 +1,257 @@
+import { GROUP_HUES, type TabGroup, type TabInfo, type UiState } from '../../shared/types';
+import { $, h, icon } from '../shared/dom';
+import { call, command } from './api';
+
+const MAX_WIDTH = 228;
+const MIN_WIDTH = 44;
+const NARROW = 74;
+const LEAVE_MS = 200;
+const DRAG_START = 5;
+const CHIP_GAP = 6;
+
+interface TabView {
+  root: HTMLElement;
+  ico: HTMLElement;
+  title: HTMLElement;
+  sound: HTMLElement;
+  favicon: string | null | undefined;
+}
+
+export const groupColor = (g: TabGroup): string => `oklch(0.7 0.14 ${GROUP_HUES[g.color]})`;
+
+/** Полоса вкладок. Все перемещения идут через transform, без пересчёта вёрстки. */
+export class TabStrip {
+  /** Правый щелчок по названию группы. */
+  onEditGroup: (id: number) => void = () => {};
+  private readonly box = $('#tabs');
+  private readonly plus = $('#new-tab');
+  private readonly views = new Map<number, TabView>();
+  private readonly chips = new Map<number, HTMLElement>();
+  private groups = new Map<number, TabGroup>();
+  private groupOf = new Map<number, number>();
+  private order: number[] = [];
+  /** Левый край каждой вкладки. */
+  private readonly left = new Map<number, number>();
+  private width = MAX_WIDTH;
+  private activeId = 0;
+  private drag: { id: number; startX: number; offset: number; moved: boolean } | null = null;
+
+  constructor() {
+    new ResizeObserver(() => this.layout(false)).observe(this.box);
+    this.box.addEventListener('wheel', (e) => (this.box.scrollLeft += e.deltaY || e.deltaX), { passive: true });
+  }
+
+  chip(group: number): HTMLElement | undefined {
+    return this.chips.get(group);
+  }
+
+  update({ tabs, activeId, groups, split }: UiState): void {
+    const first = this.views.size === 0;
+    const ids = tabs.map((t) => t.id);
+    for (const [id, view] of this.views) if (!ids.includes(id)) this.dismiss(id, view);
+    this.groups = new Map(groups.map((g) => [g.id, g]));
+    this.groupOf = new Map(tabs.map((t) => [t.id, t.group]));
+    this.paintChips(tabs);
+
+    const fresh: TabView[] = [];
+    for (const t of tabs) {
+      let view = this.views.get(t.id);
+      if (!view) {
+        view = this.build(t.id);
+        this.views.set(t.id, view);
+        if (!first) {
+          view.root.classList.add('enter');
+          fresh.push(view);
+        }
+      }
+      this.paint(view, t, t.id === activeId);
+      view.root.classList.toggle('paired', split !== null && [split.left, split.right].includes(t.id));
+    }
+
+    if (this.drag?.moved) {
+      // Во время перетаскивания порядком управляет указатель.
+      this.order = [...this.order.filter((id) => ids.includes(id)), ...ids.filter((id) => !this.order.includes(id))];
+    } else {
+      this.order = ids;
+    }
+    this.layout(!first, fresh);
+    if (activeId !== this.activeId) {
+      this.activeId = activeId;
+      this.reveal(activeId);
+    }
+  }
+
+  private paintChips(tabs: TabInfo[]): void {
+    for (const [id, el] of this.chips) {
+      if (this.groups.has(id)) continue;
+      el.remove();
+      this.chips.delete(id);
+    }
+    for (const g of this.groups.values()) {
+      let el = this.chips.get(g.id);
+      if (!el) {
+        el = h('button', { class: 'chip-group' });
+        el.addEventListener('click', () => void call('group', g.id, { collapsed: !this.groups.get(g.id)?.collapsed }));
+        el.addEventListener('contextmenu', () => this.onEditGroup(g.id));
+        this.chips.set(g.id, el);
+        this.box.append(el);
+      }
+      const count = tabs.filter((t) => t.group === g.id).length;
+      const text = [g.name, g.collapsed ? String(count) : ''].filter(Boolean).join(' ');
+      if (el.textContent !== text) el.textContent = text;
+      el.style.setProperty('--g', groupColor(g));
+      el.setAttribute('aria-expanded', String(!g.collapsed));
+      const label = `Группа ${g.name || 'без названия'}, вкладок: ${count}`;
+      el.setAttribute('aria-label', label);
+      el.title = `${label}. Щелчок: ${g.collapsed ? 'развернуть' : 'свернуть'}, правый щелчок: изменить`;
+    }
+  }
+
+  private build(id: number): TabView {
+    const ico = h('span', { class: 'ico' });
+    const title = h('span', { class: 'title' });
+    const sound = h('button', { class: 'sound', 'aria-label': 'Звук вкладки', tabindex: -1, hidden: true });
+    const close = h('button', { class: 'x', title: 'Закрыть (Ctrl+W)', 'aria-label': 'Закрыть вкладку' }, icon('close'));
+    const root = h(
+      'div',
+      { class: 'tab', role: 'tab', 'data-id': id },
+      h('div', { class: 'body' }, h('span', { class: 'active' }), h('span', { class: 'hover' }), ico, title, sound, close),
+    );
+    close.addEventListener('click', () => command('close-tab', id));
+    sound.addEventListener('click', () => {
+      void call('activate', id).then(() => command('mute'));
+    });
+    root.addEventListener('auxclick', (e) => {
+      if (e.button === 1) command('close-tab', id);
+    });
+    root.addEventListener('contextmenu', () => void call('tabMenu', id));
+    root.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || (e.target as Element).closest('button')) return;
+      void call('activate', id);
+      root.setPointerCapture(e.pointerId);
+      this.drag = { id, startX: e.clientX, offset: this.left.get(id) ?? 0, moved: false };
+    });
+    root.addEventListener('pointermove', (e) => this.onDrag(e, root));
+    root.addEventListener('pointerup', () => this.endDrag(root));
+    root.addEventListener('pointercancel', () => this.endDrag(root));
+    this.box.append(root);
+    return { root, ico, title, sound, favicon: undefined };
+  }
+
+  private paint(v: TabView, t: TabInfo, active: boolean): void {
+    v.root.setAttribute('aria-selected', String(active));
+    v.root.classList.toggle('loading', t.loading);
+    v.root.classList.toggle('asleep', t.asleep);
+    const group = this.groups.get(t.group);
+    v.root.classList.toggle('grouped', group !== undefined);
+    if (group) v.root.style.setProperty('--g', groupColor(group));
+    if (v.title.textContent !== t.title) v.title.textContent = t.title;
+    const hint = t.asleep ? `${t.title} (спит)` : t.title;
+    if (v.root.title !== hint) v.root.title = hint;
+    const audible = t.audible || t.muted;
+    v.sound.hidden = !audible;
+    if (audible) v.sound.replaceChildren(icon(t.muted ? 'mute' : 'sound'));
+    if (v.favicon !== t.favicon) {
+      v.favicon = t.favicon;
+      const image = t.favicon ? h('img', { src: t.favicon, alt: '', draggable: 'false' }) : icon('globe');
+      image.addEventListener('error', () => image.replaceWith(icon('globe')));
+      v.ico.replaceChildren(image, h('span', { class: 'spin' }));
+    }
+  }
+
+  private dismiss(id: number, view: TabView): void {
+    this.views.delete(id);
+    this.left.delete(id);
+    if (this.drag?.id === id) this.drag = null;
+    view.root.classList.add('leave');
+    setTimeout(() => view.root.remove(), LEAVE_MS);
+  }
+
+  private folded(id: number): boolean {
+    return this.groups.get(this.groupOf.get(id) ?? 0)?.collapsed ?? false;
+  }
+
+  private layout(animate: boolean, fresh: TabView[] = []): void {
+    if (!this.order.length) return;
+    const room = this.box.clientWidth;
+    const chipWidth = new Map([...this.chips].map(([id, el]) => [id, el.offsetWidth + CHIP_GAP]));
+    const chips = [...chipWidth.values()].reduce((a, b) => a + b, 0);
+    const count = Math.max(1, this.order.filter((id) => !this.folded(id)).length);
+    this.width = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.floor((room - chips) / count)));
+
+    const dragged = this.drag?.moved ? this.drag.id : 0;
+    const placed = new Set<number>();
+    let x = 0;
+    for (const id of this.order) {
+      const view = this.views.get(id);
+      if (!view) continue;
+      const group = this.groupOf.get(id) ?? 0;
+      // Название стоит перед первой вкладкой группы. Та, которую тянут, его за собой не уводит.
+      const alone = this.order.filter((o) => this.groupOf.get(o) === group).length === 1;
+      if (group && !placed.has(group) && (id !== dragged || alone)) {
+        placed.add(group);
+        this.chips.get(group)!.style.transform = `translateX(${x}px)`;
+        x += chipWidth.get(group) ?? 0;
+      }
+      this.left.set(id, x);
+      const { root } = view;
+      const folded = this.folded(id);
+      root.style.width = `${this.width}px`;
+      root.classList.toggle('narrow', this.width < NARROW);
+      root.classList.toggle('folded', folded);
+      if (id !== dragged) {
+        const instant = !animate || fresh.includes(view);
+        if (instant) root.style.transition = 'none';
+        root.style.transform = `translateX(${x}px)`;
+        if (instant) {
+          void root.offsetWidth;
+          root.style.transition = '';
+        }
+        if (fresh.includes(view)) requestAnimationFrame(() => root.classList.remove('enter'));
+      }
+      if (!folded) x += this.width;
+    }
+    this.plus.style.transform = `translateX(${Math.min(x, room)}px)`;
+  }
+
+  private reveal(id: number): void {
+    const left = this.left.get(id) ?? 0;
+    const { scrollLeft, clientWidth } = this.box;
+    if (left < scrollLeft) this.box.scrollTo({ left, behavior: 'smooth' });
+    else if (left + this.width > scrollLeft + clientWidth) {
+      this.box.scrollTo({ left: left + this.width - clientWidth, behavior: 'smooth' });
+    }
+  }
+
+  private onDrag(e: PointerEvent, root: HTMLElement): void {
+    const d = this.drag;
+    if (!d) return;
+    const delta = e.clientX - d.startX;
+    if (!d.moved) {
+      if (Math.abs(delta) < DRAG_START) return;
+      d.moved = true;
+      root.classList.add('dragging');
+    }
+    const others = this.order.filter((id) => id !== d.id);
+    const last = others.at(-1);
+    const end = last === undefined ? 0 : Math.max(this.left.get(last)! + (this.folded(last) ? 0 : this.width), this.left.get(d.id)!);
+    const x = Math.max(0, Math.min(end, d.offset + delta));
+    root.style.transform = `translateX(${x}px)`;
+    // Место: сколько вкладок остаётся левее середины той, которую тянут.
+    const middle = (id: number): number => this.left.get(id)! + (this.folded(id) ? 0 : this.width / 2);
+    const target = others.filter((id) => middle(id) < x + (this.left.get(id)! < this.left.get(d.id)! ? 0 : this.width)).length;
+    if (target !== this.order.indexOf(d.id)) {
+      this.order = [...others.slice(0, target), d.id, ...others.slice(target)];
+      this.layout(true);
+    }
+  }
+
+  private endDrag(root: HTMLElement): void {
+    const d = this.drag;
+    this.drag = null;
+    if (!d?.moved) return;
+    root.classList.remove('dragging');
+    this.layout(true);
+    void call('move', d.id, this.order.indexOf(d.id));
+  }
+}

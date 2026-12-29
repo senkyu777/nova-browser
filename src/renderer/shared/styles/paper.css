@@ -1,0 +1,106 @@
+/* Бумага: книжный шрифт, тонкие линии «пером», едва заметная фактура листа. */
+:root {
+  --round: 0.25;
+  --font: Cambria, Georgia, 'Times New Roman', serif;
+  --font-display: Georgia, Cambria, serif;
+  --glow: none;
+  --ink: color-mix(in srgb, var(--text) 34%, transparent);
+  --grain: repeating-linear-gradient(
+    0deg,
+    color-mix(in srgb, var(--text) 3.5%, transparent) 0 1px,
+    transparent 1px 28px
+  );
+}
+body {
+  font-size: 15px;
+}
+.tab .title {
+  font-size: 14px;
+}
+
+.tab .active {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.tab .active::after {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+#address {
+  background: transparent;
+  box-shadow: inset 0 -1px 0 var(--ink);
+}
+#address::after {
+  border-radius: 0;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.pop,
+dialog,
+.level,
+#recent {
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--ink), 3px 4px 0 var(--accent-soft);
+}
+.group {
+  padding: 0;
+  background: transparent;
+  box-shadow: inset 0 1px 0 var(--ink), inset 0 -1px 0 var(--ink);
+  border-radius: 0;
+}
+.group .item + .item {
+  box-shadow: inset 0 1px 0 var(--line);
+  border-radius: 0;
+}
+.level::after {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.btn:not(.primary):not(.quiet) {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.field {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: inset 0 -1px 0 var(--ink);
+}
+select.field option {
+  background: var(--surface);
+}
+.with-nav nav a[aria-current] {
+  background: transparent;
+  font-style: italic;
+  box-shadow: inset 0 -1px 0 var(--accent);
+}
+h2 {
+  font-weight: 400;
+  font-size: 23px;
+}
+
+body:has(main) {
+  background: var(--grain), linear-gradient(var(--sky-mid), var(--bg));
+  background-attachment: fixed;
+}
+#search {
+  background: transparent;
+  border-radius: 0;
+  box-shadow: inset 0 -1px 0 var(--ink);
+}
+#search::after {
+  border-radius: 0;
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+#splash {
+  background: var(--bg-deep);
+}
+.wordmark .sharp,
+body > main > h1:first-child:has(+ #search) {
+  font-weight: 400;
+  font-style: italic;
+  text-shadow: none;
+}
+.wordmark :is(.halo, .blur) {
+  display: none;
+}

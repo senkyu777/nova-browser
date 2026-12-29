@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>Nova</title>
+    <link rel="stylesheet" href="/shared/base.css" />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="/shared/look.css" id="look" />
+  </head>
+  <body>
+    <div id="panel">
+      <div id="strip">
+        <div id="tabs" role="tablist" aria-label="Вкладки"></div>
+        <button id="new-tab" class="ib" title="Новая вкладка (Ctrl+T)" aria-label="Новая вкладка" data-icon="plus"></button>
+      </div>
+      <div id="toolbar">
+        <button id="side-button" class="ib" title="Боковая панель (Ctrl+Shift+B)" aria-label="Боковая панель" data-icon="side"></button>
+        <button id="back" class="ib" title="Назад (Alt+←)" aria-label="Назад" data-icon="back"></button>
+        <button id="forward" class="ib" title="Вперёд (Alt+→)" aria-label="Вперёд" data-icon="forward"></button>
+        <button id="reload" class="ib" title="Обновить (Ctrl+R)" aria-label="Обновить">
+          <span class="when-idle" data-icon="reload"></span><span class="when-busy" data-icon="stop"></span>
+        </button>
+        <button id="home" class="ib" title="Домой (Alt+Home)" aria-label="Домой" data-icon="home"></button>
+        <div id="address">
+          <button id="shield" class="ib" title="Защита на этом сайте" aria-label="Защита на этом сайте" data-icon="shield">
+            <span id="blocked"></span>
+          </button>
+          <div id="address-text">
+            <div id="address-view" aria-hidden="true"></div>
+            <input
+              id="address-input"
+              type="text"
+              spellcheck="false"
+              autocomplete="off"
+              placeholder="Поиск или адрес сайта"
+              aria-label="Адрес или поисковый запрос"
+            />
+          </div>
+          <button id="reader" class="ib" title="Режим чтения (F9)" aria-label="Режим чтения" data-icon="book" hidden></button>
+          <button id="keys" class="ib" title="Пароли для этого сайта" aria-label="Пароли для этого сайта" data-icon="key" hidden></button>
+          <button id="proxy" class="ib" title="Прокси" aria-label="Прокси" data-icon="route"></button>
+          <button id="zoom" title="Вернуть масштаб 100% (Ctrl+0)" hidden></button>
+          <button id="star" class="ib" title="Добавить в закладки (Ctrl+D)" aria-label="Закладка" data-icon="star"></button>
+        </div>
+        <div id="extensions"></div>
+        <button id="puzzle" class="ib" title="Расширения" aria-label="Расширения" data-icon="puzzle" hidden></button>
+        <button id="downloads" class="ib" title="Загрузки (Ctrl+J)" aria-label="Загрузки" data-icon="download">
+          <svg id="ring" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" pathLength="100" /></svg>
+        </button>
+        <button id="menu-button" class="ib" title="Меню" aria-label="Меню" aria-haspopup="menu" data-icon="menu"></button>
+      </div>
+      <div id="focus-bar" hidden>
+        <button class="btn quiet" id="focus-exit" title="Ctrl+Shift+F">Выйти из режима фокуса</button>
+        <button id="focus-title" title="Открыть командную строку (Ctrl+K)"></button>
+      </div>
+      <div id="bar" hidden></div>
+    </div>
+
+    <div id="scrim" hidden></div>
+    <div id="suggest" class="pop" role="listbox" aria-label="Подсказки" hidden></div>
+    <div id="menu" class="pop" role="menu" hidden></div>
+    <div id="site" class="pop" role="dialog" aria-label="Защита на этом сайте" hidden></div>
+    <div id="proxy-pop" class="pop" role="dialog" aria-label="Прокси" hidden></div>
+    <div id="cmd-pop" class="pop" role="dialog" aria-label="Командная строка" hidden></div>
+    <div id="group-pop" class="pop" role="dialog" aria-label="Группа вкладок" hidden></div>
+    <div id="ext-pop" class="pop" role="dialog" aria-label="Расширения" hidden></div>
+    <div id="ask-pop" class="pop" role="alertdialog" aria-labelledby="ask-title" hidden></div>
+    <div id="keys-pop" class="pop" role="dialog" aria-label="Пароли для этого сайта" hidden></div>
+    <div id="prompt" class="pop" role="dialog" aria-label="Запрос разрешения" hidden></div>
+
+    <div id="splash" aria-label="Nova, нажмите, чтобы пропустить">
+      <div class="wordmark">
+        <div class="halo"></div>
+        <div class="blur" aria-hidden="true">Nova</div>
+        <div class="sharp">Nova</div>
+      </div>
+    </div>
+    <script src="app.js"></script>
+  </body>
+</html>

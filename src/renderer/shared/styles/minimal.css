@@ -1,0 +1,86 @@
+/* Минимал: только цвет и отступы, без рамок, теней и свечения. */
+:root {
+  --round: 0.7;
+  --glow: none;
+}
+
+.tab .active {
+  background: var(--surface-2);
+  box-shadow: none;
+}
+.tab .active::after {
+  display: none;
+}
+#address {
+  background: transparent;
+  box-shadow: none;
+}
+#address:hover {
+  background: var(--surface);
+}
+#address::after,
+#search::after {
+  box-shadow: none;
+  background: var(--accent-soft);
+}
+#address:focus-within {
+  background: var(--surface);
+}
+
+.pop,
+dialog,
+#recent {
+  background: var(--surface-2);
+  box-shadow: 0 8px 28px var(--shadow);
+}
+.group {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.group .item {
+  padding-left: 0;
+  padding-right: 0;
+}
+.item::before {
+  display: none;
+}
+.level {
+  background: var(--surface);
+  box-shadow: none;
+}
+.level::after {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.field {
+  border-color: transparent;
+  background: var(--surface-2);
+}
+.with-nav nav a[aria-current] {
+  background: transparent;
+  color: var(--accent);
+}
+h1,
+h2 {
+  font-weight: 500;
+}
+
+body:has(main) {
+  background: var(--bg);
+}
+#search {
+  background: var(--surface-2);
+  box-shadow: none;
+}
+#splash {
+  background: var(--bg);
+}
+.wordmark .sharp,
+body > main > h1:first-child:has(+ #search) {
+  font-weight: 300;
+  letter-spacing: 0;
+  text-shadow: none;
+}
+.wordmark :is(.halo, .blur) {
+  display: none;
+}

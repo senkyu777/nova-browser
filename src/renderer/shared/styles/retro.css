@@ -1,0 +1,113 @@
+/* Ретро: объёмные рамки, прямые углы, моноширинный заголовок. Свечения нет. */
+:root {
+  --round: 0;
+  --font: Tahoma, 'Segoe UI', sans-serif;
+  --font-display: 'Courier New', 'Consolas', monospace;
+  --glow: none;
+  --lit: color-mix(in srgb, var(--surface-3) 62%, var(--text));
+  --dim: color-mix(in srgb, var(--surface) 40%, #000);
+  --out: inset 1px 1px 0 var(--lit), inset -1px -1px 0 var(--dim), inset 2px 2px 0 var(--surface-3);
+  --in: inset 1px 1px 0 var(--dim), inset -1px -1px 0 var(--lit);
+}
+
+.tab .active {
+  background: var(--surface-3);
+  box-shadow: var(--out);
+}
+.tab .active::after {
+  left: 2px;
+  right: 2px;
+  top: 2px;
+  bottom: auto;
+  height: 3px;
+  border-radius: 0;
+}
+.ib::before {
+  transform: none;
+  transition: none;
+  background: var(--surface-3);
+  box-shadow: var(--out);
+}
+.ib:active::before {
+  box-shadow: var(--in);
+}
+#address,
+.field {
+  border: 0;
+  background: var(--surface);
+  box-shadow: var(--in);
+}
+#address::after,
+#search::after {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.pop,
+dialog,
+.group,
+.level,
+#recent {
+  background: var(--surface-2);
+  box-shadow: var(--out), 4px 4px 0 var(--shadow);
+}
+.level::after {
+  box-shadow: inset 0 0 0 3px var(--accent);
+}
+.btn {
+  box-shadow: var(--out);
+}
+.btn:active {
+  box-shadow: var(--in);
+}
+.pop hr {
+  height: 2px;
+  background: linear-gradient(var(--dim) 50%, var(--lit) 50%);
+}
+.pop button.row:hover,
+.pop button.row.sel,
+.pop button.row:focus-visible {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.pop button.row:is(:hover, .sel, :focus-visible) :is(svg.i, .side) {
+  color: inherit;
+}
+.switch {
+  box-shadow: var(--in);
+}
+.switch::after {
+  border-radius: 0;
+}
+.with-nav nav a[aria-current] {
+  box-shadow: var(--in);
+}
+::-webkit-scrollbar {
+  width: 16px;
+}
+::-webkit-scrollbar-track {
+  background: var(--surface);
+}
+::-webkit-scrollbar-thumb {
+  border: 0;
+  border-radius: 0;
+  background: var(--surface-3);
+  box-shadow: var(--out);
+}
+
+#search {
+  background: var(--surface);
+  box-shadow: var(--in), 0 0 0 4px var(--surface-3), 6px 6px 0 4px var(--shadow);
+}
+.wordmark .sharp,
+body > main > h1:first-child:has(+ #search) {
+  font-weight: 700;
+  letter-spacing: -0.06em;
+  text-shadow: 4px 4px 0 var(--accent-strong);
+}
+.wordmark .blur {
+  opacity: 0;
+  animation: none !important;
+}
+.twinkle {
+  border-radius: 0;
+}

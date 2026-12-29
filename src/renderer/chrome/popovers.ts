@@ -1,0 +1,424 @@
+import { FEATURE_LABELS, LEVEL_LABELS, PERMISSION_LABELS, SITE_FEATURE_LABELS } from '../../shared/labels';
+import { PROXY_LABELS } from '../../shared/labels';
+import { GROUP_HUES, PROXY_MODES, SITE_FEATURES, type ActionInfo, type AskInfo, type SiteFeature, type TabGroup, type UiState } from '../../shared/types';
+import { $, h, icon, toggle, type IconName } from '../shared/dom';
+import { call, command } from './api';
+import { groupColor } from './tabstrip';
+
+export type PopName = 'suggest' | 'menu' | 'site' | 'prompt' | 'proxy-pop' | 'keys-pop' | 'ext-pop' | 'ask-pop' | 'cmd-pop' | 'group-pop';
+
+/**
+ * Одновременно открыта одна панель. На это время верхний слой растягивается
+ * на всё окно, поэтому нажатие мимо панели её закрывает.
+ */
+export class Popovers {
+  current: PopName | null = null;
+  onClose: ((name: PopName) => void) | null = null;
+  private readonly scrim = $('#scrim');
+
+  constructor() {
+    this.scrim.addEventListener('pointerdown', () => this.close());
+    addEventListener('blur', () => this.close());
+    addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.current && this.current !== 'suggest') this.close();
+    });
+  }
+
+  open(name: PopName): void {
+    if (this.current === name) return;
+    if (this.current) {
+      $(`#${this.current}`).hidden = true;
+      this.onClose?.(this.current);
+    }
+    this.current = name;
+    this.scrim.hidden = false;
+    $(`#${name}`).hidden = false;
+    void call('overlay', true);
+  }
+
+  close(): void {
+    const name = this.current;
+    if (!name) return;
+    this.current = null;
+    this.scrim.hidden = true;
+    $(`#${name}`).hidden = true;
+    void call('overlay', false);
+    this.onClose?.(name);
+  }
+}
+
+const place = (el: HTMLElement, anchor: HTMLElement): void => {
+  const { left } = anchor.getBoundingClientRect();
+  el.style.left = `${Math.max(8, Math.min(left, innerWidth - el.offsetWidth - 8))}px`;
+};
+
+// ---------- Главное меню ----------
+
+export function renderMenu(state: UiState, pops: Popovers): void {
+  const item = (ico: IconName, text: string, cmd: string, keys = '', disabled = false): HTMLElement =>
+    h(
+      'button',
+      {
+        class: 'row',
+        role: 'menuitem',
+        disabled,
+        onclick: () => {
+          pops.close();
+          command(cmd);
+        },
+      },
+      icon(ico),
+      h('span', { class: 'grow' }, text),
+      h('span', { class: 'side' }, keys),
+    );
+  const tile = (ico: IconName, text: string, cmd: string, keys: string, on = false): HTMLElement =>
+    h(
+      'button',
+      {
+        class: on ? 'tile on' : 'tile',
+        role: 'menuitem',
+        title: `${text} (${keys})`,
+        onclick: () => {
+          pops.close();
+          command(cmd);
+        },
+      },
+      icon(ico),
+      text,
+    );
+  const zoomButton = (text: string, cmd: string, label: string): HTMLElement =>
+    h('button', { class: 'btn', 'aria-label': label, onclick: () => command(cmd) }, text);
+
+  $('#menu').replaceChildren(
+    item('plus', 'Новая вкладка', 'new-tab', 'Ctrl+T'),
+    item('window', 'Вернуть закрытую вкладку', 'restore-tab', 'Ctrl+Shift+T', !state.canRestore),
+    item('command', 'Командная строка', 'palette', 'Ctrl+K'),
+    h(
+      'div',
+      { class: 'tiles' },
+      tile('columns', 'Две рядом', 'split', 'Ctrl+Shift+E', state.split !== null),
+      tile('book', 'Чтение', 'reader', 'F9', state.reader),
+      tile('camera', 'Снимок', 'screenshot', 'Ctrl+Shift+S'),
+      tile('pip', 'Видео в окне', 'pip', 'Ctrl+Shift+P'),
+      tile('side', 'Панель', 'side', 'Ctrl+Shift+B', state.side),
+      tile('focus', 'Фокус', 'focus-mode', 'Ctrl+Shift+F', state.focus),
+    ),
+    h('hr'),
+    item('star', 'Закладки', 'bookmarks', 'Ctrl+Shift+O'),
+    item('history', 'История', 'history', 'Ctrl+H'),
+    item('download', 'Загрузки', 'downloads', 'Ctrl+J'),
+    h('hr'),
+    h(
+      'div',
+      { class: 'row zoom' },
+      icon('search'),
+      h('span', { class: 'grow' }, 'Масштаб'),
+      zoomButton('−', 'zoom-out', 'Уменьшить'),
+      zoomButton(`${state.zoom}%`, 'zoom-reset', 'Вернуть 100%'),
+      zoomButton('+', 'zoom-in', 'Увеличить'),
+    ),
+    item('find', 'Найти на странице', 'find', 'Ctrl+F'),
+    h('hr'),
+    item('puzzle', 'Расширения', 'extensions'),
+    item('key', 'Пароли', 'passwords'),
+    item('user', 'Аккаунт и синхронизация', 'account'),
+    item('settings', 'Настройки', 'settings', 'Ctrl+,'),
+  );
+}
+
+// ---------- Защита на сайте ----------
+
+export function renderSite(state: UiState, anchor: HTMLElement, confirming: SiteFeature | null = null): void {
+  const el = $('#site');
+  const again = (f: SiteFeature | null): void => renderSite(state, anchor, f);
+  const level = state.level === 'custom' ? 'Свой набор' : LEVEL_LABELS[state.level].title;
+
+  const rows = SITE_FEATURES.flatMap((f) => {
+    const allowed = state.protection[f];
+    const on = allowed && !state.siteExceptions.includes(f);
+    const sw = toggle(on, SITE_FEATURE_LABELS[f], (next) => {
+      if (next) void call('exception', f, false);
+      else again(f);
+    });
+    sw.disabled = !allowed;
+    if (!allowed) sw.title = 'Выключено в настройках для всех сайтов';
+    const row = h('div', { class: 'row' }, h('span', { class: 'grow' }, SITE_FEATURE_LABELS[f]), sw);
+    if (confirming !== f) return [row];
+    return [
+      row,
+      h(
+        'div',
+        { class: 'confirm', role: 'alert' },
+        `Защита на ${state.host} станет слабее. ${FEATURE_LABELS[f].risk}`,
+        h(
+          'div',
+          { class: 'actions' },
+          h('button', { class: 'btn primary', onclick: () => again(null) }, 'Оставить защиту'),
+          h('button', { class: 'btn', onclick: () => void call('exception', f, true) }, 'Отключить здесь'),
+        ),
+      ),
+    ];
+  });
+
+  const web = state.kind === 'web';
+  el.replaceChildren(
+    h('h2', {}, web ? state.host : 'Защита Nova'),
+    h(
+      'p',
+      {},
+      !web
+        ? `Уровень защиты: ${level}.`
+        : `${state.secure ? 'Соединение защищено.' : 'Соединение не защищено, данные могут перехватить.'} ` +
+            `Заблокировано: ${state.blocked}.`,
+    ),
+    ...(web ? rows : []),
+    ...(state.safeBrowsingReady
+      ? []
+      : [h('p', {}, 'Проверка опасных сайтов не работает: нужен бесплатный ключ Google. Его можно ввести в настройках.')]),
+    h('hr'),
+    h(
+      'button',
+      { class: 'row', onclick: () => command('settings') },
+      icon('settings'),
+      h('span', { class: 'grow' }, 'Настройки защиты'),
+      h('span', { class: 'side' }, level),
+    ),
+  );
+  place(el, anchor);
+}
+
+// ---------- Прокси ----------
+
+export function renderProxy(state: UiState, anchor: HTMLElement, pops: Popovers): void {
+  const { mode, name, via, site } = state.proxy;
+  const settings = (): void => {
+    pops.close();
+    command('proxy-settings');
+  };
+  const el = $('#proxy-pop');
+  const status = !name
+    ? 'Прокси не настроен. Подойдёт свой сервер или бесплатный Cloudflare WARP.'
+    : !site
+      ? `${name}. На этой странице прокси не нужен.`
+      : via
+        ? `${site} открыт через ${name}.`
+        : `${site} открыт напрямую.`;
+  el.replaceChildren(
+    h('h2', {}, 'Прокси'),
+    h('p', { role: 'status' }, status),
+    ...(name
+      ? [
+          h(
+            'div',
+            { class: 'modes', role: 'radiogroup', 'aria-label': 'Режим прокси' },
+            ...PROXY_MODES.map((m) =>
+              h(
+                'button',
+                { class: 'btn', role: 'radio', 'aria-checked': String(m === mode), onclick: () => void call('proxyMode', m) },
+                PROXY_LABELS[m].title,
+              ),
+            ),
+          ),
+          h('p', {}, PROXY_LABELS[mode].hint),
+        ]
+      : []),
+    ...(name && site && mode === 'auto'
+      ? [
+          h(
+            'div',
+            { class: 'row' },
+            h('span', { class: 'grow' }, `Открывать ${site} через прокси`),
+            toggle(via, `Открывать ${site} через прокси`, (on) => void call('proxySite', on)),
+          ),
+        ]
+      : []),
+    h('hr'),
+    h('button', { class: 'row', onclick: settings }, icon('settings'), h('span', { class: 'grow' }, name ? 'Настройки прокси' : 'Настроить')),
+  );
+  place(el, anchor);
+}
+
+// ---------- Группа вкладок ----------
+
+export function renderGroup(g: TabGroup, anchor: HTMLElement | undefined, pops: Popovers): void {
+  const el = $('#group-pop');
+  const name = h('input', { class: 'field', value: g.name, placeholder: 'Название группы', 'aria-label': 'Название группы', maxlength: 40 });
+  name.addEventListener('input', () => void call('group', g.id, { name: name.value }));
+  name.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') pops.close();
+  });
+  const action = (ico: IconName, text: string, act: string): HTMLElement =>
+    h(
+      'button',
+      {
+        class: 'row',
+        onclick: () => {
+          pops.close();
+          void call('groupAction', g.id, act);
+        },
+      },
+      icon(ico),
+      h('span', { class: 'grow' }, text),
+    );
+  const dots = GROUP_HUES.map((_, color) => {
+    const dot = h('button', { class: 'dot', role: 'radio', 'aria-label': `Цвет ${color + 1}`, 'aria-checked': String(color === g.color) });
+    dot.style.background = groupColor({ ...g, color });
+    dot.addEventListener('click', () => {
+      for (const d of dots) d.setAttribute('aria-checked', String(d === dot));
+      void call('group', g.id, { color });
+    });
+    return dot;
+  });
+  el.replaceChildren(
+    name,
+    h('div', { class: 'dots', role: 'radiogroup', 'aria-label': 'Цвет группы' }, ...dots),
+    action('plus', 'Новая вкладка в группе', 'new-tab'),
+    action('stop', 'Разгруппировать', 'ungroup'),
+    action('trash', 'Закрыть группу', 'close'),
+  );
+  pops.open('group-pop');
+  if (anchor) place(el, anchor);
+  name.select();
+}
+
+// ---------- Расширения ----------
+
+const actionIcon = (a: ActionInfo): Node => (a.icon ? h('img', { src: a.icon, alt: '' }) : h('span', { class: 'letter' }, [...a.name][0] ?? '?'));
+
+const activate = (id: string, anchor: HTMLElement): void => {
+  const { x, y, width, height } = anchor.getBoundingClientRect();
+  void call('extension', id, x, y, width, height);
+};
+
+let drawn = '';
+/** Закреплённые значки в панели. */
+export function renderActions(list: ActionInfo[]): void {
+  const pinned = list.filter((a) => a.pinned).slice(0, 6);
+  const key = JSON.stringify(pinned);
+  $('#puzzle').hidden = !list.length;
+  if (key === drawn) return;
+  drawn = key;
+  $('#extensions').replaceChildren(
+    ...pinned.map((a) => {
+      const badge = a.badge ? h('span', { class: 'badge', style: a.color ? `background:${a.color};color:#fff` : '' }, a.badge) : null;
+      const el = h('button', { class: 'ib action', title: a.title, 'aria-label': a.name }, actionIcon(a), badge);
+      el.addEventListener('click', () => activate(a.id, el));
+      return el;
+    }),
+  );
+}
+
+export function renderExtensions(state: UiState, anchor: HTMLElement, pops: Popovers): void {
+  const el = $('#ext-pop');
+  el.replaceChildren(
+    h('h2', {}, 'Расширения'),
+    ...state.extensions.map((a) =>
+      h(
+        'div',
+        { class: 'pair' },
+        h(
+          'button',
+          {
+            class: 'row',
+            onclick: () => {
+              pops.close();
+              activate(a.id, anchor);
+            },
+          },
+          actionIcon(a),
+          h('span', { class: 'grow' }, a.name),
+          h('span', { class: 'side' }, a.badge),
+        ),
+        h(
+          'button',
+          {
+            class: a.pinned ? 'ib on' : 'ib',
+            'aria-pressed': String(a.pinned),
+            title: a.pinned ? 'Убрать из панели' : 'Показать в панели',
+            'aria-label': `Показывать ${a.name} в панели`,
+            onclick: () => void call('pin', a.id, !a.pinned),
+          },
+          icon('pin'),
+        ),
+      ),
+    ),
+    h('hr'),
+    h(
+      'button',
+      {
+        class: 'row',
+        onclick: () => {
+          pops.close();
+          command('extensions');
+        },
+      },
+      icon('settings'),
+      h('span', { class: 'grow' }, 'Управлять расширениями'),
+    ),
+  );
+  place(el, anchor);
+}
+
+/** Вопрос по центру окна. Кнопка согласия оживает не сразу, чтобы её не нажали случайно. */
+export function renderAsk(a: AskInfo): void {
+  const yes = h('button', { class: 'btn', disabled: true, onclick: () => void call('ask', a.id, true) }, a.yes);
+  setTimeout(() => (yes.disabled = false), 700);
+  $('#ask-pop').replaceChildren(
+    a.icon ? h('img', { src: a.icon, alt: '' }) : icon('puzzle'),
+    h('h2', { id: 'ask-title' }, a.title),
+    h('p', {}, a.text),
+    ...(a.list.length ? [h('ul', {}, ...a.list.map((t) => h('li', {}, t)))] : []),
+    ...(a.note ? [h('p', { class: 'warn' }, a.note)] : []),
+    h('div', { class: 'actions' }, yes, h('button', { class: 'btn primary', onclick: () => void call('ask', a.id, false) }, 'Отмена')),
+  );
+}
+
+// ---------- Пароли ----------
+
+export function renderKeys(state: UiState, anchor: HTMLElement, pops: Popovers): void {
+  const el = $('#keys-pop');
+  const act = (run: () => unknown) => () => {
+    pops.close();
+    run();
+  };
+  el.replaceChildren(
+    h('h2', {}, 'Подставить пароль'),
+    ...state.logins.map((l) =>
+      h(
+        'button',
+        { class: 'row', onclick: act(() => call('fill', l.id)) },
+        icon('user'),
+        h('span', { class: 'grow' }, l.username || 'Без логина'),
+        h('span', { class: 'side' }, l.host === state.host ? '' : l.host),
+      ),
+    ),
+    h('hr'),
+    h('button', { class: 'row', onclick: act(() => command('passwords')) }, icon('settings'), h('span', { class: 'grow' }, 'Все пароли')),
+  );
+  place(el, anchor);
+}
+
+// ---------- Запрос разрешения ----------
+
+export function renderPrompt(state: UiState, anchor: HTMLElement): void {
+  const p = state.prompt;
+  if (!p) return;
+  const el = $('#prompt');
+  const external = p.kinds[0] === 'external';
+  const remember = h('input', { type: 'checkbox' });
+  const answer = (allow: boolean) => () => void call('answer', p.id, allow, remember.checked);
+  el.replaceChildren(
+    h('h2', {}, external ? `${p.site} хочет открыть другое приложение` : `${p.site} запрашивает доступ`),
+    external
+      ? h('p', { class: 'detail', title: p.detail ?? '' }, p.detail ?? '')
+      : h('ul', {}, ...p.kinds.map((k) => h('li', {}, PERMISSION_LABELS[k]))),
+    ...(external ? [] : [h('label', {}, remember, 'Запомнить для этого сайта')]),
+    h(
+      'div',
+      { class: 'actions' },
+      h('button', { class: 'btn', onclick: answer(true) }, external ? 'Открыть' : 'Разрешить'),
+      h('button', { class: 'btn primary', onclick: answer(false) }, 'Запретить'),
+    ),
+  );
+  place(el, anchor);
+}

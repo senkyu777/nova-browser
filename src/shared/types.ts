@@ -1,0 +1,399 @@
+// Типы, общие для основного процесса и интерфейса.
+import type { StyleName } from './styles';
+import type { Palette, Theme } from './theme';
+
+/** Функции защиты, у каждой свой переключатель в настройках. */
+export type Feature =
+  | 'adblock'
+  | 'safeBrowsing'
+  | 'https'
+  | 'httpsOnly'
+  | 'cookies'
+  | 'popups'
+  | 'permissions';
+
+export type Protection = Record<Feature, boolean>;
+export type LevelName = 'strict' | 'normal' | 'minimal';
+
+/** Функции, которые можно отключить для отдельного сайта. */
+export type SiteFeature = 'adblock' | 'cookies' | 'popups' | 'https' | 'safeBrowsing';
+
+export type PermissionKind =
+  | 'camera'
+  | 'microphone'
+  | 'geolocation'
+  | 'notifications'
+  | 'clipboard'
+  | 'localNetwork'
+  | 'external';
+
+export type PermissionDecision = 'allow' | 'block';
+
+export interface Settings {
+  protection: Protection;
+  /** Сайт -> список отключённых для него функций. */
+  exceptions: Record<string, SiteFeature[]>;
+  /** Источник (https://site) -> сохранённые решения. */
+  permissions: Record<string, Partial<Record<PermissionKind, PermissionDecision>>>;
+  searchEngine: string;
+  /** Поисковые системы, которые добавил пользователь. */
+  customEngines: SearchEngine[];
+  saveSearches: boolean;
+  /** id готовой или своей темы. */
+  theme: string;
+  customThemes: Theme[];
+  style: StyleName;
+  proxy: ProxySettings;
+  /** Пустая строка означает главную страницу Nova. */
+  homeUrl: string;
+  animations: boolean;
+  splash: boolean;
+  askDownloadPath: boolean;
+  /** Через сколько минут усыплять вкладку, 0: никогда. */
+  sleepAfter: number;
+  savePasswords: boolean;
+  fillPasswords: boolean;
+}
+
+export const SYNC_KINDS = ['bookmark', 'history', 'setting', 'theme', 'password'] as const;
+export type SyncKind = (typeof SYNC_KINDS)[number];
+
+export interface AccountView {
+  /** Адрес проекта Supabase, пустой, если он не подключён. */
+  project: string;
+  email: string;
+  signedIn: boolean;
+  /** Сеанс закончился, нужно войти снова. */
+  expired: boolean;
+  busy: boolean;
+  error: string;
+  lastSync: number;
+  kinds: SyncKind[];
+}
+
+/** Сохранённый вход без самого пароля. */
+export interface LoginInfo {
+  id: string;
+  origin: string;
+  host: string;
+  username: string;
+  time: number;
+}
+
+export interface LoginOffer {
+  host: string;
+  username: string;
+  /** Для этого логина уже есть другой пароль. */
+  update: boolean;
+}
+
+export interface ExtensionInfo {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  icon: string;
+  source: 'store' | 'folder';
+  path: string;
+  enabled: boolean;
+  /** Показывать ли значок в панели. */
+  pinned: boolean;
+  /** Что расширение может делать, простыми словами. */
+  warnings: string[];
+  /** Чего Nova для него не умеет. */
+  limits: string[];
+  options: boolean;
+  error: string;
+  /** Обновление, которое просит новые разрешения. */
+  pending: { version: string; warnings: string[] } | null;
+}
+
+/** Значок расширения для открытой вкладки. */
+export interface ActionInfo {
+  id: string;
+  name: string;
+  title: string;
+  badge: string;
+  color: string;
+  icon: string;
+  pinned: boolean;
+}
+
+/** Вопрос поверх страницы: установка расширения и подобное. */
+export interface AskInfo {
+  id: string;
+  title: string;
+  icon: string;
+  text: string;
+  list: string[];
+  note: string;
+  yes: string;
+}
+
+export interface SearchEngine {
+  id: string;
+  name: string;
+  /** Адрес, в котором %s заменяется запросом. */
+  url: string;
+}
+
+export interface SearchRecord {
+  query: string;
+  time: number;
+}
+
+/** Авто: только сайты, которые не открываются напрямую. */
+export type ProxyMode = 'auto' | 'always' | 'off';
+export const PROXY_MODES: ProxyMode[] = ['auto', 'always', 'off'];
+
+export interface ProxyServer {
+  kind: 'warp' | 'custom';
+  type: 'http' | 'socks5';
+  host: string;
+  port: number;
+  /** Логин. Пароль хранится отдельно в зашифрованном виде. */
+  user: string;
+}
+
+export interface ProxySite {
+  time: number;
+  /** Добавлен человеком: сам из списка не исчезает. */
+  manual: boolean;
+  /** Другие домены, без которых сайт не работает. */
+  related: string[];
+}
+
+export interface ProxySettings {
+  mode: ProxyMode;
+  server: ProxyServer | null;
+  sites: Record<string, ProxySite>;
+}
+
+/** Прокси глазами открытой вкладки. */
+export interface ProxyState {
+  mode: ProxyMode;
+  /** Название сервера, пустое, если он не настроен. */
+  name: string;
+  /** Идёт ли эта вкладка через прокси. */
+  via: boolean;
+  site: string;
+}
+
+export interface AiMessage {
+  role: 'user' | 'model';
+  text: string;
+}
+
+export interface AiTheme {
+  name: string;
+  /** Короткое пояснение помощника. */
+  reply: string;
+  palette: Palette;
+}
+
+export interface SafeBrowsingStatus {
+  hasKey: boolean;
+  /** Заполнено, если последняя проверка не удалась. */
+  error: string | null;
+}
+
+export interface SettingsView {
+  settings: Settings;
+  level: LevelName | 'custom';
+  engines: SearchEngine[];
+  searches: SearchRecord[];
+  safeBrowsing: SafeBrowsingStatus;
+  /** Сохранён ли ключ Gemini. Сам ключ в интерфейс не передаётся. */
+  geminiKey: boolean;
+  account: AccountView;
+  passwords: { list: LoginInfo[]; never: string[]; lost: boolean };
+  extensions: ExtensionInfo[];
+  adblock: { ready: boolean; error: string | null; updatedAt: number | null };
+  version: { app: string; chromium: string; electron: string };
+}
+
+export interface HistoryEntry {
+  id: number;
+  url: string;
+  title: string;
+  time: number;
+}
+
+export interface Bookmark {
+  id: number;
+  url: string;
+  title: string;
+  favicon: string | null;
+  time: number;
+}
+
+export type DownloadState = 'progress' | 'paused' | 'done' | 'cancelled' | 'failed' | 'blocked';
+
+export interface DownloadInfo {
+  id: number;
+  url: string;
+  name: string;
+  path: string;
+  received: number;
+  total: number;
+  state: DownloadState;
+  time: number;
+}
+
+export interface TabInfo {
+  id: number;
+  title: string;
+  favicon: string | null;
+  loading: boolean;
+  audible: boolean;
+  muted: boolean;
+  /** id группы, 0: вне групп. */
+  group: number;
+  asleep: boolean;
+}
+
+/** Оттенки групп вкладок. Насыщенность и яркость общие, подпись берёт цвет темы. */
+export const GROUP_HUES = [255, 150, 60, 25, 350, 305, 200, 105];
+
+export interface TabGroup {
+  id: number;
+  name: string;
+  /** Номер в GROUP_HUES. */
+  color: number;
+  collapsed: boolean;
+}
+
+export const SLEEP_MINUTES = [0, 5, 15, 30, 60, 180];
+
+export const SIDE_SECTIONS = ['tabs', 'bookmarks', 'history', 'downloads'] as const;
+export type SideSection = (typeof SIDE_SECTIONS)[number];
+
+/** Строка боковой панели, одинаковая для всех разделов. */
+export interface SideItem {
+  id: number;
+  title: string;
+  hint: string;
+  icon: string | null;
+  url: string;
+  active?: boolean;
+  asleep?: boolean;
+  group?: TabGroup | null;
+}
+
+export interface PermissionPrompt {
+  id: number;
+  site: string;
+  kinds: PermissionKind[];
+  /** Для внешних приложений: какой адрес будет открыт. */
+  detail: string | null;
+}
+
+/** Состояние, по которому рисуется верхняя панель. */
+export interface UiState {
+  tabs: TabInfo[];
+  activeId: number;
+  groups: TabGroup[];
+  /** Вкладки, открытые рядом на одном экране. */
+  split: { left: number; right: number } | null;
+  /** Режим фокуса: видна только страница. */
+  focus: boolean;
+  side: boolean;
+  /** Открыт режим чтения / на странице есть статья. */
+  reader: boolean;
+  readable: boolean;
+  /** Короткое сообщение под панелью. */
+  notice: { text: string; folder: boolean } | null;
+  /** Адрес для показа, пустой на главной странице. */
+  url: string;
+  host: string;
+  kind: 'web' | 'internal' | 'error';
+  secure: boolean;
+  loading: boolean;
+  canBack: boolean;
+  canForward: boolean;
+  canRestore: boolean;
+  bookmarked: boolean;
+  blocked: number;
+  zoom: number;
+  protection: Protection;
+  level: LevelName | 'custom';
+  siteExceptions: SiteFeature[];
+  safeBrowsingReady: boolean;
+  prompt: PermissionPrompt | null;
+  popup: { site: string; url: string } | null;
+  find: { active: number; total: number } | null;
+  downloads: { active: number; progress: number };
+  animations: boolean;
+  look: string;
+  proxy: ProxyState;
+  /** Сохранённые входы для открытого сайта. */
+  logins: LoginInfo[];
+  /** Предложение сохранить только что введённый пароль. */
+  login: LoginOffer | null;
+  extensions: ActionInfo[];
+  ask: AskInfo | null;
+}
+
+export interface Suggestion {
+  type: 'search' | 'recent' | 'url' | 'history' | 'bookmark';
+  title: string;
+  /** Строка, которую нужно открыть. */
+  value: string;
+}
+
+/** Настройки, нужные внутренним страницам для оформления. */
+export interface PagePrefs {
+  animations: boolean;
+  look: string;
+  engine: string;
+  proxyReady: boolean;
+}
+
+export const FEATURES: Feature[] = [
+  'adblock',
+  'safeBrowsing',
+  'https',
+  'httpsOnly',
+  'cookies',
+  'popups',
+  'permissions',
+];
+
+export const SITE_FEATURES: SiteFeature[] = ['adblock', 'cookies', 'popups', 'https', 'safeBrowsing'];
+
+export const LEVELS: Record<LevelName, Protection> = {
+  strict: {
+    adblock: true,
+    safeBrowsing: true,
+    https: true,
+    httpsOnly: true,
+    cookies: true,
+    popups: true,
+    permissions: true,
+  },
+  normal: {
+    adblock: true,
+    safeBrowsing: true,
+    https: true,
+    httpsOnly: false,
+    cookies: false,
+    popups: true,
+    permissions: true,
+  },
+  minimal: {
+    adblock: false,
+    safeBrowsing: true,
+    https: true,
+    httpsOnly: false,
+    cookies: false,
+    popups: false,
+    permissions: true,
+  },
+};
+
+export function levelOf(p: Protection): LevelName | 'custom' {
+  for (const name of ['strict', 'normal', 'minimal'] as const) {
+    if (FEATURES.every((f) => LEVELS[name][f] === p[f])) return name;
+  }
+  return 'custom';
+}

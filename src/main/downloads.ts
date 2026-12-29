@@ -1,0 +1,169 @@
+import { app, dialog, shell, type BaseWindow, type DownloadItem, type Session } from 'electron';
+import { EventEmitter } from 'node:events';
+import { existsSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import { basename, extname, join, parse } from 'node:path';
+import type { DownloadInfo } from '../shared/types';
+import { hostOf } from './address';
+import type { SafeBrowsing } from './security/safe-browsing';
+import type { SettingsStore } from './settings';
+import { JsonStore, reviveArray } from './store';
+import type { TabManager } from './tabs';
+
+const LIMIT = 300;
+/** Файлы, которые выполняют код: перед открытием спрашиваем. */
+const RISKY = new Set(
+  ('.exe .msi .msix .appx .bat .cmd .com .scr .pif .ps1 .psm1 .vbs .vbe .js .jse .wsf .wsh .hta .jar ' +
+    '.reg .lnk .url .cpl .dll .iso .img .vhd .vhdx .chm .msc .gadget .application .settingcontent-ms').split(' '),
+);
+
+export class Downloads extends EventEmitter<{ change: [] }> {
+  private readonly store = new JsonStore<DownloadInfo[]>('downloads', [], reviveArray);
+  private readonly items = new Map<number, DownloadItem>();
+
+  constructor(
+    private readonly settings: SettingsStore,
+    private readonly safeBrowsing: SafeBrowsing,
+  ) {
+    super();
+    // Загрузки, прерванные закрытием браузера, продолжить нельзя.
+    for (const d of this.store.data) if (d.state === 'progress' || d.state === 'paused') d.state = 'failed';
+  }
+
+  attach(session: Session, tabs: TabManager): void {
+    session.on('will-download', (_e, item, wc) => {
+      const id = Math.max(0, ...this.store.data.map((d) => d.id)) + 1;
+      if (this.settings.data.askDownloadPath) {
+        item.setSaveDialogOptions({ defaultPath: join(app.getPath('downloads'), item.getFilename()) });
+      } else {
+        item.setSavePath(this.freePath(item.getFilename()));
+      }
+      const info: DownloadInfo = {
+        id,
+        url: item.getURL(),
+        name: item.getFilename(),
+        path: item.getSavePath(),
+        received: 0,
+        total: item.getTotalBytes(),
+        state: 'progress',
+        time: Date.now(),
+      };
+      this.store.data.unshift(info);
+      this.store.data.length = Math.min(this.store.data.length, LIMIT);
+      this.items.set(id, item);
+      this.changed();
+
+      void this.verify(item, info);
+
+      const sync = (): void => {
+        info.path = item.getSavePath() || info.path;
+        if (info.path) info.name = basename(info.path);
+        info.received = item.getReceivedBytes();
+        info.total = item.getTotalBytes();
+      };
+      item.on('updated', (_ev, state) => {
+        sync();
+        info.state = item.isPaused() || state === 'interrupted' ? 'paused' : 'progress';
+        this.changed();
+      });
+      item.once('done', (_ev, state) => {
+        sync();
+        this.items.delete(id);
+        if (info.state !== 'blocked') {
+          info.state = state === 'completed' ? 'done' : state === 'cancelled' ? 'cancelled' : 'failed';
+        }
+        if (state === 'completed') void markFromInternet(info.path);
+        this.changed();
+      });
+
+      // Вкладка, открытая только ради загрузки, осталась бы пустой.
+      const tab = wc ? tabs.byContents(wc.id) : undefined;
+      if (tab && !tab.wc.getURL() && tabs.list.length > 1) setImmediate(() => tabs.close(tab.id));
+    });
+  }
+
+  private async verify(item: DownloadItem, info: DownloadInfo): Promise<void> {
+    const host = hostOf(info.url);
+    if (!this.settings.isOn('safeBrowsing', host) || !this.safeBrowsing.status.hasKey) return;
+    const threat = await this.safeBrowsing.check(info.url, false);
+    if (!threat || item.getState() !== 'progressing') return;
+    info.state = 'blocked';
+    item.cancel();
+  }
+
+  /** Готовый файл, который создал сам браузер, например снимок страницы. */
+  add(path: string, url: string, size: number): void {
+    const id = Math.max(0, ...this.store.data.map((d) => d.id)) + 1;
+    this.store.data.unshift({ id, url, name: basename(path), path, received: size, total: size, state: 'done', time: Date.now() });
+    this.changed();
+  }
+
+  freePath(filename: string): string {
+    const dir = app.getPath('downloads');
+    const { name, ext } = parse(filename || 'download');
+    let path = join(dir, `${name}${ext}`);
+    const taken = new Set([...this.items.values()].map((i) => i.getSavePath()));
+    for (let i = 1; existsSync(path) || taken.has(path); i++) path = join(dir, `${name} (${i})${ext}`);
+    return path;
+  }
+
+  list(): DownloadInfo[] {
+    return this.store.data;
+  }
+
+  summary(): { active: number; progress: number } {
+    const active = this.store.data.filter((d) => this.items.has(d.id));
+    const known = active.filter((d) => d.total > 0);
+    const total = known.reduce((s, d) => s + d.total, 0);
+    const received = known.reduce((s, d) => s + d.received, 0);
+    return { active: active.length, progress: total ? received / total : 0 };
+  }
+
+  async action(id: number, action: string, win: BaseWindow): Promise<void> {
+    const info = this.store.data.find((d) => d.id === id);
+    if (!info) return;
+    const item = this.items.get(id);
+    if (action === 'pause') item?.pause();
+    else if (action === 'resume') item?.resume();
+    else if (action === 'cancel') item?.cancel();
+    else if (action === 'folder' && info.path) shell.showItemInFolder(info.path);
+    else if (action === 'open' && info.state === 'done') await this.open(info, win);
+    else if (action === 'remove' && !item) this.store.data = this.store.data.filter((d) => d.id !== id);
+    this.changed();
+  }
+
+  private async open(info: DownloadInfo, win: BaseWindow): Promise<void> {
+    if (RISKY.has(extname(info.path).toLowerCase())) {
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'warning',
+        title: 'Nova',
+        message: `Открыть «${info.name}»?`,
+        detail: 'Файлы этого типа могут изменить настройки компьютера или повредить данные. Открывайте их, только если доверяете источнику.',
+        buttons: ['Не открывать', 'Открыть'],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      if (response !== 1) return;
+    }
+    await shell.openPath(info.path);
+  }
+
+  clearFinished(): void {
+    this.store.data = this.store.data.filter((d) => this.items.has(d.id));
+    this.changed();
+  }
+
+  private changed(): void {
+    this.store.save();
+    this.emit('change');
+  }
+}
+
+/** Метка «файл из интернета»: по ней срабатывает проверка SmartScreen в Windows. */
+async function markFromInternet(path: string): Promise<void> {
+  try {
+    await writeFile(`${path}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\n');
+  } catch {
+    /* диск без NTFS не поддерживает метку */
+  }
+}

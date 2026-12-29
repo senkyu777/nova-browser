@@ -1,0 +1,69 @@
+import type { Feature, LevelName, PermissionKind, ProxyMode, SiteFeature } from './types';
+
+export const PROXY_LABELS: Record<ProxyMode, { title: string; hint: string }> = {
+  auto: { title: 'Авто', hint: 'Только сайты, которые не открываются напрямую. Остальные вкладки работают без прокси.' },
+  always: { title: 'Всегда', hint: 'Все сайты во всех вкладках идут через прокси.' },
+  off: { title: 'Выключено', hint: 'Прокси не используется.' },
+};
+
+export const FEATURE_LABELS: Record<Feature, { title: string; hint: string; risk: string }> = {
+  adblock: {
+    title: 'Блокировка рекламы и трекеров',
+    hint: 'Скрывает рекламу и не даёт следить за вами между сайтами.',
+    risk: 'Сайты смогут показывать рекламу и загружать трекеры.',
+  },
+  safeBrowsing: {
+    title: 'Предупреждения об опасных сайтах',
+    hint: 'Проверяет адреса по базе Google Safe Browsing. В Google уходит только короткая часть хеша, а не сам адрес.',
+    risk: 'Nova не предупредит о фишинге и вредоносных сайтах.',
+  },
+  https: {
+    title: 'Переход на HTTPS',
+    hint: 'Открывает защищённую версию сайта, если она есть.',
+    risk: 'Данные на сайтах без HTTPS можно перехватить или подменить.',
+  },
+  httpsOnly: {
+    title: 'Спрашивать перед открытием без HTTPS',
+    hint: 'Если защищённой версии нет, Nova сначала предупредит вас.',
+    risk: 'Сайты без HTTPS будут открываться без вопроса.',
+  },
+  cookies: {
+    title: 'Блокировка сторонних cookie',
+    hint: 'Cookie работают только для сайта, который вы открыли.',
+    risk: 'Рекламные сети смогут узнавать вас на разных сайтах.',
+  },
+  popups: {
+    title: 'Блокировка всплывающих окон',
+    hint: 'Сайт не может открывать вкладки без вашего нажатия.',
+    risk: 'Сайты смогут открывать новые вкладки сами.',
+  },
+  permissions: {
+    title: 'Запрос доступа к устройствам',
+    hint: 'Камера, микрофон и геолокация доступны только с вашего согласия.',
+    risk: 'Любой сайт получит камеру, микрофон и геолокацию без вопроса.',
+  },
+};
+
+export const SITE_FEATURE_LABELS: Record<SiteFeature, string> = {
+  adblock: 'Реклама и трекеры',
+  cookies: 'Сторонние cookie',
+  popups: 'Всплывающие окна',
+  https: 'Переход на HTTPS',
+  safeBrowsing: 'Опасные сайты',
+};
+
+export const LEVEL_LABELS: Record<LevelName, { title: string; hint: string }> = {
+  strict: { title: 'Строгий', hint: 'Вся защита включена. Редкие сайты могут работать не полностью.' },
+  normal: { title: 'Обычный', hint: 'Сторонние cookie разрешены, сайты без HTTPS открываются без вопроса.' },
+  minimal: { title: 'Минимальный', hint: 'Только опасные сайты, HTTPS и запрос доступа. Реклама видна.' },
+};
+
+export const PERMISSION_LABELS: Record<PermissionKind, string> = {
+  camera: 'Камера',
+  microphone: 'Микрофон',
+  geolocation: 'Геолокация',
+  notifications: 'Уведомления',
+  clipboard: 'Чтение буфера обмена',
+  localNetwork: 'Устройства в локальной сети',
+  external: 'Открытие другого приложения',
+};

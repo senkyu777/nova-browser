@@ -1,0 +1,310 @@
+import { BaseWindow, WebContentsView, screen, type Session } from 'electron';
+import { join } from 'node:path';
+import type { NativeLook } from './appearance';
+import { JsonStore } from './store';
+import { SIDE_SECTIONS, type SideSection } from '../shared/types';
+import type { Tab, TabManager } from './tabs';
+
+const TABS_HEIGHT = 42;
+const PANEL_HEIGHT = 90;
+const BAR_HEIGHT = 44;
+const MARGIN = 6;
+/** Полоска вместо панели в режиме фокуса. */
+const FOCUS_HEIGHT = 36;
+const SIDE_WIDTH = 300;
+const GAP = 8;
+
+interface Saved {
+  bounds: Electron.Rectangle | null;
+  maximized: boolean;
+  side: SideSection | '';
+}
+
+const ISOLATED: Electron.WebPreferences = {
+  sandbox: true,
+  contextIsolation: true,
+  nodeIntegration: false,
+  webSecurity: true,
+};
+
+/**
+ * Окно браузера. Верхняя панель лежит поверх страниц в прозрачном
+ * WebContentsView: обычно она занимает только верх окна, а для меню, подсказок
+ * и заставки временно растягивается на всё окно.
+ */
+export class BrowserWindowShell {
+  readonly win: BaseWindow;
+  readonly panel: WebContentsView;
+  private overlay = true;
+  private bar = false;
+  private pageFullscreen = false;
+  private splash = true;
+  private shown: Tab | null = null;
+  private onScreen: Tab[] = [];
+  focusMode = false;
+  /** Боковая панель и граница между половинами создаются, когда понадобятся. */
+  side: WebContentsView | null = null;
+  divider: WebContentsView | null = null;
+  private dragging = false;
+  private readonly saved = new JsonStore<Saved>('window', { bounds: null, maximized: false, side: '' }, (raw, d) => ({
+    ...d,
+    ...(raw as Partial<Saved> | null),
+  }));
+
+  constructor(
+    private readonly tabs: TabManager,
+    private look: NativeLook,
+    private readonly web: Session,
+  ) {
+    this.win = new BaseWindow({
+      ...this.initialBounds(),
+      minWidth: 560,
+      minHeight: 420,
+      show: false,
+      title: 'Nova',
+      backgroundColor: look.splash,
+      titleBarStyle: 'hidden',
+      // На время заставки кнопки окна сливаются с фоном.
+      titleBarOverlay: { color: look.splash, symbolColor: look.splash, height: TABS_HEIGHT - 2 },
+    });
+    if (this.saved.data.maximized) this.win.maximize();
+
+    this.panel = new WebContentsView({
+      webPreferences: {
+        preload: join(__dirname, '..', 'preload', 'chrome.js'),
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        webSecurity: true,
+      },
+    });
+    this.panel.setBackgroundColor('#00000000');
+    this.win.contentView.addChildView(this.panel);
+    this.panel.webContents.on('will-navigate', (e) => e.preventDefault());
+    this.panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
+    for (const event of ['resize', 'maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen'] as const) {
+      this.win.on(event as 'resize', () => this.layout());
+    }
+    this.win.on('leave-full-screen', () => {
+      if (!this.pageFullscreen) return;
+      // Окно вышло из полного экрана не по команде страницы: сообщаем ей об этом.
+      this.pageFullscreen = false;
+      void this.shown?.wc.executeJavaScript('document.exitFullscreen?.()').catch(() => {});
+      this.layout();
+    });
+    this.win.on('close', () => {
+      this.saved.data = { ...this.saved.data, bounds: this.win.getNormalBounds(), maximized: this.win.isMaximized() };
+      this.saved.save();
+    });
+
+    tabs.on('created', (tab) => {
+      tab.view.setVisible(false);
+      this.win.contentView.addChildView(tab.view, 0);
+    });
+    tabs.on('activated', (tab) => this.show(tab));
+    tabs.on('removed', (tab) => {
+      if (this.shown === tab) this.shown = null;
+      this.onScreen = this.onScreen.filter((t) => t !== tab);
+      this.win.contentView.removeChildView(tab.view);
+    });
+    tabs.on('swapped', (tab, old) => {
+      this.win.contentView.removeChildView(old);
+      tab.view.setVisible(false);
+      this.win.contentView.addChildView(tab.view, 0);
+    });
+    tabs.on('arrange', () => this.layout());
+    if (this.section) this.openSide(this.section);
+    tabs.on('fullscreen', (tab, on) => {
+      if (tab !== this.shown) return;
+      this.pageFullscreen = on;
+      this.win.setFullScreen(on);
+      this.layout();
+    });
+  }
+
+  private initialBounds(): Partial<Electron.Rectangle> {
+    const { bounds } = this.saved.data;
+    if (bounds) {
+      // Монитор, на котором было окно, могли отключить.
+      const { workArea } = screen.getDisplayMatching(bounds);
+      const visible =
+        bounds.x < workArea.x + workArea.width - 100 &&
+        bounds.x + bounds.width > workArea.x + 100 &&
+        bounds.y >= workArea.y - 10 &&
+        bounds.y < workArea.y + workArea.height - 60;
+      if (visible) return bounds;
+    }
+    const { width, height } = screen.getPrimaryDisplay().workAreaSize;
+    return { width: Math.min(1280, width - 80), height: Math.min(820, height - 60) };
+  }
+
+  /**
+   * Показывает окно, только когда первый кадр уже нарисован. Иначе на долю
+   * секунды виден пустой серый прямоугольник.
+   */
+  async showWhenPainted(): Promise<void> {
+    this.win.setOpacity(0);
+    this.win.show();
+    const painted = this.panel.webContents.executeJavaScript(
+      'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))',
+    );
+    await Promise.race([painted, new Promise((r) => setTimeout(r, 1000))]);
+    this.win.setOpacity(1);
+  }
+
+  /** Заставка закончилась: показываем кнопки окна. */
+  revealControls(): void {
+    this.splash = false;
+    this.setLook(this.look);
+  }
+
+  // ---------- Боковая панель ----------
+
+  get section(): SideSection | '' {
+    const { side } = this.saved.data;
+    return SIDE_SECTIONS.includes(side as SideSection) ? side : '';
+  }
+
+  openSide(section: SideSection | ''): void {
+    this.saved.data.side = section;
+    this.saved.save();
+    if (section && !this.side) {
+      this.side = new WebContentsView({ webPreferences: { ...ISOLATED, session: this.web } });
+      this.side.setBackgroundColor(this.look.bg);
+      this.win.contentView.addChildView(this.side, 0);
+      const { webContents: wc } = this.side;
+      wc.on('will-navigate', (e) => e.preventDefault());
+      wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+      void wc.loadURL('nova://side/');
+    }
+    this.layout();
+  }
+
+  // ---------- Разделение экрана ----------
+
+  private showDivider(): WebContentsView {
+    if (this.divider) return this.divider;
+    this.divider = new WebContentsView({
+      webPreferences: { ...ISOLATED, preload: join(__dirname, '..', 'preload', 'chrome.js') },
+    });
+    this.divider.setBackgroundColor('#00000000');
+    // Выше страниц, но ниже панели с её меню.
+    this.win.contentView.addChildView(this.divider, this.win.contentView.children.indexOf(this.panel));
+    this.divider.webContents.on('will-navigate', (e) => e.preventDefault());
+    this.divider.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    void this.divider.webContents.loadURL('nova://chrome/divider.html');
+    return this.divider;
+  }
+
+  /** Пока границу тянут, она занимает всю область страниц и ловит указатель над ними. */
+  drag(phase: string): void {
+    this.dragging = phase === 'start' || (phase === 'move' && this.dragging);
+    if (phase === 'reset') return this.tabs.setRatio(0.5);
+    if (phase === 'move' && this.dragging) {
+      const { x, width } = this.area();
+      this.tabs.setRatio((screen.getCursorScreenPoint().x - this.win.getContentBounds().x - x) / width);
+    } else this.layout();
+  }
+
+  setFocusMode(on: boolean): void {
+    this.focusMode = on;
+    this.setLook(this.look);
+  }
+
+  /** Цвета окна из темы. */
+  setLook(look: NativeLook): void {
+    this.look = look;
+    if (this.splash || this.win.isDestroyed()) return;
+    // Формат #AARRGGBB: тема остаётся тонировкой поверх размытого рабочего стола.
+    const color = look.acrylic ? `#cc${look.bg.slice(1)}` : look.bg;
+    this.win.setBackgroundMaterial(look.acrylic ? 'acrylic' : 'none');
+    this.win.setBackgroundColor(look.acrylic ? '#00000000' : color);
+    this.win.contentView.setBackgroundColor(color);
+    this.win.setTitleBarOverlay({ color: look.acrylic ? '#00000000' : color, symbolColor: look.symbol, height: (this.focusMode ? FOCUS_HEIGHT : TABS_HEIGHT) - 2 });
+    this.side?.setBackgroundColor(look.bg);
+    this.layout();
+  }
+
+  /** Растянуть панель на всё окно для меню или вернуть обратно. */
+  setOverlay(on: boolean): void {
+    if (this.overlay === on) return;
+    this.overlay = on;
+    this.layout();
+  }
+
+  /** Полоса под адресной строкой: поиск по странице или сообщение. */
+  setBar(on: boolean): void {
+    if (this.bar === on) return;
+    this.bar = on;
+    this.layout();
+  }
+
+  private show(tab: Tab): void {
+    if (this.pageFullscreen && this.shown !== tab) {
+      this.pageFullscreen = false;
+      this.win.setFullScreen(false);
+    }
+    this.shown = tab;
+    this.layout();
+    if (!this.overlay) tab.wc.focus();
+  }
+
+  private get full(): boolean {
+    return this.win.isFullScreen() || this.pageFullscreen;
+  }
+  private get top(): number {
+    return (this.focusMode ? FOCUS_HEIGHT : PANEL_HEIGHT) + (this.bar ? BAR_HEIGHT : 0);
+  }
+  private get sideShown(): boolean {
+    return this.section !== '' && !this.full && !this.focusMode;
+  }
+
+  /** Место для страниц. */
+  private area(): Electron.Rectangle {
+    const { width, height } = this.win.getContentBounds();
+    if (this.full) return { x: 0, y: 0, width, height };
+    const x = MARGIN + (this.sideShown ? SIDE_WIDTH + GAP : 0);
+    return { x, y: this.top, width: Math.max(0, width - x - MARGIN), height: Math.max(0, height - this.top - MARGIN) };
+  }
+
+  layout(): void {
+    if (this.win.isDestroyed()) return;
+    const { width, height } = this.win.getContentBounds();
+    const { full, top } = this;
+    this.panel.setVisible(!full || this.overlay);
+    this.panel.setBounds({ x: 0, y: 0, width, height: this.overlay ? height : Math.min(top, height) });
+
+    const radius = full ? 0 : this.look.radius;
+    const area = this.area();
+    if (this.side) {
+      this.side.setVisible(this.sideShown);
+      this.side.setBorderRadius(radius);
+      this.side.setBounds({ x: MARGIN, y: top, width: SIDE_WIDTH, height: area.height });
+    }
+
+    // Видео на весь экран занимает его целиком, даже если экран разделён.
+    const tabs = this.pageFullscreen && this.shown ? [this.shown] : this.tabs.visible;
+    const [left, right] = tabs;
+    const first = right ? Math.round((area.width - GAP) * (this.tabs.split?.ratio ?? 0.5)) : area.width;
+    if (left) left.view.setBounds({ ...area, width: first });
+    if (right) right.view.setBounds({ ...area, x: area.x + first + GAP, width: Math.max(0, area.width - first - GAP) });
+    for (const t of tabs) {
+      t.view.setBorderRadius(radius);
+      t.view.setVisible(true);
+    }
+    // Прежние страницы прячем последними, чтобы не мелькал фон окна.
+    for (const t of this.onScreen) if (!tabs.includes(t)) t.view.setVisible(false);
+    this.onScreen = tabs;
+
+    if (right) this.showDivider().setBounds(this.dragging ? area : { ...area, x: area.x + first, width: GAP });
+    this.divider?.setVisible(right !== undefined);
+  }
+
+  focusPanel(): void {
+    this.panel.webContents.focus();
+  }
+  focusPage(): void {
+    this.tabs.active?.wc.focus();
+  }
+}

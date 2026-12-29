@@ -1,0 +1,386 @@
+import { app, clipboard, dialog, ipcMain, shell } from 'electron';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import type { AiMessage, ProxyServer, SyncKind } from '../shared/types';
+import { themeFromFile, themeToFile } from './appearance';
+import {
+  FEATURES,
+  SIDE_SECTIONS,
+  levelOf,
+  type Feature,
+  type LevelName,
+  type PermissionDecision,
+  type PermissionKind,
+  type Settings,
+  type SettingsView,
+  type SideSection,
+  type SiteFeature,
+  type TabGroup,
+} from '../shared/types';
+import { randomUUID } from 'node:crypto';
+import { ENGINES, errorTarget, hostOf, toUrl, validSearchTemplate } from './address';
+import type { Browser } from './browser';
+import { STORE } from './extensions/store-page';
+import { displayUrl, runCommand } from './commands';
+import { sideItems } from './side';
+import { tabMenu } from './tab-menu';
+import type { Tab } from './tabs';
+
+/** Через минуту пароль исчезает из буфера обмена, если там всё ещё он. */
+const CLIPBOARD_MS = 60_000;
+
+type Handler = (tab: Tab, ...args: never[]) => unknown;
+
+/**
+ * Два канала. «nova:panel» принимает вызовы только от верхней панели,
+ * «nova:page» только от страниц nova://, и каждой странице доступны лишь её
+ * собственные методы. Обычные сайты не могут вызвать ничего.
+ */
+export function installIpc(b: Browser): void {
+  // Предел Chromium для адреса. При меньшем длинные ссылки открывались бы обрезанными.
+  const str = (v: unknown): string => (typeof v === 'string' ? v.slice(0, 2 * 1024 * 1024) : '');
+  const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+  // ---------- Верхняя панель ----------
+
+  const panel: Record<string, (...a: unknown[]) => unknown> = {
+    ready: () => ({ splash: b.settings.data.splash, state: b.state() }),
+    splashDone: () => {
+      b.shell.revealControls();
+      b.shell.setOverlay(false);
+      b.shell.focusPage();
+    },
+    overlay: (on) => b.shell.setOverlay(on === true),
+    command: (name, arg) => runCommand(b, str(name), typeof arg === 'number' ? arg : undefined),
+    activate: (id) => b.tabs.activate(num(id)),
+    move: (id, index) => b.tabs.move(num(id), num(index)),
+    tabMenu: (id) => tabMenu(b, num(id)),
+    beside: (id) => b.tabs.openBeside(num(id)),
+    group: (id, patch) => b.tabs.editGroup(num(id), (patch ?? {}) as Partial<TabGroup>),
+    groupAction: (id, action) => {
+      const last = b.tabs.list.findLastIndex((t) => t.group === num(id));
+      if (last < 0) return;
+      if (action === 'new-tab') b.tabs.create({ index: last + 1, group: num(id) });
+      if (action === 'ungroup') b.tabs.ungroup(num(id));
+      if (action === 'close') b.tabs.closeGroup(num(id));
+    },
+    notice: (action) => {
+      if (action === 'folder' && b.notice?.path) shell.showItemInFolder(b.notice.path);
+      b.hush();
+    },
+    navigate: (input) => {
+      const tab = b.tabs.active;
+      if (!tab) return;
+      b.navigate(tab, str(input));
+    },
+    suggest: (q) => b.suggest(str(q)),
+    forgetSearch: (q) => b.searches.remove(str(q)),
+    focusPage: () => b.shell.focusPage(),
+    answer: (id, allow, remember) => b.tabs.answer(num(id), allow === true, remember === true),
+    exception: (feature, disabled) => {
+      const tab = b.tabs.active;
+      if (!tab) return;
+      const host = hostOf(tab.wc.getURL());
+      if (!/^https?:/.test(tab.wc.getURL())) return;
+      b.settings.setException(host, str(feature) as SiteFeature, disabled === true);
+      b.tabs.reload(tab);
+    },
+    popup: (action) => {
+      const tab = b.tabs.active;
+      if (!tab?.popup) return;
+      const { site, url } = tab.popup;
+      tab.popup = null;
+      if (action === 'open' || action === 'always') {
+        if (action === 'always') b.settings.setException(site, 'popups', true);
+        if (/^https?:/.test(url)) b.tabs.create({ url, index: b.tabs.list.indexOf(tab) + 1 });
+      }
+      b.touch();
+    },
+    ask: (id, yes) => b.extensions.reply(str(id), yes === true),
+    extension: (id, x, y, width, height) => {
+      const tab = b.tabs.active;
+      if (tab) b.extensions.activate(str(id), tab, { x: num(x), y: num(y), width: num(width), height: num(height) });
+    },
+    pin: (id, on) => b.extensions.setPinned(str(id), on === true),
+    fill: (id) => {
+      const tab = b.tabs.active;
+      if (tab) b.passwords.fill(tab, str(id));
+    },
+    login: (action) => {
+      const tab = b.tabs.active;
+      if (tab) b.passwords.answer(tab, str(action));
+    },
+    proxyMode: (mode) => b.proxy.setMode(str(mode)),
+    proxySite: async (on) => {
+      const tab = b.tabs.active;
+      const url = tab ? displayUrl(tab.wc.getURL()) : '';
+      if (!tab || !/^https?:/.test(url)) return null;
+      const problem = await b.proxy.setSite(url, on === true);
+      // Мимо кэша, чтобы сразу было видно, помог ли новый путь.
+      if (!problem) b.tabs.reload(tab, true);
+      return problem;
+    },
+    find: (text, forward, next) => b.findText(str(text), forward !== false, next === true),
+    closeFind: () => {
+      b.closeFind();
+      b.shell.focusPage();
+    },
+  };
+
+  ipcMain.handle('nova:panel', (event, method: unknown, ...args: unknown[]) => {
+    const divider = b.shell.divider?.webContents;
+    if (divider && event.sender === divider && event.senderFrame === divider.mainFrame) {
+      if (method === 'drag') b.shell.drag(str(args[0]));
+      return undefined;
+    }
+    const wc = b.shell.panel.webContents;
+    if (event.sender !== wc || event.senderFrame !== wc.mainFrame) throw new Error('Нет доступа');
+    const name = str(method);
+    if (!Object.hasOwn(panel, name)) throw new Error(`Нет метода ${name}`);
+    return panel[name]!(...args);
+  });
+
+  // ---------- Внутренние страницы ----------
+
+  const settingsView = (): SettingsView => ({
+    settings: b.settings.data,
+    level: levelOf(b.settings.data.protection),
+    engines: ENGINES,
+    searches: b.searches.list(),
+    safeBrowsing: b.safeBrowsing.status,
+    geminiKey: b.assistant.hasKey,
+    account: b.account.view(),
+    extensions: b.extensions.list(),
+    passwords: { list: b.passwords.list(), never: b.passwords.never, lost: b.passwords.lost },
+    adblock: { ready: b.adblock.ready, error: b.adblock.error, updatedAt: b.adblock.updatedAt },
+    version: {
+      app: app.getVersion(),
+      chromium: process.versions.chrome ?? '',
+      electron: process.versions.electron ?? '',
+    },
+  });
+
+  const common: Record<string, Handler> = {
+    prefs: () => b.prefs(),
+  };
+  const open = (tab: Tab, url: string, newTab: boolean): void => {
+    if (!/^https?:/i.test(str(url))) return;
+    if (newTab) b.tabs.create({ url, index: b.tabs.list.indexOf(tab) + 1, background: true });
+    else b.tabs.load(tab, url);
+  };
+
+  const pages: Record<string, Record<string, Handler>> = {
+    home: {
+      navigate: (tab, text: string) => b.navigate(tab, str(text)),
+      suggest: (_t, text: string) => b.suggest(str(text)),
+      forgetSearch: (_t, q: string) => b.searches.remove(str(q)),
+    },
+    reader: {
+      open,
+      get: (tab) => b.articles.get(errorTarget(tab.wc.getURL())) ?? null,
+      original: (tab) => b.tabs.load(tab, errorTarget(tab.wc.getURL())),
+    },
+    side: {
+      open: (tab, url: string, newTab: boolean) => open(tab, url, newTab === true),
+      section: () => b.shell.section,
+      show: (_t, section: string) => {
+        if (section === '' || SIDE_SECTIONS.includes(section as SideSection)) b.showSide(section as SideSection | '');
+      },
+      items: (_t, query: string) => sideItems(b, str(query)),
+      activate: (_t, id: number) => b.tabs.activate(num(id)),
+      close: (_t, id: number) => b.tabs.close(num(id)),
+      download: (_t, id: number, action: string) => b.downloads.action(num(id), str(action), b.shell.win),
+    },
+    history: {
+      open,
+      list: (_t, query: string) => b.history.list(str(query)),
+      remove: (_t, id: number) => b.history.remove(num(id)),
+      clear: () => b.history.clear(),
+    },
+    bookmarks: {
+      open,
+      list: () => b.bookmarks.list(),
+      rename: (_t, id: number, title: string) => b.bookmarks.rename(num(id), str(title)),
+      remove: (_t, id: number) => b.bookmarks.remove(num(id)),
+    },
+    downloads: {
+      list: () => b.downloads.list(),
+      action: (_t, id: number, action: string) => b.downloads.action(num(id), str(action), b.shell.win),
+      clear: () => b.downloads.clearFinished(),
+    },
+    settings: {
+      get: () => settingsView(),
+      update: (_t, patch: Partial<Settings>) => {
+        const next = { ...patch };
+        if (next.homeUrl) {
+          const url = toUrl(str(next.homeUrl));
+          if (!url) return 'Введите адрес сайта, например example.com';
+          next.homeUrl = url;
+        }
+        b.settings.update(next);
+        return null;
+      },
+      addEngine: (_t, name: string, url: string) => {
+        const engine = { id: randomUUID(), name: str(name).trim().slice(0, 40), url: str(url).trim() };
+        if (!engine.name) return 'Введите название';
+        if (!validSearchTemplate(engine.url)) return 'Адрес должен начинаться с https:// и содержать %s на месте запроса';
+        b.settings.update({ customEngines: [...b.settings.data.customEngines, engine], searchEngine: engine.id });
+        return null;
+      },
+      removeEngine: (_t, id: string) => {
+        const { customEngines, searchEngine } = b.settings.data;
+        b.settings.update({
+          customEngines: customEngines.filter((e) => e.id !== id),
+          ...(searchEngine === id ? { searchEngine: ENGINES[0]!.id } : {}),
+        });
+      },
+      forgetSearch: (_t, q: string) => b.searches.remove(str(q)),
+      saveTheme: (_t, id: string | null, name: string, palette: unknown) =>
+        b.appearance.save(typeof id === 'string' ? id : null, str(name), palette),
+      removeTheme: (_t, id: string) => b.appearance.remove(str(id)),
+      exportTheme: async (_t, id: string) => {
+        const theme = b.settings.data.customThemes.find((t) => t.id === id);
+        if (!theme) return;
+        const { filePath } = await dialog.showSaveDialog(b.shell.win, {
+          defaultPath: `${theme.name.replace(/[<>:"/\\|?*]/g, '_')}.nova-theme.json`,
+          filters: [{ name: 'Тема Nova', extensions: ['json'] }],
+        });
+        if (filePath) await writeFile(filePath, themeToFile(theme));
+      },
+      importTheme: async () => {
+        const { filePaths } = await dialog.showOpenDialog(b.shell.win, {
+          properties: ['openFile'],
+          filters: [{ name: 'Тема Nova', extensions: ['json'] }],
+        });
+        const file = filePaths[0];
+        if (!file) return null;
+        const small = (await stat(file)).size < 100_000;
+        const theme = small ? themeFromFile(await readFile(file, 'utf8')) : null;
+        return theme ? b.appearance.save(null, theme.name, theme.palette) : 'Это не файл темы Nova';
+      },
+      proxyMode: (_t, mode: string) => b.proxy.setMode(str(mode)),
+      proxySite: (_t, site: string, on: boolean) => b.proxy.setSite(str(site), on === true),
+      proxyServer: (_t, s: Partial<ProxyServer> | null, password: string | null) => {
+        if (!s) return b.proxy.removeServer();
+        const warp = s.kind === 'warp';
+        return b.proxy.setServer(
+          {
+            kind: warp ? 'warp' : 'custom',
+            type: !warp && s.type === 'http' ? 'http' : 'socks5',
+            host: warp ? '127.0.0.1' : str(s.host).trim(),
+            port: num(s.port),
+            user: warp ? '' : str(s.user).trim(),
+          },
+          typeof password === 'string' ? password : null,
+        );
+      },
+      proxyTest: () => b.proxy.test(),
+      style: (_t, name: string) => b.appearance.setStyle(str(name)),
+      resetLook: () => b.appearance.reset(),
+      geminiKey: (_t, key: string) => b.assistant.setKey(str(key)),
+      aiTheme: (_t, messages: AiMessage[]) =>
+        b.assistant.suggest(
+          (Array.isArray(messages) ? messages : [])
+            .slice(-13)
+            .map((m) => ({ role: m?.role === 'model' ? 'model' : 'user', text: str(m?.text) })),
+        ),
+      extensionStore: (tab) => b.tabs.load(tab, STORE),
+      extensionFolder: async () => {
+        const { filePaths } = await dialog.showOpenDialog(b.shell.win, { properties: ['openDirectory'], title: 'Папка расширения' });
+        return filePaths[0] ? b.extensions.installFromFolder(filePaths[0]) : null;
+      },
+      extensionUpdate: () => b.extensions.update(),
+      extensionEnable: (_t, id: string, on: boolean) => b.extensions.setEnabled(str(id), on === true),
+      extensionRemove: async (_t, id: string) => void (await b.extensions.askRemove(str(id))),
+      extensionApprove: (_t, id: string) => b.extensions.approve(str(id)),
+      extensionOptions: (_t, id: string) => b.extensions.openOptions(str(id)),
+      accountProject: (_t, url: string, key: string) => b.account.setProject(str(url), str(key)),
+      accountCreate: (_t, email: string, password: string) => b.account.signUp(str(email), str(password)),
+      accountEnter: (_t, email: string, password: string) => b.account.signIn(str(email), str(password)),
+      accountLeave: () => b.account.signOut(),
+      accountSync: () => b.account.syncNow(),
+      accountWipe: () => b.account.wipe(),
+      accountPassword: (_t, current: string, next: string) => b.account.setPassword(str(current), str(next)),
+      accountKind: (_t, kind: SyncKind, on: boolean) => b.account.setKind(kind, on === true),
+      passwordAdd: (_t, site: string, name: string, password: string) =>
+        b.passwords.add(str(site).trim(), str(name), str(password)),
+      passwordReveal: (_t, id: string) => b.passwords.reveal(str(id)),
+      passwordCopy: (_t, id: string) => {
+        const password = b.passwords.reveal(str(id));
+        clipboard.writeText(password);
+        setTimeout(async () => {
+          if ((await clipboard.readText()) === password) clipboard.clear();
+        }, CLIPBOARD_MS).unref();
+      },
+      passwordRemove: (_t, id: string) => b.passwords.remove(str(id)),
+      passwordAllow: (_t, site: string) => b.passwords.allowAgain(str(site)),
+      level: (_t, level: LevelName) => b.settings.setLevel(str(level) as LevelName),
+      feature: (_t, feature: Feature, on: boolean) => {
+        if (FEATURES.includes(feature)) b.settings.setFeature(feature, on === true);
+      },
+      exception: (_t, site: string, feature: SiteFeature, disabled: boolean) => {
+        const url = toUrl(str(site));
+        const host = url ? hostOf(url) : '';
+        if (!host) return 'Введите адрес сайта, например example.com';
+        b.settings.setException(host, str(feature) as SiteFeature, disabled === true);
+        return null;
+      },
+      removeException: (_t, site: string) => b.settings.removeException(str(site)),
+      permission: (_t, origin: string, kind: PermissionKind, decision: PermissionDecision | null) =>
+        b.settings.setPermission(
+          str(origin),
+          str(kind) as PermissionKind,
+          decision === 'allow' || decision === 'block' ? decision : null,
+        ),
+      safeBrowsingKey: (_t, key: string) => b.safeBrowsing.setKey(str(key)),
+      updateFilters: () => b.adblock.load(),
+      clearData: async (_t, what: string) => {
+        if (what === 'history') b.history.clear();
+        if (what === 'searches') b.searches.clear();
+        if (what === 'cache') await b.web.clearCache();
+        if (what === 'cookies') {
+          await b.web.clearStorageData();
+          await b.extensions.reload();
+        }
+      },
+    },
+    error: {
+      retry: (tab) => b.tabs.reload(tab),
+      proxySettings: () => b.openInternal('settings', 'proxy'),
+      viaProxy: async (tab) => {
+        const target = errorTarget(tab.wc.getURL());
+        if (b.settings.data.proxy.mode === 'off') await b.proxy.setMode('auto');
+        if ((await b.proxy.setSite(target, true)) === null) b.tabs.load(tab, target);
+      },
+      back: (tab) => {
+        const nav = tab.wc.navigationHistory;
+        if (nav.canGoBack()) nav.goBack();
+        else b.tabs.load(tab, b.tabs.homeUrl());
+      },
+      proceed: (tab) => {
+        const page = new URL(tab.wc.getURL());
+        const target = errorTarget(page.href);
+        const kind = page.searchParams.get('kind');
+        // Ошибку сертификата обойти нельзя, продолжить можно только здесь.
+        if (kind === 'https') b.tabs.httpAllowed.add(hostOf(target));
+        else if (kind === 'danger') b.tabs.dangerAllowed.add(hostOf(target));
+        else return;
+        b.tabs.load(tab, target);
+      },
+    },
+  };
+
+  ipcMain.handle('nova:page', (event, method: unknown, ...args: unknown[]) => {
+    const side = event.sender === b.shell.side?.webContents;
+    const tab = side ? b.tabs.active : b.tabs.byContents(event.sender.id);
+    const frame = event.senderFrame;
+    const url = frame?.url ?? '';
+    if (!tab || !url.startsWith('nova://') || frame !== event.sender.mainFrame || side !== url.startsWith('nova://side/')) {
+      throw new Error('Нет доступа');
+    }
+    const own = pages[hostOf(url)] ?? {};
+    const name = str(method);
+    const handler = Object.hasOwn(own, name) ? own[name] : Object.hasOwn(common, name) ? common[name] : undefined;
+    if (!handler) throw new Error(`Нет метода ${name}`);
+    return handler(tab, ...(args as never[]));
+  });
+}

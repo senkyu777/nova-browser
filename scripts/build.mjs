@@ -1,0 +1,132 @@
+// Сборка: esbuild собирает main, preload и страницы интерфейса в папку dist.
+import { build } from 'esbuild';
+import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const src = join(root, 'src');
+const dist = join(root, 'dist');
+
+// Блокировщик ищет свой preload в node_modules. В собранном приложении этой
+// папки нет, поэтому подставляем путь к собственной собранной копии.
+const adblockPreloadPath = {
+  name: 'adblock-preload-path',
+  setup(b) {
+    b.onLoad({ filter: /adblocker-electron[\\/]dist[\\/].*preload_path\.js$/ }, () => ({
+      contents:
+        "import { join } from 'node:path';\n" +
+        "export const PRELOAD_PATH = join(__dirname, '..', 'preload', 'adblock.js');\n",
+      resolveDir: root,
+      loader: 'js',
+    }));
+  },
+};
+
+// Обе библиотеки ищут свои preload в node_modules, а мы кладём их рядом с остальными.
+const extensionsPreloadPath = {
+  name: 'extensions-preload-path',
+  setup(b) {
+    b.onLoad({ filter: /electron-chrome-extensions[\\/]dist[\\/]esm[\\/]index\.mjs$/ }, async ({ path }) => {
+      const source = await readFile(path, 'utf8');
+      const contents = source.replace(
+        /function resolvePreloadPath\(modulePath\) \{[\s\S]*?\n\}\n/,
+        "function resolvePreloadPath() {\n  return path3.join(__dirname, '..', 'preload', 'extensions.js');\n}\n",
+      );
+      if (contents === source) throw new Error('electron-chrome-extensions изменился, проверьте scripts/build.mjs');
+      return { contents, loader: 'js' };
+    });
+  },
+};
+
+const common = { bundle: true, logLevel: 'warning', legalComments: 'none', absWorkingDir: root, metafile: true };
+const results = [];
+
+await rm(dist, { recursive: true, force: true });
+await mkdir(dist, { recursive: true });
+
+results.push(await build({
+  ...common,
+  entryPoints: [join(src, 'main/main.ts')],
+  outfile: join(dist, 'main/main.js'),
+  platform: 'node',
+  format: 'cjs',
+  target: 'node24',
+  external: ['electron'],
+  plugins: [adblockPreloadPath, extensionsPreloadPath],
+}));
+
+results.push(await build({
+  ...common,
+  entryPoints: {
+    chrome: join(src, 'preload/chrome.ts'),
+    page: join(src, 'preload/page.ts'),
+    adblock: '@ghostery/adblocker-electron-preload',
+  },
+  outdir: join(dist, 'preload'),
+  platform: 'node',
+  format: 'cjs',
+  target: 'chrome140',
+  external: ['electron'],
+}));
+
+const modules = join(root, 'node_modules');
+await cp(join(modules, 'electron-chrome-extensions/dist/chrome-extension-api.preload.js'), join(dist, 'preload/extensions.js'));
+{
+  // Точное сравнение вместо начала адреса: иначе подходит и сайт с похожим именем.
+  const source = await readFile(join(modules, 'electron-chrome-web-store/dist/chrome-web-store.preload.js'), 'utf8');
+  const fixed = source
+    .replace('location.href.startsWith("https://chromewebstore.google.com")', 'location.origin === "https://chromewebstore.google.com"')
+    .replace('var DEBUG = true;', 'var DEBUG = false;')
+    // Иначе кнопка скачивания Chrome на странице магазина называется «Установить Nova».
+    .replace('function updateBranding(appName) {', 'function updateBranding() { return;');
+  if (!fixed.includes('location.origin === "https://chromewebstore') || !fixed.includes('function updateBranding() { return;')) throw new Error('electron-chrome-web-store изменился, проверьте scripts/build.mjs');
+  await writeFile(join(dist, 'preload/webstore.js'), fixed);
+}
+
+const renderer = join(src, 'renderer');
+const pages = (await readdir(renderer, { withFileTypes: true }))
+  .filter((d) => d.isDirectory() && d.name !== 'shared')
+  .map((d) => d.name);
+
+results.push(await build({
+  ...common,
+  entryPoints: {
+    ...Object.fromEntries(pages.map((p) => [`${p}/app`, join(renderer, p, 'app.ts')])),
+    'chrome/divider': join(renderer, 'chrome/divider.ts'),
+  },
+  outdir: join(dist, 'renderer'),
+  platform: 'browser',
+  format: 'iife',
+  target: 'chrome140',
+  loader: { '.sql': 'text' },
+}));
+
+for (const dir of [...pages, 'shared']) {
+  await cp(join(renderer, dir), join(dist, 'renderer', dir), {
+    recursive: true,
+    filter: (f) => !f.endsWith('.ts'),
+  });
+}
+
+// Лицензии всех библиотек, которые действительно попали в сборку.
+{
+  const used = new Set(['electron-chrome-web-store', 'electron-chrome-extensions', '@ghostery/adblocker-content', 'tldts-core']);
+  for (const { metafile } of results) {
+    for (const input of Object.keys(metafile.inputs)) {
+      const name = /.*node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(input)?.[1];
+      if (name) used.add(name);
+    }
+  }
+  const parts = ['Nova использует свободные библиотеки. Лицензии Electron и Chromium лежат рядом, в LICENSE.electron.txt и LICENSES.chromium.html.'];
+  for (const name of [...used].sort()) {
+    const dir = join(modules, name);
+    const { version, license, repository } = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'));
+    const file = (await readdir(dir)).find((f) => /^(licen[cs]e|copying)/i.test(f));
+    const link = typeof repository === 'string' ? repository : (repository?.url ?? '');
+    parts.push(`${name} ${version}\n${license}\n${link}\n\n${file ? (await readFile(join(dir, file), 'utf8')).trim() : 'Отдельного файла с текстом лицензии в пакете нет.'}`);
+  }
+  await writeFile(join(dist, 'THIRD_PARTY_LICENSES.txt'), parts.join(`\n\n${'='.repeat(72)}\n\n`));
+}
+
+console.log(`Готово: dist (${pages.length} страниц интерфейса)`);

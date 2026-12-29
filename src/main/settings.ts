@@ -1,0 +1,242 @@
+import { EventEmitter } from 'node:events';
+import {
+  FEATURES,
+  LEVELS,
+  PROXY_MODES,
+  SITE_FEATURES,
+  SLEEP_MINUTES,
+  type Feature,
+  type LevelName,
+  type PermissionDecision,
+  type PermissionKind,
+  type ProxyMode,
+  type ProxySettings,
+  type SearchEngine,
+  type Settings,
+  type SiteFeature,
+} from '../shared/types';
+import { STYLES, type StyleName } from '../shared/styles';
+import { cleanPalette, isPalette, type Theme } from '../shared/theme';
+import { validSearchTemplate } from './address';
+import { JsonStore } from './store';
+
+const DEFAULTS: Settings = {
+  protection: { ...LEVELS.strict },
+  exceptions: {},
+  permissions: {},
+  searchEngine: 'google',
+  customEngines: [],
+  saveSearches: true,
+  theme: 'dark',
+  customThemes: [],
+  style: 'standard',
+  proxy: { mode: 'off', server: null, sites: {} },
+  homeUrl: '',
+  animations: true,
+  splash: true,
+  askDownloadPath: false,
+  sleepAfter: 30,
+  savePasswords: true,
+  fillPasswords: true,
+};
+
+/** Что переносится между компьютерами. Прокси и разрешения сайтов остаются на своём. */
+export const SYNCED_SETTINGS = [
+  'searchEngine',
+  'customEngines',
+  'saveSearches',
+  'theme',
+  'style',
+  'homeUrl',
+  'animations',
+  'splash',
+  'askDownloadPath',
+  'sleepAfter',
+  'savePasswords',
+  'fillPasswords',
+  'protection',
+  'exceptions',
+] as const satisfies (keyof Settings)[];
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+const isEngine = (v: unknown): v is SearchEngine =>
+  isObject(v) &&
+  typeof v.id === 'string' &&
+  typeof v.name === 'string' &&
+  typeof v.url === 'string' &&
+  validSearchTemplate(v.url);
+
+const isTheme = (v: unknown): v is Theme =>
+  isObject(v) && typeof v.id === 'string' && typeof v.name === 'string' && isPalette(v.palette);
+
+function reviveProxy(raw: unknown): ProxySettings {
+  const out: ProxySettings = { mode: 'off', server: null, sites: {} };
+  if (!isObject(raw)) return out;
+  const s = raw.server;
+  if (isObject(s) && typeof s.host === 'string' && /^[a-z0-9.-]+$/i.test(s.host) && Number.isInteger(s.port)) {
+    out.server = {
+      kind: s.kind === 'warp' ? 'warp' : 'custom',
+      type: s.type === 'http' ? 'http' : 'socks5',
+      host: s.host,
+      port: Number(s.port),
+      user: typeof s.user === 'string' ? s.user : '',
+    };
+    if (PROXY_MODES.includes(raw.mode as ProxyMode)) out.mode = raw.mode as ProxyMode;
+  }
+  if (isObject(raw.sites)) {
+    for (const [site, v] of Object.entries(raw.sites)) {
+      if (!isObject(v)) continue;
+      const related = Array.isArray(v.related) ? v.related.filter((x) => typeof x === 'string') : [];
+      out.sites[site] = { time: Number(v.time) || 0, manual: v.manual === true, related };
+    }
+  }
+  return out;
+}
+
+/** Настройки с диска: неизвестное отбрасываем, недостающее берём из значений по умолчанию. */
+function revive(raw: unknown, defaults: Settings): Settings {
+  const out = structuredClone(defaults);
+  if (!isObject(raw)) return out;
+  if (isObject(raw.protection)) {
+    for (const f of FEATURES) {
+      if (typeof raw.protection[f] === 'boolean') out.protection[f] = raw.protection[f];
+    }
+  }
+  if (isObject(raw.exceptions)) {
+    for (const [host, list] of Object.entries(raw.exceptions)) {
+      if (Array.isArray(list)) out.exceptions[host] = SITE_FEATURES.filter((f) => list.includes(f));
+    }
+  }
+  if (isObject(raw.permissions)) out.permissions = raw.permissions as Settings['permissions'];
+  if (Array.isArray(raw.customEngines)) out.customEngines = raw.customEngines.filter(isEngine).slice(0, 30);
+  // До версии 1.1 была одна своя система, а DuckDuckGo стоял по умолчанию.
+  if (typeof raw.customSearchUrl === 'string') {
+    const old = { id: 'custom', name: 'Своя', url: raw.customSearchUrl };
+    if (isEngine(old)) out.customEngines.push(old);
+    if (raw.searchEngine === 'duckduckgo') raw.searchEngine = defaults.searchEngine;
+  }
+  if (Array.isArray(raw.customThemes)) {
+    out.customThemes = raw.customThemes
+      .filter(isTheme)
+      .map((t) => ({ id: t.id, name: t.name.slice(0, 40), palette: cleanPalette(t.palette) }));
+  }
+  if (SLEEP_MINUTES.includes(raw.sleepAfter as number)) out.sleepAfter = raw.sleepAfter as number;
+  out.proxy = reviveProxy(raw.proxy);
+  if (typeof raw.style === 'string' && Object.hasOwn(STYLES, raw.style)) out.style = raw.style as StyleName;
+  for (const k of ['searchEngine', 'homeUrl', 'theme'] as const) {
+    if (typeof raw[k] === 'string') out[k] = raw[k];
+  }
+  for (const k of ['animations', 'splash', 'askDownloadPath', 'saveSearches', 'savePasswords', 'fillPasswords'] as const) {
+    if (typeof raw[k] === 'boolean') out[k] = raw[k];
+  }
+  return out;
+}
+
+/** example.com для www.example.com: исключения действуют на сайт и его поддомены. */
+export const siteKey = (host: string): string => host.toLowerCase().replace(/^www\./, '');
+
+export class SettingsStore extends EventEmitter<{ change: [] }> {
+  private readonly store = new JsonStore('settings', DEFAULTS, revive);
+  readonly intact = this.store.intact;
+
+  get data(): Settings {
+    return this.store.data;
+  }
+
+  /** Данные изменены владельцем раздела напрямую: сохранить и сообщить всем. */
+  touch(): void {
+    this.changed();
+  }
+
+  private changed(): void {
+    this.store.save();
+    this.emit('change');
+  }
+
+  /** Включена ли функция защиты, с учётом исключения для сайта. */
+  isOn(feature: Feature, host?: string): boolean {
+    if (!this.data.protection[feature]) return false;
+    return !host || !this.exceptionsFor(host).includes(feature as SiteFeature);
+  }
+
+  exceptionsFor(host: string): SiteFeature[] {
+    let key = siteKey(host);
+    for (;;) {
+      const found = this.data.exceptions[key];
+      if (found) return found;
+      const dot = key.indexOf('.');
+      if (dot < 0) return [];
+      key = key.slice(dot + 1);
+    }
+  }
+
+  setFeature(feature: Feature, on: boolean): void {
+    if (!FEATURES.includes(feature)) return;
+    this.data.protection[feature] = on;
+    // «Спрашивать без HTTPS» не имеет смысла без самого перехода на HTTPS.
+    if (feature === 'https' && !on) this.data.protection.httpsOnly = false;
+    if (feature === 'httpsOnly' && on) this.data.protection.https = true;
+    this.changed();
+  }
+
+  setLevel(level: LevelName): void {
+    if (!Object.hasOwn(LEVELS, level)) return;
+    this.data.protection = { ...LEVELS[level] };
+    this.changed();
+  }
+
+  setException(host: string, feature: SiteFeature, disabled: boolean): void {
+    const key = siteKey(host);
+    if (!key || !SITE_FEATURES.includes(feature)) return;
+    // Начинаем с действующего списка: он мог прийти от родительского домена.
+    const list = new Set(this.exceptionsFor(key));
+    if (disabled) list.add(feature);
+    else list.delete(feature);
+    const inherited = this.inherits(key);
+    if (list.size || inherited) this.data.exceptions[key] = [...list];
+    else delete this.data.exceptions[key];
+    this.changed();
+  }
+
+  private inherits(key: string): boolean {
+    return Object.keys(this.data.exceptions).some((k) => key.endsWith(`.${k}`));
+  }
+
+  removeException(host: string): void {
+    delete this.data.exceptions[host];
+    this.changed();
+  }
+
+  permission(origin: string, kind: PermissionKind): PermissionDecision | undefined {
+    return this.data.permissions[origin]?.[kind];
+  }
+
+  setPermission(origin: string, kind: PermissionKind, decision: PermissionDecision | null): void {
+    const entry = { ...this.data.permissions[origin] };
+    if (decision) entry[kind] = decision;
+    else delete entry[kind];
+    if (Object.keys(entry).length) this.data.permissions[origin] = entry;
+    else delete this.data.permissions[origin];
+    this.changed();
+  }
+
+  /** Настройки с другого компьютера. */
+  merge(patch: Record<string, unknown>): void {
+    const { proxy, permissions } = this.data;
+    this.store.data = { ...revive({ ...this.data, ...patch }, DEFAULTS), proxy, permissions };
+    this.changed();
+  }
+
+  update(patch: Partial<Settings>): void {
+    const next = revive({ ...this.data, ...patch }, DEFAULTS);
+    // Защита, исключения, разрешения и прокси меняются только своими методами.
+    next.proxy = this.data.proxy;
+    next.protection = this.data.protection;
+    next.exceptions = this.data.exceptions;
+    next.permissions = this.data.permissions;
+    this.store.data = next;
+    this.changed();
+  }
+}

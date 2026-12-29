@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <title>Граница</title>
+    <link rel="stylesheet" href="/shared/look.css" id="look" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: transparent;
+        cursor: col-resize;
+        user-select: none;
+      }
+      /* Во время перетаскивания страница шире, ручка тогда не нужна. */
+      i {
+        position: fixed;
+        left: 2px;
+        top: calc(50% - 22px);
+        width: 4px;
+        height: 44px;
+        border-radius: 2px;
+        background: var(--accent);
+        opacity: 0.55;
+      }
+      body:hover i {
+        opacity: 1;
+      }
+      .dragging i {
+        display: none;
+      }
+    </style>
+  </head>
+  <body title="Потяните, чтобы изменить ширину. Двойной щелчок: поровну">
+    <i></i>
+    <script src="divider.js"></script>
+  </body>
+</html>
