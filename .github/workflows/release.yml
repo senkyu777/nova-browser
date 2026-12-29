@@ -1,0 +1,37 @@
+# Выпуск новой версии: отправьте тег вида v1.3.1, совпадающий с version в package.json.
+# Описание выпуска берётся из сообщения тега: git tag -a v1.3.1
+name: Выпуск
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Версия совпадает с тегом
+        run: test "v$(node -p "require('./package.json').version")" = "$TAG"
+      - run: npm ci
+      - run: npm run dist
+      - name: Выложить
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # checkout получает тег без его сообщения
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          gh release create "$TAG" --verify-tag --title "Nova ${TAG#v}" --notes-from-tag \
+            "release/Nova-Setup-${TAG#v}.exe" "release/Nova-Setup-${TAG#v}.exe.blockmap" release/latest.yml
