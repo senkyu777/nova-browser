@@ -7,7 +7,7 @@ export interface Glass {
   blur: number;
 }
 
-export const GLASS: Glass = { clear: 80, blur: 28 };
+export const GLASS: Glass = { clear: 90, blur: 28 };
 export const GLASS_LIMITS = { clear: [0, 100], blur: [0, 60] } as const;
 
 export function cleanGlass(raw: unknown): Glass {
@@ -59,7 +59,10 @@ export function glassOf(p: Palette, g: Glass) {
     on,
     vars: {
       '--glass-tint': alpha(c.surface, Math.round(tint * 100) / 100),
-      '--glass-filter': `blur(${g.blur}px) saturate(2.4) contrast(${SQUEEZE}) brightness(${light})`,
+      // Насыщенность до сжатия: пределы яркости она не расширяет, поэтому на читаемость не влияет.
+      '--glass-filter': `blur(${g.blur}px) saturate(3.2) contrast(${SQUEEZE}) brightness(${light})`,
+      // Вкладка и адресная строка: светлое стекло белеет, тёмное лишь слегка светлеет.
+      '--lens': c.dark ? alpha(c.text, 0.07) : alpha('#ffffff', 0.62),
       '--text-2': readable(mix(c.text, c.bg, 0.24), on, TEXT_MIN),
       '--text-3': readable(mix(c.text, c.bg, 0.36), on, TEXT_MIN),
       '--accent': accent,

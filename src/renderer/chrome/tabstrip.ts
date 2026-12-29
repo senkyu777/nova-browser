@@ -1,6 +1,7 @@
 import { EXIT_LABELS } from '../../shared/labels';
 import { GROUP_HUES, type TabGroup, type TabInfo, type UiState } from '../../shared/types';
 import { $, h, icon } from '../shared/dom';
+import { cssColor } from '../shared/look';
 import { still } from '../shared/motion';
 import { call, command } from './api';
 
@@ -10,6 +11,7 @@ const NARROW = 74;
 const LEAVE_MS = 200;
 /** Столько вкладки едут на место, столько же в style.css. */
 const MOVE_MS = 240;
+const SPRING_MS = 460;
 /** Вкладка у края полосы прокручивает её: ширина края и наибольший шаг за кадр. */
 const EDGE = 48;
 const EDGE_STEP = 14;
@@ -283,7 +285,9 @@ export class TabStrip {
    * текст не искажается и вёрстка не пересчитывается на каждом кадре.
    */
   private stretch(root: HTMLElement, before: number): void {
-    const timing = { duration: MOVE_MS, easing: 'cubic-bezier(0.22, 0.8, 0.3, 1)' };
+    // То же движение, что у .tab в CSS: в Glass это пружина.
+    const spring = cssColor('--spring');
+    const timing = spring ? { duration: SPRING_MS, easing: spring } : { duration: MOVE_MS, easing: 'cubic-bezier(0.22, 0.8, 0.3, 1)' };
     // Прошлый переход мог не закончиться: продолжаем с того, что видно сейчас.
     const seen = new DOMMatrixReadOnly(getComputedStyle(root.querySelector('.active')!).transform).a;
     const from = before * seen;
@@ -350,7 +354,7 @@ export class TabStrip {
     if (!d?.moved) return;
     // Пока вкладка доезжает до места, она остаётся над соседними.
     root.classList.replace('dragging', 'settling');
-    setTimeout(() => root.classList.remove('settling'), MOVE_MS);
+    setTimeout(() => root.classList.remove('settling'), SPRING_MS);
     void root.offsetWidth;
     this.layout(true);
     // Состояние со старым порядком могло уйти раньше: до ответа оно вкладку назад не вернёт.

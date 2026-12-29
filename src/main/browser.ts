@@ -103,6 +103,9 @@ export class Browser {
       const look = this.appearance.native();
       this.tabs.setBackground(look.bg);
       this.shell.setLook(look);
+      // Оформление меняют не только настройки, но и сама Windows.
+      this.touch();
+      this.sendPages('settings');
     });
     installIpc(this);
     this.web.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'webstore.js') });

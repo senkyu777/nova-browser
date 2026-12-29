@@ -13,6 +13,12 @@ const MAX_THEMES = 100;
 const CALM = '@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important}}\n';
 /** Просили показывать анимации всё равно. Признак читает shared/motion.ts. */
 const OWN_MOTION = ':root{--own-motion:1}\n';
+/** Прозрачность выключена в Windows: стекло становится сплошным, но форма, блик и пружины остаются. */
+const SOLID = ':root{--glass-tint:var(--surface);--glass-filter:none}\n';
+/** Рабочий стол под окном не виден: панели достаётся свой мягкий свет, иначе стеклу нечего преломлять. */
+const LIGHTS =
+  '#panel{background:radial-gradient(46% 122% at 10% -30%,color-mix(in srgb,var(--accent) 34%,transparent),transparent),' +
+  'radial-gradient(44% 130% at 80% -40%,color-mix(in srgb,var(--accent) 26%,transparent),transparent)}\n';
 
 /** Цвета, которые нужны окну и вкладкам вне HTML. */
 export interface NativeLook {
@@ -22,6 +28,10 @@ export interface NativeLook {
   radius: number;
   /** Доля цвета темы поверх размытого рабочего стола, 0: окно непрозрачное. */
   acrylic: number;
+  /** Меню стеклянные, под них нужен снимок страницы. */
+  glass: boolean;
+  /** Под вкладками свой мягкий свет, кнопки окна не должны его закрывать. */
+  lights: boolean;
 }
 
 /** Оформление: действующая тема и стиль, их CSS и свои темы пользователя. */
@@ -32,6 +42,14 @@ export class Appearance extends EventEmitter<{ change: [] }> {
     super();
     this.apply();
     settings.on('change', () => this.apply());
+    // «Эффекты прозрачности» могли переключить в Windows, пока Nova открыта.
+    nativeTheme.on('updated', () => this.apply());
+  }
+
+  /** Стекло прозрачное: выбран Glass, и Windows не просит убрать прозрачность (или в Nova решили иначе). */
+  private get clear(): boolean {
+    const { style, ownGlass } = this.settings.data;
+    return style === 'glass' && (ownGlass || !nativeTheme.prefersReducedTransparency);
   }
 
   get theme(): Theme {
@@ -42,7 +60,8 @@ export class Appearance extends EventEmitter<{ change: [] }> {
   /** Меняется вместе с оформлением: по нему страницы узнают, что пора обновить look.css. */
   get key(): string {
     const { style, glass, ownMotion } = this.settings.data;
-    const extra = (style === 'glass' ? `-${glass.clear}-${glass.blur}` : '') + (ownMotion ? '-motion' : '');
+    const { prefersReducedTransparency: flat } = nativeTheme;
+    const extra = (style === 'glass' ? `-${glass.clear}-${glass.blur}${this.clear ? '' : '-solid'}${flat ? '-flat' : ''}` : '') + (ownMotion ? '-motion' : '');
     return `${style}-${Object.values(this.theme.palette).join('').replaceAll('#', '')}${extra}`;
   }
 
@@ -70,7 +89,17 @@ export class Appearance extends EventEmitter<{ change: [] }> {
     const c = colorsOf(this.theme.palette);
     const { style, glass } = this.settings.data;
     const { radius, acrylic } = STYLES[style];
-    return { bg: c.bg, splash: nightOf(this.theme.palette).bg, symbol: c.text2, radius, acrylic: acrylic ? this.tint(glassOf(this.theme.palette, glass).window) : 0 };
+    // Без «Эффектов прозрачности» Windows вместо рабочего стола красит окно серым, поэтому тогда оно в цвете темы.
+    const desktop = acrylic && !nativeTheme.prefersReducedTransparency;
+    return {
+      bg: c.bg,
+      splash: nightOf(this.theme.palette).bg,
+      symbol: c.text2,
+      radius,
+      acrylic: desktop ? this.tint(glassOf(this.theme.palette, glass).window) : 0,
+      glass: this.clear,
+      lights: style === 'glass',
+    };
   }
 
   /** Windows красит размытый рабочий стол под тему сайтов. Если она другая, краски окна нужно больше. */
@@ -82,7 +111,15 @@ export class Appearance extends EventEmitter<{ change: [] }> {
   async css(): Promise<string> {
     const { style, glass, ownMotion } = this.settings.data;
     const rules = await readFile(join(__dirname, '..', 'renderer', 'shared', 'styles', `${style}.css`), 'utf8');
-    return (ownMotion ? OWN_MOTION : CALM) + themeCss(this.theme.palette) + (style === 'glass' ? glassCss(this.theme.palette, glass) : '') + rules;
+    const flat = style === 'glass' && nativeTheme.prefersReducedTransparency;
+    return (
+      (ownMotion ? OWN_MOTION : CALM) +
+      themeCss(this.theme.palette) +
+      (style === 'glass' ? glassCss(this.theme.palette, glass) : '') +
+      rules +
+      (flat ? LIGHTS : '') +
+      (style === 'glass' && !this.clear ? SOLID : '')
+    );
   }
 
   /** Создаёт тему или меняет свою уже сохранённую и сразу включает её. */

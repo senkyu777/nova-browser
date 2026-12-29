@@ -95,8 +95,9 @@ export class Popovers {
   private fit(): void {
     if (!this.current || !this.underlay.childElementCount) return;
     const pop = $(`#${this.current}`);
-    const { left, top, right, bottom } = pop.getBoundingClientRect();
-    this.underlay.style.clipPath = `inset(${top}px ${innerWidth - right}px ${innerHeight - bottom}px ${left}px round ${getComputedStyle(pop).borderRadius})`;
+    // Размеры без учёта анимации: меню ещё растёт, а снимок уже ровно под его местом.
+    const { offsetLeft: left, offsetTop: top, offsetWidth: width, offsetHeight: height } = pop;
+    this.underlay.style.clipPath = `inset(${top}px ${innerWidth - left - width}px ${innerHeight - top - height}px ${left}px round ${getComputedStyle(pop).borderRadius})`;
   }
 
   close(): void {

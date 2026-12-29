@@ -776,7 +776,8 @@ details > * + * {
   gap: 16px 28px;
   margin: 4px 0 18px;
 }
-.sliders .note {
+.sliders .note,
+.sliders > .group {
   grid-column: 1 / -1;
   margin: 0;
 }

@@ -203,7 +203,7 @@ export class BrowserWindowShell {
     const { look, fade } = this;
     // В Glass фон кнопок прозрачный: под ними видна сама тающая заставка.
     const share = fade && !look.acrylic ? Math.min(1, (Date.now() - fade.began) / fade.ms) : 1;
-    const color = look.acrylic ? '#00000000' : mix(look.splash, look.bg, share);
+    const color = look.acrylic || (look.lights && share === 1) ? '#00000000' : mix(look.splash, look.bg, share);
     if (share < 1) setTimeout(() => this.paintControls(), 32);
     else this.fade = null;
     this.win.setTitleBarOverlay({ color, symbolColor: mix(look.splash, look.symbol, share), height: (this.focusMode ? FOCUS_HEIGHT : TABS_HEIGHT) - 2 });
@@ -293,7 +293,7 @@ export class BrowserWindowShell {
       }, Math.min(ms, 400));
     }
     this.layout();
-    if (on && this.look.acrylic && !this.splash) void this.sendPages();
+    if (on && this.look.glass && !this.splash) void this.sendPages();
   }
 
   /**

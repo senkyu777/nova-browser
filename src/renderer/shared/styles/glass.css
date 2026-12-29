@@ -1,21 +1,26 @@
 /*
- * Glass: полупрозрачное стекло в духе iOS. Краску, размытие и цвета текста
- * считает src/shared/glass.ts, чтобы текст читался на любом фоне.
+ * Glass: стекло в духе iOS. Краску, размытие и цвета текста считает
+ * src/shared/glass.ts, чтобы текст читался на любом фоне. Подложку для случая,
+ * когда Windows не показывает рабочий стол, добавляет src/main/appearance.ts.
  */
 :root {
-  --round: 1.45;
-  /* Блик: свет падает сверху слева. */
+  --round: 1.7;
+  /* Пружина: небольшой перелёт и мягкая остановка. Её же берёт tabstrip.ts. */
+  --spring: linear(0, 0.052, 0.176, 0.333, 0.495, 0.644, 0.772, 0.873, 0.948, 0.999, 1.031, 1.048, 1.054, 1.052, 1.046, 1.038, 1.029, 1.021, 1.014, 1.008, 1.004, 1.001, 0.999, 0.998, 0.997, 0.997, 1);
+  /* Блик: свет падает сверху слева. Не ярче SHINE в glass.ts. */
   --shine: linear-gradient(
     165deg,
     color-mix(in srgb, #fff 11%, transparent),
     color-mix(in srgb, #fff 4%, transparent) 34%,
     transparent 62%
   );
-  /* Светлая кромка сверху, тонкий контур и мягкая тень. */
+  /* Свет ловит верхний левый край, нижний правый отвечает слабее, на скруглениях он тает. */
   --rim:
-    inset 0 1px 0 color-mix(in srgb, #fff 42%, transparent),
-    inset 0 0 0 1px color-mix(in srgb, #fff 13%, transparent);
-  --lift: 0 14px 44px var(--shadow);
+    inset 1px 1.5px 1px -1px color-mix(in srgb, #fff 62%, transparent),
+    inset -1px -1.5px 1px -1px color-mix(in srgb, #fff 30%, transparent),
+    inset 0 0 0 0.5px color-mix(in srgb, #fff 22%, transparent),
+    0 0 0 0.5px color-mix(in srgb, var(--text) 9%, transparent);
+  --lift: 0 2px 6px -1px color-mix(in srgb, var(--shadow) 60%, transparent), 0 16px 44px -8px var(--shadow);
   --veil-layer: color-mix(in srgb, var(--text) 7%, transparent);
   --track: color-mix(in srgb, var(--text) 22%, transparent);
 }
@@ -55,7 +60,10 @@ dialog,
 
 /* Полупрозрачный родитель отключает размытие внутри, поэтому строка только сдвигается, а проступает её содержимое. */
 #search {
-  animation-name: slide-search;
+  animation: slide-search 0.6s 0.06s var(--spring) both;
+}
+.after-splash #search {
+  animation-duration: 0.7s;
 }
 #search::before,
 #search > :is(span, svg, input) {
@@ -63,7 +71,7 @@ dialog,
 }
 @keyframes slide-search {
   from {
-    transform: translate(-50%, 14px);
+    transform: translate(-50%, 26px) scale(0.96);
   }
 }
 @keyframes appear {
@@ -74,13 +82,14 @@ dialog,
 
 .site .face {
   background: var(--shine), var(--glass-tint);
-  box-shadow: var(--rim), 0 6px 18px var(--shadow);
+  box-shadow: var(--rim), 0 6px 18px -4px var(--shadow);
 }
 
 /* Слои на стекле: лёгкая прозрачная краска без второго размытия. */
 .group,
 .level,
 .chip,
+.pop .tile,
 .btn:not(.primary):not(.quiet),
 .field {
   background: var(--veil-layer);
@@ -143,13 +152,30 @@ body:has(> #top > #sections) {
 }
 #address,
 .tab .active {
-  background: var(--shine), var(--veil-layer);
+  background: var(--shine), var(--lens);
   box-shadow: var(--rim);
 }
+.tab .active {
+  box-shadow: var(--rim), 0 3px 10px -3px var(--shadow);
+}
 .tab .active::after {
-  left: 38%;
-  right: 38%;
+  left: 40%;
+  right: 40%;
+  bottom: 1px;
   height: 3px;
+}
+/* Вкладка стала капсулой: полосы и линия группы не заходят на её края. */
+.tab .viz {
+  left: 9px;
+  width: calc(100% - 18px);
+}
+.tab.grouped .body::after {
+  left: 17px;
+  right: 17px;
+}
+#address-view .insecure,
+#zoom {
+  background: var(--veil-layer);
 }
 #top .field {
   background: var(--veil-layer);
@@ -162,22 +188,23 @@ body:has(> #top > #sections) {
 .pop {
   background: var(--shine), var(--pop);
   box-shadow: var(--rim), var(--lift);
+  animation:
+    appear 0.14s ease-out,
+    grow 0.46s var(--spring);
   transition:
     background-color 0.12s,
     opacity 0.15s,
     transform 0.15s;
 }
+::-webkit-scrollbar-thumb {
+  background-color: var(--track);
+}
+.pop::-webkit-scrollbar-track {
+  margin: 22px 0;
+}
 .lit .pop {
   background: var(--shine), var(--glass-tint);
   backdrop-filter: var(--glass-filter);
-}
-
-/* Человек попросил Windows убрать прозрачность. */
-@media (prefers-reduced-transparency: reduce) {
-  :root {
-    --glass-tint: var(--surface);
-    --glass-filter: none;
-  }
 }
 
 /* Страница Nova Search: весь фон стеклянный, поэтому карточки и шапка лежат слоями поверх него. */
@@ -189,4 +216,99 @@ body:has(#kinds) > #top {
 body:has(#kinds) .card {
   background: var(--veil-layer);
   box-shadow: var(--rim);
+}
+
+/* ---------- Пружины ---------- */
+
+/* Меню вырастает из своей кнопки. */
+@keyframes grow {
+  from {
+    transform: scale(0.88);
+  }
+}
+.tab,
+#new-tab,
+.chip-group {
+  transition: transform 0.46s var(--spring);
+}
+.tab .body {
+  transition:
+    opacity 0.2s var(--ease),
+    transform 0.46s var(--spring);
+}
+.tab.leave .body {
+  transition-duration: 0.2s;
+  transition-timing-function: var(--ease);
+}
+.ib::before {
+  transition:
+    opacity 0.18s,
+    transform 0.4s var(--spring);
+}
+.ib svg.i,
+.btn,
+.level,
+.site .face,
+.tile .thumb {
+  transition: transform 0.42s var(--spring);
+}
+/* Нажатое сразу поддаётся, а отпущенное пружинит обратно. */
+.ib:active svg.i,
+.btn:active,
+.level:active,
+.site .open:active .face,
+.pop .tile:active {
+  transition-duration: 0.1s;
+}
+.btn:active {
+  transform: scale(0.94);
+}
+.level:active {
+  transform: scale(0.97);
+}
+.pop .tile {
+  transition: transform 0.42s var(--spring);
+}
+.pop .tile:active {
+  transform: scale(0.94);
+}
+dialog[open] {
+  animation:
+    appear 0.16s ease-out,
+    grow 0.46s var(--spring);
+}
+#customize-panel {
+  transform-origin: 100% 100%;
+  animation:
+    appear 0.16s ease-out,
+    grow 0.5s var(--spring);
+}
+
+/* Переключатель как в iOS: белая круглая ручка почти во всю высоту. */
+.switch {
+  width: 46px;
+  height: 27px;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, #fff 18%, transparent);
+}
+.switch::after,
+.switch[aria-checked='true']::after {
+  left: 2px;
+  top: 2px;
+  width: 23px;
+  height: 23px;
+  background: #fff;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.3), 0 0 0 0.5px rgb(0 0 0 / 0.14);
+  transition: transform 0.42s var(--spring);
+}
+.switch[aria-checked='true']::after {
+  transform: translateX(19px);
+}
+.slider input::-webkit-slider-thumb {
+  width: 22px;
+  height: 22px;
+  margin-top: -8px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 7px rgb(0 0 0 / 0.32), 0 0 0 0.5px rgb(0 0 0 / 0.14);
 }

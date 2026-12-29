@@ -53,6 +53,7 @@ const DEFAULTS: Settings = {
   animations: true,
   splash: true,
   ownMotion: false,
+  ownGlass: false,
   restoreTabs: false,
   tiles: true,
   askDownloadPath: false,
@@ -172,7 +173,7 @@ function revive(raw: unknown, defaults: Settings): Settings {
   for (const k of ['searchEngine', 'spareEngine', 'homeUrl', 'theme', 'novaSearch'] as const) {
     if (typeof raw[k] === 'string') out[k] = raw[k];
   }
-  for (const k of ['animations', 'splash', 'ownMotion', 'restoreTabs', 'tiles', 'askDownloadPath', 'searchHints', 'saveSearches', 'savePasswords', 'fillPasswords', 'darkenSites'] as const) {
+  for (const k of ['animations', 'splash', 'ownMotion', 'ownGlass', 'restoreTabs', 'tiles', 'askDownloadPath', 'searchHints', 'saveSearches', 'savePasswords', 'fillPasswords', 'darkenSites'] as const) {
     if (typeof raw[k] === 'boolean') out[k] = raw[k];
   }
   return out;

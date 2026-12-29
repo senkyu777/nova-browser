@@ -73,6 +73,8 @@ export interface Settings {
   splash: boolean;
   /** Показывать анимации Nova, даже если в Windows они выключены. */
   ownMotion: boolean;
+  /** Прозрачное стекло, даже если в Windows прозрачность выключена. */
+  ownGlass: boolean;
   /** Открывать при запуске вкладки прошлого раза. */
   restoreTabs: boolean;
   /** Показывать на главной плитки частых сайтов. */

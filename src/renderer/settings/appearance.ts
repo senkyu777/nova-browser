@@ -121,9 +121,18 @@ function glassSliders(page: Page): HTMLElement {
         void call('update', { glass: now });
       },
     );
+  const flat = matchMedia('(prefers-reduced-transparency: reduce)').matches;
+  const { ownGlass } = page.view.settings;
+  const label = 'Прозрачное стекло, даже если в Windows прозрачность выключена';
+  const own =
+    flat || ownGlass
+      ? group(row(label, 'Только в самой Nova. Под вкладками вместо рабочего стола будет мягкий свет в цвет темы.', toggle(ownGlass, label, (on) => void call('update', { ownGlass: on }))))
+      : null;
+  if (flat && !ownGlass) return h('div', {}, own, note('В Windows выключены «Эффекты прозрачности», поэтому стекло сейчас сплошное.', true));
   return h(
     'div',
     { class: 'sliders' },
+    own,
     one('clear', 'Прозрачность', '%'),
     one('blur', 'Размытие', ''),
     note('Самое прозрачное стекло всё равно немного затемняет или осветляет фон: так текст читается на любой картинке.'),
