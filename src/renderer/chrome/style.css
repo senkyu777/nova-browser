@@ -919,6 +919,7 @@ body {
 #proxy-pop,
 #keys-pop,
 #ext-pop,
+#login-pop,
 #prompt {
   top: 88px;
   width: 372px;
@@ -985,6 +986,32 @@ body {
   margin: 14px 12px 8px;
 }
 #prompt .actions .btn {
+  flex: 1;
+}
+
+#login-pop {
+  width: 340px;
+}
+#login-pop h2 {
+  margin: 8px 12px 6px;
+  font: 600 16px/1.35 var(--font-display);
+  overflow-wrap: anywhere;
+}
+#login-pop p {
+  margin: 0 12px 8px;
+  font-size: 13px;
+}
+#login-pop form {
+  display: grid;
+  gap: 8px;
+  margin: 10px 12px 8px;
+}
+#login-pop .actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+#login-pop .btn {
   flex: 1;
 }
 

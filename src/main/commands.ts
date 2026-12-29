@@ -245,6 +245,14 @@ export function attachShortcuts(b: Browser, wc: WebContents): void {
   });
 }
 
+/** Esc на странице останавливает её загрузку. Сама страница нажатие тоже получает. */
+export function attachStop(tab: Tab): void {
+  const { wc } = tab;
+  wc.on('before-input-event', (_e, i) => {
+    if (i.type === 'keyDown' && i.key === 'Escape' && !i.control && !i.alt && !i.shift && !i.meta && wc.isLoadingMainFrame()) wc.stop();
+  });
+}
+
 export function attachContextMenu(b: Browser, tab: Tab): void {
   tab.wc.on('context-menu', (_e, p) => {
     const { wc } = tab;

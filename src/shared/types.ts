@@ -66,6 +66,10 @@ export interface Settings {
   homeUrl: string;
   animations: boolean;
   splash: boolean;
+  /** Открывать при запуске вкладки прошлого раза. */
+  restoreTabs: boolean;
+  /** Показывать на главной плитки частых сайтов. */
+  tiles: boolean;
   askDownloadPath: boolean;
   /** Через сколько минут усыплять вкладку, 0: никогда. */
   sleepAfter: number;
@@ -333,6 +337,8 @@ export interface SettingsView {
   level: LevelName | 'custom';
   engines: SearchEngine[];
   searches: SearchRecord[];
+  /** Сколько плиток убрано с главной страницы. */
+  hiddenSites: number;
   safeBrowsing: SafeBrowsingStatus;
   /** Сохранён ли ключ Gemini. Сам ключ в интерфейс не передаётся. */
   geminiKey: boolean;
@@ -425,6 +431,15 @@ export interface PermissionPrompt {
   detail: string | null;
 }
 
+/** Сайт просит логин и пароль через окно браузера. */
+export interface SiteLoginPrompt {
+  id: number;
+  site: string;
+  secure: boolean;
+  /** Прошлый пароль не подошёл. */
+  again: boolean;
+}
+
 /** Состояние, по которому рисуется верхняя панель. */
 export interface UiState {
   tabs: TabInfo[];
@@ -457,6 +472,7 @@ export interface UiState {
   siteExceptions: SiteFeature[];
   safeBrowsingReady: boolean;
   prompt: PermissionPrompt | null;
+  siteLogin: SiteLoginPrompt | null;
   popup: { site: string; url: string } | null;
   find: { active: number; total: number } | null;
   downloads: { active: number; progress: number };
@@ -482,6 +498,14 @@ export interface Suggestion {
   value: string;
 }
 
+/** Плитка на главной странице. */
+export interface TopSite {
+  /** Имя сайта без www, по нему плитку можно убрать. */
+  name: string;
+  url: string;
+  icon: string | null;
+}
+
 /** Настройки, нужные внутренним страницам для оформления. */
 export interface PagePrefs {
   animations: boolean;
@@ -489,6 +513,7 @@ export interface PagePrefs {
   engine: string;
   proxyReady: boolean;
   background: Background;
+  tiles: boolean;
   /** Сверху ещё идёт заставка: главная страница появится вслед за ней. */
   splash: boolean;
   /** Включён стиль Glass: под содержимым внутренних страниц виден фон. */

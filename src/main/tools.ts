@@ -1,42 +1,88 @@
-import { ClipboardItem, app, clipboard, type WebContents } from 'electron';
+import { ClipboardItem, app, clipboard, nativeImage, type WebContents } from 'electron';
 import { writeFile } from 'node:fs/promises';
 import { errorTarget, hostOf, isReaderPage, readerPageUrl } from './address';
 import type { Browser } from './browser';
 import { displayUrl } from './commands';
 import { PROBE_WORLD, type Tab } from './tabs';
 
-/** Больше этого по одной стороне видеокарта картинку не рисует. */
+/** Больше этого по одной стороне видеокарта картинку не рисует: длинная страница снимается полосами. */
 const MAX_SIDE = 16_384;
+const STRIP = 8192;
+/** Предел готового снимка в точках, это около 250 МБ памяти. */
+const MAX_PIXELS = 64_000_000;
 const MAX_HTML = 12 * 1024 * 1024;
 const ARTICLES = 20;
 
 // ---------- Снимок страницы ----------
 
-async function wholePage(wc: WebContents): Promise<{ png: Buffer; cut: boolean }> {
+async function debugging<T>(wc: WebContents, run: (cdp: Electron.Debugger) => Promise<T>): Promise<T> {
   const { debugger: cdp } = wc;
   const own = !cdp.isAttached();
   if (own) cdp.attach('1.3');
   try {
-    const { cssContentSize: size } = (await cdp.sendCommand('Page.getLayoutMetrics')) as {
-      cssContentSize: { width: number; height: number };
-    };
-    const ratio = Number(await wc.executeJavaScriptInIsolatedWorld(PROBE_WORLD, [{ code: 'devicePixelRatio' }])) || 1;
-    const limit = Math.floor(MAX_SIDE / ratio);
-    const { data } = (await cdp.sendCommand('Page.captureScreenshot', {
-      format: 'png',
-      captureBeyondViewport: true,
-      clip: { x: 0, y: 0, width: Math.min(size.width, limit), height: Math.min(size.height, limit), scale: 1 },
-    })) as { data: string };
-    return { png: Buffer.from(data, 'base64'), cut: size.height > limit };
+    return await run(cdp);
   } finally {
     if (own && cdp.isAttached()) cdp.detach();
   }
 }
 
+/** Когда окно Nova закрыто другими, обычный снимок не получается: тогда кадр рисует отладчик. */
+async function visiblePart(wc: WebContents): Promise<Buffer> {
+  const image = await wc.capturePage().catch(() => null);
+  if (image && !image.isEmpty()) return image.toPNG();
+  return debugging(wc, async (cdp) => {
+    const { data } = (await cdp.sendCommand('Page.captureScreenshot', { format: 'png' })) as { data: string };
+    return Buffer.from(data, 'base64');
+  });
+}
+
+function wholePage(wc: WebContents): Promise<{ png: Buffer; cut: boolean }> {
+  return debugging(wc, async (cdp) => {
+    const { cssContentSize: size } = (await cdp.sendCommand('Page.getLayoutMetrics')) as {
+      cssContentSize: { width: number; height: number };
+    };
+    const ratio = Number(await wc.executeJavaScriptInIsolatedWorld(PROBE_WORLD, [{ code: 'devicePixelRatio' }])) || 1;
+    const limit = Math.floor(MAX_SIDE / ratio);
+    const width = Math.min(size.width, limit);
+    const shoot = async (y: number, height: number): Promise<Buffer> => {
+      const { data } = (await cdp.sendCommand('Page.captureScreenshot', {
+        format: 'png',
+        captureBeyondViewport: true,
+        clip: { x: 0, y, width, height, scale: 1 },
+      })) as { data: string };
+      return Buffer.from(data, 'base64');
+    };
+    if (size.height <= limit) return { png: await shoot(0, size.height), cut: false };
+
+    const most = Math.floor(MAX_PIXELS / (width * ratio * ratio));
+    const height = Math.min(size.height, most);
+    const step = Math.floor(STRIP / ratio);
+    const strips: Buffer[] = [];
+    let [wide, tall] = [0, 0];
+    for (let y = 0; y < height; y += step) {
+      const strip = nativeImage.createFromBuffer(await shoot(y, Math.min(step, height - y)));
+      const { width: w, height: h } = strip.getSize();
+      wide ||= w;
+      if (w !== wide || !h) throw new Error('Полосы снимка разной ширины');
+      strips.push(strip.toBitmap());
+      tall += h;
+    }
+    const png = nativeImage.createFromBitmap(Buffer.concat(strips), { width: wide, height: tall }).toPNG();
+    return { png, cut: size.height > most };
+  });
+}
+
 export async function screenshot(b: Browser, tab: Tab, full: boolean): Promise<void> {
+  let shot: { png: Buffer; cut: boolean };
   try {
-    const { png, cut } = full ? await wholePage(tab.wc) : { png: (await tab.wc.capturePage()).toPNG(), cut: false };
-    if (!png.length) throw new Error('Пустой снимок');
+    shot = full ? await wholePage(tab.wc) : { png: await visiblePart(tab.wc), cut: false };
+    if (!shot.png.length) throw new Error('Пустой снимок');
+  } catch (e) {
+    console.error('Снимок страницы:', e);
+    return b.say('Не удалось сделать снимок этой страницы. Попробуйте ещё раз');
+  }
+  try {
+    const { png, cut } = shot;
     const url = displayUrl(tab.wc.getURL());
     const now = new Date();
     const two = (n: number): string => String(n).padStart(2, '0');
@@ -50,8 +96,8 @@ export async function screenshot(b: Browser, tab: Tab, full: boolean): Promise<v
     await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(png)], { type: 'image/png' }) })]).catch(() => {});
     b.say(cut ? 'Снимок сохранён и скопирован. Страница очень длинная, вошло только начало' : 'Снимок сохранён в «Загрузки» и скопирован', path);
   } catch (e) {
-    console.error('Снимок страницы:', e);
-    b.say(`Не удалось сделать снимок. Проверьте, есть ли место в папке ${app.getPath('downloads')}`);
+    console.error('Запись снимка:', e);
+    b.say(`Не удалось сохранить снимок. Проверьте, есть ли место в папке ${app.getPath('downloads')}`);
   }
 }
 

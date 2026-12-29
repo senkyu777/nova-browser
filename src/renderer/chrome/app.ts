@@ -6,7 +6,7 @@ import { pauseWhenHidden, still } from '../shared/motion';
 import { AddressBar } from './address';
 import { call, command, listen } from './api';
 import { Palette, type PaletteMode } from './palette';
-import { Popovers, renderActions, renderAsk, renderExtensions, renderGroup, renderKeys, renderMenu, renderPrompt, renderProxy, renderSite } from './popovers';
+import { Popovers, renderActions, renderAsk, renderExtensions, renderGroup, renderKeys, renderMenu, renderPrompt, renderProxy, renderSite, renderSiteLogin } from './popovers';
 import { playSplash, prepareSplash, skipSplash } from './splash';
 import { TabStrip } from './tabstrip';
 
@@ -25,6 +25,7 @@ const reload = $('#reload');
 const bar = $('#bar');
 let state: UiState | null = null;
 let shownPrompt = 0;
+let shownLogin = 0;
 let shownAsk = '';
 let barKind = '';
 
@@ -90,6 +91,7 @@ pops.onClose = (name) => {
   // Закрытый без ответа запрос означает отказ.
   if (name === 'prompt' && state?.prompt) void call('answer', state.prompt.id, false, false);
   if (name === 'ask-pop' && state?.ask) void call('ask', state.ask.id, false);
+  if (name === 'login-pop' && state?.siteLogin) void call('siteLogin', state.siteLogin.id);
 };
 
 // ---------- Полоса: поиск по странице и всплывающие окна ----------
@@ -232,6 +234,17 @@ function render(s: UiState): void {
     return;
   }
   if (pops.current === 'ask-pop') pops.close();
+  if (s.siteLogin) {
+    if (s.siteLogin.id !== shownLogin) {
+      shownLogin = s.siteLogin.id;
+      pops.open('login-pop');
+      renderSiteLogin(s.siteLogin, shield);
+    }
+    return;
+  }
+  // Вопрос остаётся за вкладкой: вернётся вместе с ней.
+  shownLogin = 0;
+  if (pops.current === 'login-pop') pops.close();
   if (s.prompt && s.prompt.id !== shownPrompt) {
     shownPrompt = s.prompt.id;
     pops.open('prompt');

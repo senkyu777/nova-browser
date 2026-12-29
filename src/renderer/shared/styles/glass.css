@@ -72,6 +72,11 @@ dialog,
   }
 }
 
+.site .face {
+  background: var(--shine), var(--glass-tint);
+  box-shadow: var(--rim), 0 6px 18px var(--shadow);
+}
+
 /* Слои на стекле: лёгкая прозрачная краска без второго размытия. */
 .group,
 .level,

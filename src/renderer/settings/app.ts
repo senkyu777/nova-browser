@@ -285,7 +285,7 @@ const update = async (patch: object, key: 'home' | null = null): Promise<void> =
 };
 
 const flag = (
-  key: 'animations' | 'splash' | 'askDownloadPath' | 'saveSearches',
+  key: 'animations' | 'splash' | 'restoreTabs' | 'tiles' | 'askDownloadPath' | 'saveSearches',
   title: string,
   hint: string,
 ): HTMLElement => row(title, hint, toggle(view.settings[key], title, (on) => void update({ [key]: on })));
@@ -469,6 +469,10 @@ function general(): Child[] {
         row('Домашняя страница', 'Открывается в новой вкладке и по кнопке «Домой». Пустое поле: главная страница Nova.', h('span')),
         field(s.homeUrl, 'Главная страница Nova', 'Домашняя страница', (v) => void update({ homeUrl: v }, 'home')),
         note(notes.home, true),
+        flag('tiles', 'Плитки частых сайтов', 'До восьми сайтов под строкой поиска. Считаются по истории на этом компьютере.'),
+        view.hiddenSites && s.tiles
+          ? row('Убранные плитки', `Сайтов: ${view.hiddenSites}.`, h('button', { class: 'btn', onclick: () => void call('restoreSites') }, 'Вернуть'))
+          : null,
       ),
     ),
     section(
@@ -476,6 +480,7 @@ function general(): Child[] {
       h(
         'div',
         { class: 'group' },
+        flag('restoreTabs', 'Открывать прошлые вкладки при запуске', 'Вместе с группами. Пока это включено, список открытых вкладок хранится на диске.'),
         row(
           'Усыплять неактивные вкладки',
           'Страница выгружается из памяти и загружается снова, когда вы к ней вернётесь. Вкладки со звуком, набранным текстом, камерой или микрофоном не засыпают.',

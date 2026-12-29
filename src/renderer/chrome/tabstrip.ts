@@ -10,6 +10,11 @@ const NARROW = 74;
 const LEAVE_MS = 200;
 /** Столько вкладки едут на место, столько же в style.css. */
 const MOVE_MS = 240;
+/** Вкладка у края полосы прокручивает её: ширина края и наибольший шаг за кадр. */
+const EDGE = 48;
+const EDGE_STEP = 14;
+/** После закрытия крестиком ширина вкладок не меняется, пока мышь не ушла. Как часто это проверять. */
+const HOLD_MS = 1500;
 const DRAG_START = 5;
 const CHIP_GAP = 6;
 
@@ -38,12 +43,15 @@ export class TabStrip {
   private readonly left = new Map<number, number>();
   private width = MAX_WIDTH;
   private activeId = 0;
-  private drag: { id: number; startX: number; offset: number; moved: boolean } | null = null;
+  private drag: { id: number; startX: number; scroll: number; x: number; offset: number; moved: boolean } | null = null;
+  /** Следующий крестик остаётся под мышью: вкладки пока не расширяются. */
+  private hold: number | null = null;
   /** Вкладку отпустили, но браузер ещё не подтвердил новый порядок. */
   private dropped = false;
 
   constructor() {
     new ResizeObserver(() => this.layout(false)).observe(this.box);
+    this.box.addEventListener('pointerleave', () => this.release());
     this.box.addEventListener('wheel', (e) => (this.box.scrollLeft += e.deltaY || e.deltaX), { passive: true });
   }
 
@@ -123,7 +131,11 @@ export class TabStrip {
       { class: 'tab', role: 'tab', 'data-id': id },
       h('div', { class: 'body' }, h('span', { class: 'active' }), h('span', { class: 'hover' }), h('span', { class: 'aura' }), ico, title, sound, close),
     );
-    close.addEventListener('click', () => command('close-tab', id));
+    close.addEventListener('click', (e) => {
+      // detail 0: нажали с клавиатуры. У последней вкладки справа держать нечего.
+      if (e.detail && this.order.at(-1) !== id) this.keepWidth();
+      command('close-tab', id);
+    });
     sound.addEventListener('click', () => {
       void call('activate', id).then(() => command('mute'));
     });
@@ -135,7 +147,7 @@ export class TabStrip {
       if (e.button !== 0 || (e.target as Element).closest('button')) return;
       void call('activate', id);
       root.setPointerCapture(e.pointerId);
-      this.drag = { id, startX: e.clientX, offset: this.left.get(id) ?? 0, moved: false };
+      this.drag = { id, startX: e.clientX, scroll: this.box.scrollLeft, x: e.clientX, offset: this.left.get(id) ?? 0, moved: false };
     });
     root.addEventListener('pointermove', (e) => this.onDrag(e, root));
     root.addEventListener('pointerup', () => this.endDrag(root));
@@ -174,6 +186,23 @@ export class TabStrip {
     setTimeout(() => view.root.remove(), LEAVE_MS);
   }
 
+  private keepWidth(): void {
+    if (this.hold) clearTimeout(this.hold);
+    // Над областью, за которую тянут окно, страница не видит мышь, поэтому проверяем сами.
+    this.hold = window.setTimeout(() => {
+      this.hold = null;
+      if (this.box.matches(':hover')) this.keepWidth();
+      else this.layout(true);
+    }, HOLD_MS);
+  }
+
+  private release(): void {
+    if (!this.hold) return;
+    clearTimeout(this.hold);
+    this.hold = null;
+    this.layout(true);
+  }
+
   private folded(id: number): boolean {
     return this.groups.get(this.groupOf.get(id) ?? 0)?.collapsed ?? false;
   }
@@ -185,7 +214,8 @@ export class TabStrip {
     const chips = [...chipWidth.values()].reduce((a, b) => a + b, 0);
     const count = Math.max(1, this.order.filter((id) => !this.folded(id)).length);
     const before = this.width;
-    this.width = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.floor((room - chips) / count)));
+    const fits = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.floor((room - chips) / count)));
+    this.width = this.hold ? Math.min(before, fits) : fits;
     const resized = animate && before !== this.width && !still();
 
     const dragged = this.drag?.moved ? this.drag.id : 0;
@@ -253,12 +283,29 @@ export class TabStrip {
   private onDrag(e: PointerEvent, root: HTMLElement): void {
     const d = this.drag;
     if (!d) return;
-    const delta = e.clientX - d.startX;
+    d.x = e.clientX;
     if (!d.moved) {
-      if (Math.abs(delta) < DRAG_START) return;
+      if (Math.abs(d.x - d.startX) < DRAG_START) return;
       d.moved = true;
       root.classList.add('dragging');
+      this.creep(d, root);
     }
+    this.follow(d, root);
+  }
+
+  /** Пока вкладку держат у края, полоса едет дальше. */
+  private creep(d: NonNullable<TabStrip['drag']>, root: HTMLElement): void {
+    if (this.drag !== d) return;
+    const { left, right } = this.box.getBoundingClientRect();
+    const over = d.x < left + EDGE ? d.x - left - EDGE : Math.max(0, d.x - right + EDGE);
+    const was = this.box.scrollLeft;
+    if (over) this.box.scrollLeft += Math.max(-1, Math.min(1, over / EDGE)) * EDGE_STEP;
+    if (this.box.scrollLeft !== was) this.follow(d, root);
+    requestAnimationFrame(() => this.creep(d, root));
+  }
+
+  private follow(d: NonNullable<TabStrip['drag']>, root: HTMLElement): void {
+    const delta = d.x - d.startX + this.box.scrollLeft - d.scroll;
     const others = this.order.filter((id) => id !== d.id);
     const last = others.at(-1);
     const end = last === undefined ? 0 : Math.max(this.left.get(last)! + (this.folded(last) ? 0 : this.width), this.left.get(d.id)!);

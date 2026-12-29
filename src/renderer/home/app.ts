@@ -3,6 +3,7 @@ import { Backdrop, middle } from '../shared/backdrop';
 import { $, mountIcons } from '../shared/dom';
 import { call, onChange, watchPrefs } from '../shared/page';
 import { Customize } from './customize';
+import { Sites } from './sites';
 import { Sky } from './sky';
 import { Suggest } from './suggest';
 
@@ -45,6 +46,8 @@ async function legible(b: Background): Promise<void> {
 }
 
 const customize = new Customize(show);
+const sites = new Sites();
+let tiles = false;
 
 /**
  * Заголовок, поиск и кнопка появляются по очереди. Под заставкой они ждут, пока она не начнёт таять,
@@ -58,6 +61,7 @@ const reveal = (): void => {
 };
 onChange((topic) => {
   if (topic === 'reveal') reveal();
+  if (topic === 'sites') void sites.load(tiles);
 });
 
 watchPrefs((prefs) => {
@@ -65,6 +69,8 @@ watchPrefs((prefs) => {
     stage.add('after-splash', 'wait');
     setTimeout(reveal, 3000);
   }
+  tiles = prefs.tiles;
+  void sites.load(tiles);
   sky.setEnabled(prefs.animations);
   query.placeholder = `Искать в ${prefs.engine} или ввести адрес`;
   show(prefs.background);

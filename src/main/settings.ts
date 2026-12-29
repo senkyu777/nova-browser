@@ -47,6 +47,8 @@ const DEFAULTS: Settings = {
   homeUrl: '',
   animations: true,
   splash: true,
+  restoreTabs: false,
+  tiles: true,
   askDownloadPath: false,
   sleepAfter: 30,
   savePasswords: true,
@@ -67,6 +69,7 @@ export const SYNCED_SETTINGS = [
   'homeUrl',
   'animations',
   'splash',
+  'tiles',
   'askDownloadPath',
   'sleepAfter',
   'savePasswords',
@@ -158,7 +161,7 @@ function revive(raw: unknown, defaults: Settings): Settings {
   for (const k of ['searchEngine', 'homeUrl', 'theme', 'novaSearch'] as const) {
     if (typeof raw[k] === 'string') out[k] = raw[k];
   }
-  for (const k of ['animations', 'splash', 'askDownloadPath', 'saveSearches', 'savePasswords', 'fillPasswords', 'darkenSites'] as const) {
+  for (const k of ['animations', 'splash', 'restoreTabs', 'tiles', 'askDownloadPath', 'saveSearches', 'savePasswords', 'fillPasswords', 'darkenSites'] as const) {
     if (typeof raw[k] === 'boolean') out[k] = raw[k];
   }
   return out;

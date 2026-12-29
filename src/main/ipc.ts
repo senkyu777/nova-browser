@@ -93,6 +93,11 @@ export function installIpc(b: Browser): void {
     forgetSearch: (q) => b.searches.remove(str(q)),
     focusPage: () => b.shell.focusPage(),
     answer: (id, allow, remember) => b.tabs.answer(num(id), allow === true, remember === true),
+    siteLogin: (id, username, password) => {
+      if (typeof username === 'string') b.siteLogin.answer(num(id), str(username), str(password));
+      else b.siteLogin.answer(num(id));
+      b.shell.focusPage();
+    },
     exception: (feature, disabled) => {
       const tab = b.tabs.active;
       if (!tab) return;
@@ -180,6 +185,7 @@ export function installIpc(b: Browser): void {
     level: levelOf(b.settings.data.protection),
     engines: ENGINES,
     searches: b.searches.list(),
+    hiddenSites: b.topSites.hidden,
     safeBrowsing: b.safeBrowsing.status,
     geminiKey: b.assistant.hasKey,
     account: b.account.view(),
@@ -207,6 +213,9 @@ export function installIpc(b: Browser): void {
 
   const pages: Record<string, Record<string, Handler>> = {
     home: {
+      sites: () => b.topSites.list(),
+      hideSite: (_t, name: string) => b.topSites.hide(str(name)),
+      open: (tab, url: string, newTab: boolean) => open(tab, url, newTab === true),
       navigate: (tab, text: string) => b.navigate(tab, str(text)),
       suggest: (_t, text: string) => b.suggest(str(text)),
       forgetSearch: (_t, q: string) => b.searches.remove(str(q)),
@@ -426,6 +435,7 @@ export function installIpc(b: Browser): void {
         ),
       safeBrowsingKey: (_t, key: string) => b.safeBrowsing.setKey(str(key)),
       updateFilters: () => b.adblock.load(),
+      restoreSites: () => b.topSites.restore(),
       clearData: async (_t, what: string) => {
         if (what === 'history') b.history.clear();
         if (what === 'searches') b.searches.clear();

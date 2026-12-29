@@ -6,14 +6,14 @@ import { Account } from './cloud/account';
 import { Appearance } from './appearance';
 import { HomeBackground } from './background';
 import { engineOf, hostOf, isErrorPage, isReaderPage, searchUrl, toUrl } from './address';
-import { attachContextMenu, attachShortcuts, displayUrl } from './commands';
+import { attachContextMenu, attachShortcuts, attachStop, displayUrl } from './commands';
 import { DarkSites } from './dark-sites';
 import { Downloads } from './downloads';
 import { Extensions } from './extensions/manager';
 import { serveStorePage } from './extensions/store-page';
 import { Importer } from './import';
 import { installIpc } from './ipc';
-import { BookmarkStore, HistoryStore, SearchStore, localSuggestions } from './library';
+import { BookmarkStore, HistoryStore, SearchStore, TopSites, localSuggestions } from './library';
 import { join } from 'node:path';
 import { NovaSearch } from './nova-search';
 import { Passwords } from './passwords';
@@ -23,6 +23,7 @@ import { installPermissions } from './security/permissions';
 import { installRequestFilter } from './security/requests';
 import { SafeBrowsing } from './security/safe-browsing';
 import { ProxyManager, siteOf } from './proxy';
+import { SiteLogin } from './site-login';
 import { SecretStore } from './secrets';
 import { SettingsStore } from './settings';
 import { ThemeAssistant } from './theme-ai';
@@ -52,6 +53,7 @@ export class Browser {
   readonly history = new HistoryStore();
   readonly bookmarks = new BookmarkStore();
   readonly searches = new SearchStore();
+  readonly topSites = new TopSites(this.history);
   readonly safeBrowsing = new SafeBrowsing(this.service);
   readonly adblock = new Adblock(this.settings, this.service);
   readonly novaSearch = new NovaSearch(this.service, this.settings);
@@ -61,6 +63,7 @@ export class Browser {
   private readonly updater = session.fromPartition('electron-updater', { cache: false });
   readonly updates = new Updates(() => saveTabs(this.tabs.snapshot()));
   readonly proxy = new ProxyManager(this.web, this.exits, [this.service, this.updater], this.settings, this.secrets, this.tabs);
+  readonly siteLogin = new SiteLogin(this.tabs);
   readonly passwords = new Passwords(this.secrets, this.settings, this.tabs);
   readonly importer = new Importer(this.bookmarks, this.history, this.passwords);
   readonly darkSites = new DarkSites(this.settings, this.appearance, this.tabs);
@@ -104,6 +107,7 @@ export class Browser {
 
     this.tabs.on('attach', (tab) => {
       attachShortcuts(this, tab.wc);
+      attachStop(tab);
       // Под заставкой клавиатура уже у страницы: нажатие пропускает заставку, а буква попадает в поиск.
       tab.wc.on('before-input-event', (_e, i) => {
         if (this.shell.splashing && i.type === 'keyDown') this.sendPanel('skip');
@@ -136,6 +140,13 @@ export class Browser {
       this.sendPages('settings');
     });
     this.history.on('change', () => this.sendPages('history', 'history'));
+    this.tabs.on('icon', (page, icon) => {
+      if (this.settings.data.tiles) this.topSites.setIcon(page, icon);
+    });
+    this.topSites.on('change', () => {
+      this.sendPages('sites', 'home');
+      this.sendPages('settings', 'settings');
+    });
     this.searches.on('change', () => this.sendPages('settings', 'settings'));
     this.bookmarks.on('change', () => {
       this.touch();
@@ -150,6 +161,11 @@ export class Browser {
       this.sendPages('settings', 'settings');
     });
     this.passwords.on('offer', () => this.touch());
+    this.siteLogin.on('change', () => {
+      const { active } = this.tabs;
+      if (active && this.siteLogin.view(active)) this.shell.focusPanel();
+      this.touch();
+    });
     this.account.on('change', () => this.sendPages('settings', 'settings'));
     this.updates.on('change', () => {
       this.touch();
@@ -277,6 +293,7 @@ export class Browser {
       siteExceptions: web ? this.settings.exceptionsFor(host) : [],
       safeBrowsingReady: this.safeBrowsing.status.hasKey,
       prompt: permissionPromptView(tab),
+      siteLogin: this.siteLogin.view(tab),
       popup: tab.popup,
       find: this.find,
       downloads: this.downloads.summary(),
@@ -300,6 +317,7 @@ export class Browser {
       engine: engineOf(data).name,
       proxyReady: this.proxy.exits.length > 0,
       background: data.background,
+      tiles: data.tiles,
       splash: this.shell.splashing,
       glass: data.style === 'glass',
     };

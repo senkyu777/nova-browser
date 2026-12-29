@@ -1,7 +1,7 @@
 import { Menu, app } from 'electron';
 import { Browser } from './browser';
 import { registerNovaScheme } from './protocol';
-import { takeTabs } from './restart';
+import { keepTabs, takeTabs } from './restart';
 import { flushStores } from './store';
 
 // Отдельный профиль для разработки и проверок, только в несобранной версии.
@@ -46,13 +46,18 @@ if (!app.requestSingleInstanceLock()) {
     for (const exit of browser.proxy.exits) if (exit !== 'tor') await browser.extensions.openExit(exit);
     await browser.extensions.start();
 
-    shell.win.on('close', () => flushStores());
+
     shell.win.on('closed', () => tabs.dispose());
 
     const url = urlFromArgs(process.argv);
     const saved = takeTabs();
     const restored = saved !== null && tabs.restore(saved);
     if (url || !restored) tabs.create(url ? { url } : {});
+    const kept = keepTabs(tabs, browser.settings);
+    shell.win.on('close', () => {
+      kept.flush();
+      flushStores();
+    });
     shell.layout();
     await shell.panel.webContents.loadURL('nova://chrome/');
     await shell.showWhenPainted();

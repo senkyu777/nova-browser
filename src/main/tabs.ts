@@ -128,6 +128,8 @@ export interface CreateOptions {
 type TabEvents = {
   /** Изменилось то, что показывает верхняя панель. */
   change: [];
+  /** Загружен значок страницы: её адрес и сам значок. */
+  icon: [string, string | null];
   created: [Tab];
   activated: [Tab];
   removed: [Tab];
@@ -315,7 +317,7 @@ export class TabManager extends EventEmitter<TabEvents> {
     return this.list[Math.min(index, this.list.length - 1)]!;
   }
 
-  // ---------- Перезапуск после обновления ----------
+  // ---------- Перезапуск ----------
 
   snapshot(): SavedTabs {
     const tabs = this.list.map((tab, index) => {
@@ -666,7 +668,7 @@ export class TabManager extends EventEmitter<TabEvents> {
     tab.upgrade = { host, from, timer };
   }
 
-  private endUpgrade(tab: Tab): void {
+  endUpgrade(tab: Tab): void {
     if (tab.upgrade) clearTimeout(tab.upgrade.timer);
     tab.upgrade = null;
   }
@@ -891,6 +893,7 @@ export class TabManager extends EventEmitter<TabEvents> {
     }
     if (tab.wc.isDestroyed() || hostOf(tab.wc.getURL()) !== hostOf(page)) return;
     tab.favicon = icon;
+    this.emit('icon', page, icon);
     this.emit('change');
   }
 

@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import type { Bookmark, HistoryEntry, SearchRecord, Suggestion } from '../shared/types';
+import type { Bookmark, HistoryEntry, SearchRecord, Suggestion, TopSite } from '../shared/types';
 import { JsonStore, reviveArray } from './store';
 
 const HISTORY_LIMIT = 10_000;
@@ -90,6 +90,100 @@ export class HistoryStore extends EventEmitter<{ change: []; forget: [string[]];
       .filter((e) => !drop.has(e.url) && e.time >= before)
       .sort((a, b) => a.time - b.time)
       .slice(-HISTORY_LIMIT);
+    this.changed();
+  }
+
+  private changed(): void {
+    this.store.save();
+    this.emit('change');
+  }
+}
+
+const TILES = 8;
+const DAY = 86_400_000;
+/** Через столько дней посещение весит вдвое меньше. */
+const HALF_LIFE = 14 * DAY;
+const ICONS = 150;
+const ICON_SIZE = 48 * 1024;
+
+interface SiteData {
+  icons: Record<string, string>;
+  hidden: string[];
+}
+
+const nameOf = (url: string): string => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+};
+
+/** Частые сайты для главной страницы. Считаются по истории: удалили историю, исчезли и плитки. */
+export class TopSites extends EventEmitter<{ change: [] }> {
+  private readonly store = new JsonStore<SiteData>('sites', { icons: {}, hidden: [] }, (raw, defaults) => {
+    const { icons, hidden } = (raw ?? {}) as Partial<SiteData>;
+    return {
+      icons: typeof icons === 'object' && icons !== null && !Array.isArray(icons) ? icons : defaults.icons,
+      hidden: Array.isArray(hidden) ? hidden.filter((x) => typeof x === 'string') : defaults.hidden,
+    };
+  });
+
+  constructor(private readonly history: HistoryStore) {
+    super();
+    history.on('clear', () => {
+      this.store.data = { icons: {}, hidden: [] };
+      this.changed();
+    });
+    // Удалили последнюю запись о сайте: его значок тоже не нужен.
+    history.on('forget', () => {
+      const left = new Set(history.list('', Infinity).map((e) => nameOf(e.url)));
+      for (const name of Object.keys(this.store.data.icons)) if (!left.has(name)) delete this.store.data.icons[name];
+      this.changed();
+    });
+  }
+
+  get hidden(): number {
+    return this.store.data.hidden.length;
+  }
+
+  list(): TopSite[] {
+    const now = Date.now();
+    const found = new Map<string, { visits: number; score: number; url: string }>();
+    // Записи идут от новых к старым, поэтому адрес берётся из последнего посещения.
+    for (const e of this.history.list('', 3000)) {
+      const name = nameOf(e.url);
+      if (!name || this.store.data.hidden.includes(name)) continue;
+      const site = found.get(name) ?? { visits: 0, score: 0, url: `${new URL(e.url).origin}/` };
+      site.visits++;
+      site.score += 2 ** ((e.time - now) / HALF_LIFE);
+      found.set(name, site);
+    }
+    return [...found]
+      .filter(([, s]) => s.visits > 1)
+      .sort(([, a], [, b]) => b.score - a.score)
+      .slice(0, TILES)
+      .map(([name, s]) => ({ name, url: s.url, icon: this.store.data.icons[name] ?? null }));
+  }
+
+  setIcon(page: string, icon: string | null): void {
+    const name = nameOf(page);
+    const { icons } = this.store.data;
+    if (!name || !icon || icon.length > ICON_SIZE || icons[name] === icon) return;
+    delete icons[name];
+    icons[name] = icon;
+    const names = Object.keys(icons);
+    if (names.length > ICONS) delete icons[names[0]!];
+    this.store.save();
+  }
+
+  hide(name: string): void {
+    this.store.data.hidden = [...new Set([...this.store.data.hidden, name])];
+    this.changed();
+  }
+
+  restore(): void {
+    this.store.data.hidden = [];
     this.changed();
   }
 

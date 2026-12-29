@@ -1,6 +1,6 @@
 import { FEATURE_LABELS, LEVEL_LABELS, PERMISSION_LABELS, SITE_FEATURE_LABELS } from '../../shared/labels';
 import { EXIT_LABELS, PROXY_LABELS } from '../../shared/labels';
-import { GROUP_HUES, SITE_FEATURES, type ActionInfo, type AskInfo, type SiteFeature, type TabGroup, type UiState } from '../../shared/types';
+import { GROUP_HUES, SITE_FEATURES, type ActionInfo, type AskInfo, type SiteFeature, type SiteLoginPrompt, type TabGroup, type UiState } from '../../shared/types';
 import { $, h, icon, toggle, type IconName } from '../shared/dom';
 import { still } from '../shared/motion';
 import { call, command, listen } from './api';
@@ -17,7 +17,7 @@ interface PageShot {
 /** Столько меню тает, столько же в style.css (.pop). */
 const CLOSE_MS = 150;
 
-export type PopName = 'suggest' | 'menu' | 'site' | 'prompt' | 'proxy-pop' | 'keys-pop' | 'ext-pop' | 'ask-pop' | 'cmd-pop' | 'group-pop';
+export type PopName = 'login-pop' | 'suggest' | 'menu' | 'site' | 'prompt' | 'proxy-pop' | 'keys-pop' | 'ext-pop' | 'ask-pop' | 'cmd-pop' | 'group-pop';
 
 /**
  * Одновременно открыта одна панель. На это время верхний слой растягивается
@@ -38,7 +38,10 @@ export class Popovers {
     });
     addEventListener('animationend', () => this.fit());
     this.scrim.addEventListener('pointerdown', () => this.close());
-    addEventListener('blur', () => this.close());
+    // За логином и паролем для сайта можно сходить в другую программу: это окно ждёт.
+    addEventListener('blur', () => {
+      if (this.current !== 'login-pop') this.close();
+    });
     addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && this.current && this.current !== 'suggest') this.close();
     });
@@ -509,6 +512,40 @@ export function renderKeys(state: UiState, anchor: HTMLElement, pops: Popovers):
     h('button', { class: 'row', onclick: act(() => command('passwords')) }, icon('settings'), h('span', { class: 'grow' }, 'Все пароли')),
   );
   place(el, anchor);
+}
+
+// ---------- Вход на сайт через окно браузера ----------
+
+export function renderSiteLogin(p: SiteLoginPrompt, anchor: HTMLElement): void {
+  const el = $('#login-pop');
+  const field = (label: string, type: string): HTMLInputElement =>
+    h('input', { class: 'field', type, placeholder: label, 'aria-label': label, autocomplete: 'off', spellcheck: 'false' });
+  const name = field('Логин', 'text');
+  const password = field('Пароль', 'password');
+  el.replaceChildren(
+    h('h2', { id: 'login-title' }, `${p.site} просит войти`),
+    ...(p.again ? [h('p', { class: 'warn', role: 'alert' }, 'Логин или пароль не подошли.')] : []),
+    ...(p.secure ? [] : [h('p', { class: 'warn' }, 'Соединение не защищено: пароль увидит любой, кто наблюдает за сетью.')]),
+    h(
+      'form',
+      {
+        onsubmit: (e: Event) => {
+          e.preventDefault();
+          void call('siteLogin', p.id, name.value, password.value);
+        },
+      },
+      name,
+      password,
+      h(
+        'div',
+        { class: 'actions' },
+        h('button', { class: 'btn primary' }, 'Войти'),
+        h('button', { class: 'btn', type: 'button', onclick: () => void call('siteLogin', p.id) }, 'Отмена'),
+      ),
+    ),
+  );
+  place(el, anchor);
+  name.focus();
 }
 
 // ---------- Запрос разрешения ----------
