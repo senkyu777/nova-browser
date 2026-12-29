@@ -17,6 +17,9 @@ const feed = url
     ? ['-c.publish.provider=github', `-c.publish.owner=${owner}`, `-c.publish.repo=${repo}`]
     : [];
 if (!feed.length) console.log('Адрес обновлений не задан: эта сборка не будет обновляться сама.');
+// npm ci ставит только пакет Electron, сама программа скачивается отдельно. Если она уже есть, это ничего не делает.
+const electron = spawnSync(process.execPath, [join(root, 'node_modules/electron/install.js')], { stdio: 'inherit' });
+if (electron.status !== 0) process.exit(1);
 const cli = join(root, 'node_modules/electron-builder/cli.js');
 const args = [cli, '--win', 'nsis', '--publish', publish ? 'always' : 'never', ...feed];
 process.exit(spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit' }).status ?? 1);
