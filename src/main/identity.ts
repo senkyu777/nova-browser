@@ -1,4 +1,5 @@
 import { app, type Session } from 'electron';
+import { isSignIn } from './address';
 
 /**
  * Как Nova представляется сайтам. Строка User-Agent, заголовки Client Hints и то, что
@@ -11,6 +12,17 @@ export function cleanUserAgent(): void {
   app.userAgentFallback = app.userAgentFallback
     .replace(/\s(?:Electron|Nova|nova-browser)\/\S+/g, '')
     .replace(/Chrome\/[\d.]+/, `Chrome/${MAJOR}.0.0.0`);
+}
+
+/**
+ * На странице входа Google Nova называет себя: программе, которая назвалась просто Chrome, там отказывают.
+ * На остальных сайтах подписи нет, с ней не открывается WhatsApp. Подпись есть только в заголовке:
+ * setUserAgent посреди перехода отменяет его, и вход не открывается.
+ */
+export function withUserAgent(page: string, headers: Record<string, string>): Record<string, string> | null {
+  if (!isSignIn(page)) return null;
+  const rest = Object.entries(headers).filter(([name]) => name.toLowerCase() !== 'user-agent');
+  return { ...Object.fromEntries(rest), 'User-Agent': `${app.userAgentFallback} Nova/${app.getVersion()}` };
 }
 
 /** Список марок: имя и место лишней марки Chromium выбирает по номеру версии. */

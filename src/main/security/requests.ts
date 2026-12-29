@@ -1,7 +1,7 @@
 import type { Session, WebContents } from 'electron';
 import { getDomain } from 'tldts';
 import { errorTarget, hostOf, isLocalHost, isReaderPage } from '../address';
-import { withHints } from '../identity';
+import { withHints, withUserAgent } from '../identity';
 import type { ProxyManager } from '../proxy';
 import type { SettingsStore } from '../settings';
 import type { TabManager } from '../tabs';
@@ -103,8 +103,10 @@ export function installRequestFilter(
 
   webRequest.onBeforeSendHeaders((details, callback) => {
     const mainFrame = details.resourceType === 'mainFrame';
-    const full = mainFrame || details.resourceType === 'subFrame' ? withHints(details.url, details.requestHeaders) : null;
     const top = mainFrame ? '' : topUrlOf(details);
+    const signed = withUserAgent(top || details.url, details.requestHeaders);
+    const hinted = mainFrame || details.resourceType === 'subFrame' ? withHints(details.url, signed ?? details.requestHeaders) : null;
+    const full = hinted ?? signed;
     if (!isThirdParty(details.url, top) || !settings.isOn('cookies', hostOf(top))) {
       return callback(full ? { requestHeaders: full } : {});
     }
