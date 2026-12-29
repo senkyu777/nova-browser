@@ -1,4 +1,4 @@
-import { BaseWindow, WebContentsView, screen, type Session } from 'electron';
+import { BaseWindow, WebContentsView, screen, type Session, type WebContents } from 'electron';
 import { join } from 'node:path';
 import type { NativeLook } from './appearance';
 import { JsonStore } from './store';
@@ -13,6 +13,8 @@ const MARGIN = 6;
 const FOCUS_HEIGHT = 36;
 const SIDE_WIDTH = 300;
 const GAP = 8;
+/** Сколько раз за минуту поднимать упавшую часть интерфейса. */
+const REVIVE_LIMIT = 3;
 
 interface Saved {
   bounds: Electron.Rectangle | null;
@@ -26,6 +28,21 @@ const ISOLATED: Electron.WebPreferences = {
   nodeIntegration: false,
   webSecurity: true,
 };
+
+/** После сбоя часть интерфейса загружается заново: без панели браузером нельзя управлять. */
+function reviveAfterCrash(wc: WebContents): void {
+  let recent: number[] = [];
+  wc.on('render-process-gone', (_e, d) => {
+    if (d.reason === 'clean-exit') return;
+    const now = Date.now();
+    recent = recent.filter((t) => now - t < 60_000);
+    if (recent.length >= REVIVE_LIMIT) return;
+    recent.push(now);
+    setImmediate(() => {
+      if (!wc.isDestroyed()) wc.reload();
+    });
+  });
+}
 
 /**
  * Окно браузера. Верхняя панель лежит поверх страниц в прозрачном
@@ -42,6 +59,8 @@ export class BrowserWindowShell {
   private shown: Tab | null = null;
   private onScreen: Tab[] = [];
   focusMode = false;
+  /** Запуск закончен: загруженная заново панель показывается без заставки. */
+  started = false;
   /** Боковая панель и граница между половинами создаются, когда понадобятся. */
   side: WebContentsView | null = null;
   divider: WebContentsView | null = null;
@@ -81,6 +100,7 @@ export class BrowserWindowShell {
     });
     this.panel.setBackgroundColor('#00000000');
     this.win.contentView.addChildView(this.panel);
+    reviveAfterCrash(this.panel.webContents);
     this.panel.webContents.on('will-navigate', (e) => e.preventDefault());
     this.panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
@@ -175,6 +195,7 @@ export class BrowserWindowShell {
       this.side.setBackgroundColor(this.look.acrylic ? '#00000000' : this.look.bg);
       this.win.contentView.addChildView(this.side, 0);
       const { webContents: wc } = this.side;
+      reviveAfterCrash(wc);
       wc.on('will-navigate', (e) => e.preventDefault());
       wc.setWindowOpenHandler(() => ({ action: 'deny' }));
       void wc.loadURL('nova://side/');
@@ -192,6 +213,7 @@ export class BrowserWindowShell {
     this.divider.setBackgroundColor('#00000000');
     // Выше страниц, но ниже панели с её меню.
     this.win.contentView.addChildView(this.divider, this.win.contentView.children.indexOf(this.panel));
+    reviveAfterCrash(this.divider.webContents);
     this.divider.webContents.on('will-navigate', (e) => e.preventDefault());
     this.divider.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     void this.divider.webContents.loadURL('nova://chrome/divider.html');

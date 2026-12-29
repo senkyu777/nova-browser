@@ -36,7 +36,8 @@ type Handler = (tab: Tab, ...args: never[]) => unknown;
 /**
  * Два канала. «nova:panel» принимает вызовы только от верхней панели,
  * «nova:page» только от страниц nova://, и каждой странице доступны лишь её
- * собственные методы. Обычные сайты не могут вызвать ничего.
+ * собственные методы. Обычные сайты не могут вызвать ничего, от них приходит
+ * только отметка «здесь что-то ввели».
  */
 export function installIpc(b: Browser): void {
   // Предел Chromium для адреса. При меньшем длинные ссылки открывались бы обрезанными.
@@ -53,7 +54,7 @@ export function installIpc(b: Browser): void {
   // ---------- Верхняя панель ----------
 
   const panel: Record<string, (...a: unknown[]) => unknown> = {
-    ready: () => ({ splash: b.settings.data.splash, state: b.state() }),
+    ready: () => ({ splash: b.settings.data.splash, started: b.shell.started, state: b.state() }),
     splashDone: () => {
       b.shell.revealControls();
       b.shell.setOverlay(false);
@@ -159,6 +160,11 @@ export function installIpc(b: Browser): void {
     const name = str(method);
     if (!Object.hasOwn(panel, name)) throw new Error(`Нет метода ${name}`);
     return panel[name]!(...args);
+  });
+
+  ipcMain.on('nova:typed', (event) => {
+    const tab = b.tabs.byContents(event.sender.id);
+    if (tab) tab.typed = true;
   });
 
   // ---------- Внутренние страницы ----------

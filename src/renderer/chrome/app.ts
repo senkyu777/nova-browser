@@ -247,7 +247,9 @@ listen((channel, data) => {
   } else if (channel === 'start') void ready.then(({ splash }) => playSplash(splash, () => call('splashDone')));
 });
 
-const ready = call<{ splash: boolean; state: UiState | null }>('ready');
+const ready = call<{ splash: boolean; started: boolean; state: UiState | null }>('ready');
 void ready.then((r) => {
   if (r.state && !state) render(r.state);
+  // Панель загрузилась заново после сбоя: заставка уже была.
+  if (r.started) playSplash(false, () => call('splashDone'));
 });

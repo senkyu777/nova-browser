@@ -284,7 +284,15 @@ export function attachContextMenu(b: Browser, tab: Tab): void {
         { type: 'separator' },
         { label: 'Вырезать', role: 'cut', enabled: p.editFlags.canCut },
         { label: 'Копировать', role: 'copy', enabled: p.editFlags.canCopy },
-        { label: 'Вставить', role: 'paste', enabled: p.editFlags.canPaste },
+        {
+          label: 'Вставить',
+          enabled: p.editFlags.canPaste,
+          click: () => {
+            // Вставку во фрейм страница не заметит, поэтому отмечаем её сами.
+            tab.typed = true;
+            tab.wc.paste();
+          },
+        },
         { label: 'Выделить всё', role: 'selectAll' },
       );
       separator();

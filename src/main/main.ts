@@ -56,6 +56,7 @@ if (!app.requestSingleInstanceLock()) {
     shell.layout();
     await shell.panel.webContents.loadURL('nova://chrome/');
     await shell.showWhenPainted();
+    shell.started = true;
     browser.sendPanel('start');
   });
 }
