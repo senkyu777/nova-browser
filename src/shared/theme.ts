@@ -84,7 +84,7 @@ const worst = (c: string, on: string[]): number => Math.min(...on.map((b) => con
 const pole = (on: string[]): string => (worst('#ffffff', on) >= worst('#000000', on) ? '#ffffff' : '#000000');
 
 /** Сдвигает цвет к белому или чёрному, пока он не станет читаемым на всех фонах. */
-function readable(color: string, on: string[], min: number): string {
+export function readable(color: string, on: string[], min: number): string {
   const target = pole(on);
   for (let t = 0; t < 1; t += 0.04) {
     const c = mix(color, target, t);

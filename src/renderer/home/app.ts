@@ -1,17 +1,59 @@
+import { hasPicture, type Background } from '../../shared/background';
+import { Backdrop, middle } from '../shared/backdrop';
 import { $, mountIcons } from '../shared/dom';
 import { call, watchPrefs } from '../shared/page';
+import { Customize } from './customize';
 import { Sky } from './sky';
 import { Suggest } from './suggest';
 
 mountIcons();
 
 const query = $<HTMLInputElement>('#query');
+const backdrop = new Backdrop();
 const sky = new Sky();
 const suggest = new Suggest(query);
+let shown: Background | null = null;
+let measuring = 0;
+
+function show(b: Background): void {
+  shown = b;
+  backdrop.show(b);
+  sky.setVisible(b.kind === 'sky' || (hasPicture(b) && b.stars));
+  clearTimeout(measuring);
+  measuring = window.setTimeout(() => void legible(b), 120);
+}
+
+/**
+ * Слово «Nova» стоит прямо на картинке. Выбираем для него белый или тёмный цвет,
+ * а если картинка пёстрая, подкладываем мягкую тень ровно такой силы, чтобы оно читалось.
+ */
+async function legible(b: Background): Promise<void> {
+  const { style } = document.documentElement;
+  const level = hasPicture(b) ? await middle(b) : null;
+  if (shown !== b) return;
+  if (!level) {
+    for (const name of ['--title', '--veil']) style.removeProperty(name);
+    return;
+  }
+  const light = 1.05 / (level.high + 0.05) >= (level.low + 0.05) / 0.056;
+  const [high, low] = [level.high, level.low].map((v) => v ** (1 / 2.2)) as [number, number];
+  // Для контраста 4,5 фон под белым словом не светлее 0,46, под тёмным не темнее 0,49.
+  const need = light ? 1 - 0.46 / Math.max(high, 0.46) : 1 - (1 - 0.49) / Math.max(1 - low, 0.51);
+  const cover = Math.min(0.9, need + 0.12).toFixed(2);
+  style.setProperty('--title', light ? '#ffffff' : '#0a0d14');
+  style.setProperty('--veil', light ? `rgba(0, 0, 0, ${cover})` : `rgba(255, 255, 255, ${cover})`);
+}
+
+const customize = new Customize(show);
 
 watchPrefs((prefs) => {
   sky.setEnabled(prefs.animations);
   query.placeholder = `Искать в ${prefs.engine} или ввести адрес`;
+  show(prefs.background);
+  customize.update(prefs.background);
+});
+addEventListener('resize', () => {
+  if (shown) show(shown);
 });
 
 $('#search').addEventListener('submit', (e) => {
@@ -19,5 +61,7 @@ $('#search').addEventListener('submit', (e) => {
   const value = suggest.picked ?? query.value;
   if (value.trim()) void call('navigate', value);
 });
-addEventListener('focus', () => query.focus());
-query.focus();
+addEventListener('focus', () => {
+  if (!document.activeElement?.closest('#customize-panel')) query.focus();
+});
+if (location.hash !== '#customize') query.focus();

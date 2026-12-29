@@ -1,14 +1,8 @@
 import { $, h } from '../shared/dom';
+import { paintStars, someStars } from '../shared/backdrop';
 import { cssColor } from '../shared/look';
 
 const between = (min: number, max: number): number => min + Math.random() * (max - min);
-
-interface Star {
-  x: number;
-  y: number;
-  r: number;
-  alpha: number;
-}
 
 /**
  * Звёздное небо. Неподвижные звёзды рисуются один раз. Кадры считаются только
@@ -18,22 +12,16 @@ export class Sky {
   private readonly still = $<HTMLCanvasElement>('#stars');
   private readonly moving = $<HTMLCanvasElement>('#meteor');
   private readonly twinkles = $('#twinkles');
-  // Доли экрана, чтобы звёзды оставались на местах при изменении окна.
-  private readonly stars: Star[];
+  private readonly stars = someStars(Math.round(between(31, 51)));
   private enabled = false;
+  private visible = true;
+  /** Цвет, которым звёзды уже нарисованы. */
+  private color = cssColor('--star');
   private timer = 0;
   private frame = 0;
 
   constructor() {
-    const count = Math.round(between(40, 60));
-    const twinkling = 9;
-    this.stars = Array.from({ length: count - twinkling }, () => ({
-      x: Math.random(),
-      y: Math.random(),
-      r: between(0.45, 1.25),
-      alpha: between(0.25, 0.8),
-    }));
-    for (let i = 0; i < twinkling; i++) {
+    for (let i = 0; i < 9; i++) {
       const size = between(1.6, 2.8);
       this.twinkles.append(
         h('span', {
@@ -54,8 +42,17 @@ export class Sky {
     this.sync();
   }
 
+  /** На фоне без звёзд небо не рисуется и не считает кадры. */
+  setVisible(on: boolean): void {
+    for (const el of [this.still, this.moving, this.twinkles]) el.hidden = !on;
+    if (on && (!this.visible || cssColor('--star') !== this.color)) this.resize();
+    if (on === this.visible) return;
+    this.visible = on;
+    this.sync();
+  }
+
   private sync(): void {
-    const run = this.enabled && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const run = this.enabled && this.visible && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches;
     document.body.classList.toggle('paused', !run);
     clearTimeout(this.timer);
     cancelAnimationFrame(this.frame);
@@ -68,21 +65,12 @@ export class Sky {
   }
 
   private resize(): void {
+    this.color = cssColor('--star');
+    paintStars(this.still, this.stars);
     const ratio = devicePixelRatio;
-    const { clientWidth: w, clientHeight: hgt } = this.still;
-    for (const c of [this.still, this.moving]) {
-      c.width = Math.round(w * ratio);
-      c.height = Math.round(hgt * ratio);
-      c.getContext('2d')!.setTransform(ratio, 0, 0, ratio, 0, 0);
-    }
-    const g = this.still.getContext('2d')!;
-    for (const s of this.stars) {
-      g.globalAlpha = s.alpha;
-      g.fillStyle = cssColor('--star');
-      g.beginPath();
-      g.arc(s.x * w, s.y * hgt, s.r, 0, Math.PI * 2);
-      g.fill();
-    }
+    this.moving.width = Math.round(this.moving.clientWidth * ratio);
+    this.moving.height = Math.round(this.moving.clientHeight * ratio);
+    this.moving.getContext('2d')!.setTransform(ratio, 0, 0, ratio, 0, 0);
   }
 
   private clearMeteor(): void {

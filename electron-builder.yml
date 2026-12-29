@@ -10,6 +10,10 @@ files:
 extraFiles:
   - from: dist/THIRD_PARTY_LICENSES.txt
     to: THIRD_PARTY_LICENSES.txt
+# Программа Tor и её лицензии, их скачивает и проверяет scripts/tor.mjs.
+extraResources:
+  - from: vendor/tor
+    to: tor
 asar: true
 electronLanguages: [ru, en-US]
 

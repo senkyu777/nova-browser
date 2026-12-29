@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { glassCss, glassOf } from '../shared/glass';
 import { STYLES, type StyleName } from '../shared/styles';
 import { THEMES, cleanPalette, colorsOf, isPalette, themeCss, type Palette, type Theme } from '../shared/theme';
 import type { SettingsStore } from './settings';
@@ -15,7 +16,8 @@ export interface NativeLook {
   splash: string;
   symbol: string;
   radius: number;
-  acrylic: boolean;
+  /** Доля цвета темы поверх размытого рабочего стола, 0: окно непрозрачное. */
+  acrylic: number;
 }
 
 /** Оформление: действующая тема и стиль, их CSS и свои темы пользователя. */
@@ -35,28 +37,48 @@ export class Appearance extends EventEmitter<{ change: [] }> {
 
   /** Меняется вместе с оформлением: по нему страницы узнают, что пора обновить look.css. */
   get key(): string {
-    return `${this.settings.data.style}-${Object.values(this.theme.palette).join('').replaceAll('#', '')}`;
+    const { style, glass } = this.settings.data;
+    const extra = style === 'glass' ? `-${glass.clear}-${glass.blur}` : '';
+    return `${style}-${Object.values(this.theme.palette).join('').replaceAll('#', '')}${extra}`;
+  }
+
+  /** Тёмная ли тема Nova. У цветных и своих тем это решает яркость фона. */
+  get dark(): boolean {
+    return colorsOf(this.theme.palette).dark;
+  }
+  /** Просят ли у сайтов тёмное оформление (prefers-color-scheme). */
+  get sitesDark(): boolean {
+    const { siteTheme } = this.settings.data;
+    return siteTheme === 'browser' ? this.dark : siteTheme === 'dark';
   }
 
   private apply(): void {
-    if (this.key === this.last) return;
-    this.last = this.key;
-    // Системные меню и сайты с двумя вариантами оформления следуют за темой.
-    nativeTheme.themeSource = colorsOf(this.theme.palette).dark ? 'dark' : 'light';
+    // Меняется сразу во всех вкладках. Вслед за сайтами идут и системные меню.
+    const source = this.sitesDark ? 'dark' : 'light';
+    if (nativeTheme.themeSource !== source) nativeTheme.themeSource = source;
+    const key = `${this.key} ${source}`;
+    if (key === this.last) return;
+    this.last = key;
     this.emit('change');
   }
 
   native(): NativeLook {
     const c = colorsOf(this.theme.palette);
-    const { radius, acrylic = false } = STYLES[this.settings.data.style];
-    return { bg: c.bg, splash: c.deep, symbol: c.text2, radius, acrylic };
+    const { style, glass } = this.settings.data;
+    const { radius, acrylic } = STYLES[style];
+    return { bg: c.bg, splash: c.deep, symbol: c.text2, radius, acrylic: acrylic ? this.tint(glassOf(this.theme.palette, glass).window) : 0 };
+  }
+
+  /** Windows красит размытый рабочий стол под тему сайтов. Если она другая, краски окна нужно больше. */
+  private tint(share: number): number {
+    return this.sitesDark === this.dark ? share : Math.max(share, 0.9);
   }
 
   /** look.css: переменные темы и правила стиля. */
   async css(): Promise<string> {
-    const { style } = this.settings.data;
+    const { style, glass } = this.settings.data;
     const rules = await readFile(join(__dirname, '..', 'renderer', 'shared', 'styles', `${style}.css`), 'utf8');
-    return themeCss(this.theme.palette) + rules;
+    return themeCss(this.theme.palette) + (style === 'glass' ? glassCss(this.theme.palette, glass) : '') + rules;
   }
 
   /** Создаёт тему или меняет свою уже сохранённую и сразу включает её. */

@@ -125,11 +125,17 @@ export function runCommand(b: Browser, name: string, arg?: number): void {
     case 'settings':
       b.openInternal(name);
       break;
+    case 'customize': {
+      const url = 'nova://home/#customize';
+      if (tab.wc.getURL().startsWith('nova://home')) b.tabs.load(tab, url);
+      else b.tabs.create({ url });
+      break;
+    }
     case 'proxy-settings':
       b.openInternal('settings', 'proxy');
       break;
     case 'proxy-tab':
-      if (b.settings.data.proxy.server) b.proxy.setTab(tab, b.proxy.uses(tab) ? 'off' : 'on');
+      if (b.proxy.exits.length) b.proxy.setTab(tab, b.proxy.uses(tab) ? 'off' : 'on');
       else b.openInternal('settings', 'proxy');
       break;
     case 'account':
@@ -137,6 +143,7 @@ export function runCommand(b: Browser, name: string, arg?: number): void {
     case 'extensions':
     case 'import':
     case 'about':
+    case 'protection':
       b.openInternal('settings', name);
       break;
     case 'quit':
@@ -277,7 +284,15 @@ export function attachContextMenu(b: Browser, tab: Tab): void {
         { type: 'separator' },
         { label: 'Вырезать', role: 'cut', enabled: p.editFlags.canCut },
         { label: 'Копировать', role: 'copy', enabled: p.editFlags.canCopy },
-        { label: 'Вставить', role: 'paste', enabled: p.editFlags.canPaste },
+        {
+          label: 'Вставить',
+          enabled: p.editFlags.canPaste,
+          click: () => {
+            // Вставку во фрейм страница не заметит, поэтому отмечаем её сами.
+            tab.typed = true;
+            tab.wc.paste();
+          },
+        },
         { label: 'Выделить всё', role: 'selectAll' },
       );
       separator();

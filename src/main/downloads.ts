@@ -1,7 +1,7 @@
 import { app, dialog, shell, type BaseWindow, type DownloadItem, type Session } from 'electron';
 import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { rm, writeFile } from 'node:fs/promises';
 import { basename, extname, join, parse } from 'node:path';
 import type { DownloadInfo } from '../shared/types';
 import { hostOf } from './address';
@@ -53,7 +53,8 @@ export class Downloads extends EventEmitter<{ change: [] }> {
       this.items.set(id, item);
       this.changed();
 
-      void this.verify(item, info);
+      // Сбой самой проверки не должен оставить загрузку незаконченной.
+      const checked = this.verify(item, info).catch(() => false);
 
       const sync = (): void => {
         info.path = item.getSavePath() || info.path;
@@ -69,10 +70,8 @@ export class Downloads extends EventEmitter<{ change: [] }> {
       item.once('done', (_ev, state) => {
         sync();
         this.items.delete(id);
-        if (info.state !== 'blocked') {
-          info.state = state === 'completed' ? 'done' : state === 'cancelled' ? 'cancelled' : 'failed';
-        }
-        if (state === 'completed') void markFromInternet(info.path);
+        if (state === 'completed') void this.finish(info, checked);
+        else if (info.state !== 'blocked') info.state = state === 'cancelled' ? 'cancelled' : 'failed';
         this.changed();
       });
 
@@ -83,13 +82,27 @@ export class Downloads extends EventEmitter<{ change: [] }> {
     });
   }
 
-  private async verify(item: DownloadItem, info: DownloadInfo): Promise<void> {
+  /** Опасен ли адрес файла. Незаконченную загрузку опасного файла сразу останавливает. */
+  private async verify(item: DownloadItem, info: DownloadInfo): Promise<boolean> {
     const host = hostOf(info.url);
-    if (!this.settings.isOn('safeBrowsing', host) || !this.safeBrowsing.status.hasKey) return;
-    const threat = await this.safeBrowsing.check(info.url, false);
-    if (!threat || item.getState() !== 'progressing') return;
-    info.state = 'blocked';
-    item.cancel();
+    if (!this.settings.isOn('safeBrowsing', host) || !this.safeBrowsing.status.hasKey) return false;
+    if (!(await this.safeBrowsing.check(info.url, false))) return false;
+    // У законченной загрузки объекта уже нет, ею займётся finish().
+    if (this.items.has(info.id)) {
+      info.state = 'blocked';
+      item.cancel();
+    }
+    return true;
+  }
+
+  /** Файл скачан, но готовым он считается только после проверки: маленький успевает раньше неё. */
+  private async finish(info: DownloadInfo, checked: Promise<boolean>): Promise<void> {
+    info.state = 'progress';
+    await markFromInternet(info.path);
+    const dangerous = await checked;
+    if (dangerous) await rm(info.path, { force: true }).catch((e) => console.error('Опасный файл не удалился:', e));
+    info.state = dangerous ? 'blocked' : 'done';
+    this.changed();
   }
 
   /** Готовый файл, который создал сам браузер, например снимок страницы. */

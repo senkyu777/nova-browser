@@ -1,7 +1,7 @@
 {
   "name": "nova-browser",
   "productName": "Nova",
-  "version": "1.2.0",
+  "version": "1.3.1",
   "private": true,
   "description": "Nova - minimal and secure desktop web browser",
   "author": "Nova",
@@ -10,9 +10,10 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "start": "npm run build && electron .",
-    "dist": "npm run typecheck && npm run build && node scripts/dist.mjs",
-    "release": "npm run typecheck && npm run build && node scripts/dist.mjs --publish"
+    "tor": "node scripts/tor.mjs",
+    "start": "npm run tor && npm run build && electron .",
+    "dist": "npm run typecheck && npm run tor && npm run build && node scripts/dist.mjs",
+    "release": "npm run typecheck && npm run tor && npm run build && node scripts/dist.mjs --publish"
   },
   "devDependencies": {
     "@ghostery/adblocker-electron": "2.20.3",

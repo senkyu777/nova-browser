@@ -105,4 +105,24 @@ export function toggle(on: boolean, label: string, onChange: (on: boolean) => vo
   return el;
 }
 
+/** Ползунок с подписью. input: каждое движение, change: палец отпустили. */
+export function slider(
+  o: { label: string; value: number; min: number; max: number; unit: string },
+  input: (value: number) => void,
+  change: (value: number) => void,
+): HTMLElement {
+  const text = (v: number): string => `${v}${o.unit}`;
+  const out = h('output', {}, text(o.value));
+  const el = h('input', { type: 'range', min: o.min, max: o.max, value: o.value, 'aria-label': o.label });
+  const fill = (): void => el.style.setProperty('--done', `${((Number(el.value) - o.min) / (o.max - o.min)) * 100}%`);
+  el.addEventListener('input', () => {
+    out.textContent = text(Number(el.value));
+    fill();
+    input(Number(el.value));
+  });
+  el.addEventListener('change', () => change(Number(el.value)));
+  fill();
+  return h('label', { class: 'slider' }, h('span', {}, o.label), out, el);
+}
+
 export const setToggle = (el: HTMLElement, on: boolean): void => el.setAttribute('aria-checked', String(on));

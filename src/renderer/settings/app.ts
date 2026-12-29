@@ -15,29 +15,48 @@ import { $, h, icon, toggle } from '../shared/dom';
 import { call, onChange, watchPrefs } from '../shared/page';
 import { about } from './about';
 import { account, passwords } from './account';
-import { styles, themes } from './appearance';
+import { homePage, siteThemes, styles, themes } from './appearance';
 import { extensions } from './extensions';
 import { importing } from './import';
 import { proxy } from './proxy';
-import { keyForm, note, row, section, trash, type Child, type Page } from './ui';
+import { smoothly } from './smooth';
+import { BLOCKS, blocks, choice, divider, keyForm, note, row, section, trash, type Child, type Page } from './ui';
 
 const root = $('#root');
 let view: SettingsView;
 
-/** Разделы настроек. Открытый раздел хранится в адресе: nova://settings/#search */
-const PAGES: [id: string, title: string, content: () => Child[]][] = [
-  ['protection', 'Защита', () => [protection(), safeBrowsing(), exceptions(), permissions()]],
-  ['search', 'Поиск', () => searching()],
-  ['look', 'Оформление', () => [...themes(page), ...styles(page)]],
-  ['extensions', 'Расширения', () => extensions(page)],
-  ['passwords', 'Пароли', () => passwords(page)],
-  ['account', 'Аккаунт', () => account(page)],
-  ['import', 'Перенос', () => importing(page)],
-  ['proxy', 'Прокси', () => proxy(page)],
-  ['general', 'Основное', () => general()],
-  ['data', 'Данные', () => data()],
-  ['about', 'О браузере', () => about(page)],
+type Section = [id: string, title: string, content: () => Child[]];
+
+/** Разделы настроек по блокам. Открытый раздел хранится в адресе: nova://settings/#search */
+const MENU: [block: string, sections: Section[]][] = [
+  [
+    BLOCKS[0],
+    [
+      ['search', 'Поиск', () => searching()],
+      ['look', 'Оформление', () => blocks(themes(page), [...styles(page), siteThemes(page), homePage()], [effects()])],
+      ['protection', 'Защита', () => blocks([protection()], [safeBrowsing(), exceptions()], [permissions()])],
+      ['account', 'Аккаунт', () => account(page)],
+    ],
+  ],
+  [
+    BLOCKS[1],
+    [
+      ['passwords', 'Пароли', () => passwords(page)],
+      ['extensions', 'Расширения', () => extensions(page)],
+      ['proxy', 'Прокси', () => proxy(page)],
+      ['general', 'Вкладки и загрузки', () => general()],
+    ],
+  ],
+  [
+    BLOCKS[2],
+    [
+      ['import', 'Перенос', () => importing(page)],
+      ['data', 'Данные', () => data()],
+      ['about', 'О браузере', () => about(page)],
+    ],
+  ],
 ];
+const PAGES = MENU.flatMap(([, sections]) => sections);
 const current = (): string => PAGES.find(([id]) => id === location.hash.slice(1))?.[0] ?? PAGES[0]![0];
 
 /** Сообщения под полями, которые должны пережить перерисовку. */
@@ -88,12 +107,7 @@ function protection(): HTMLElement {
       'div',
       { class: 'levels', role: 'radiogroup', 'aria-label': 'Уровень защиты' },
       ...(['strict', 'normal', 'minimal'] as const).map((l) =>
-        h(
-          'button',
-          { class: 'level', role: 'radio', 'aria-checked': String(level === l), onclick: () => void chooseLevel(l) },
-          h('b', {}, LEVEL_LABELS[l].title),
-          h('span', {}, LEVEL_LABELS[l].hint),
-        ),
+        choice(level === l, () => void chooseLevel(l), [h('b', {}, LEVEL_LABELS[l].title), h('span', {}, LEVEL_LABELS[l].hint)]),
       ),
     ),
     level === 'custom' ? h('p', {}, 'Сейчас включён ваш собственный набор функций.') : null,
@@ -139,14 +153,12 @@ function safeBrowsing(): HTMLElement {
     await refresh();
   };
   const status = error ?? (hasKey ? '' : 'Без ключа Nova не предупреждает об опасных сайтах.');
-  return h(
-    'div',
-    {},
-    h('h3', {}, 'Ключ Google Safe Browsing'),
+  return section(
+    'Предупреждения об опасных сайтах',
     h(
       'p',
       {},
-      'Ключ бесплатный для некоммерческого использования. Создайте проект на console.cloud.google.com, ' +
+      'Для них нужен ключ Google Safe Browsing. Он бесплатный для некоммерческого использования. Создайте проект на console.cloud.google.com, ' +
         'включите в нём Safe Browsing API и скопируйте ключ из раздела «Credentials». ' +
         'Nova хранит его зашифрованным на этом компьютере.',
     ),
@@ -304,6 +316,30 @@ const clearButton = (what: string, title: string, text: string, finished: string
     'Удалить',
   );
 
+let serverNote: { ok: boolean; text: string } | null = null;
+let serverBusy = false;
+
+function novaSearch(): HTMLElement {
+  const url = h('input', { class: 'field', value: view.settings.novaSearch, 'aria-label': 'Адрес сервера Nova Search', spellcheck: 'false', autocomplete: 'off' });
+  const save = async (e: Event): Promise<void> => {
+    e.preventDefault();
+    if (serverBusy) return;
+    serverBusy = true;
+    serverNote = { ok: true, text: 'Проверяю…' };
+    render();
+    serverNote = await call<{ ok: boolean; text: string }>('novaSearch', url.value);
+    serverBusy = false;
+    await refresh();
+  };
+  return section(
+    'Nova Search',
+    h('p', {}, 'Поиск без рекламы: результаты нескольких поисковиков собирает бесплатная программа SearXNG на вашем компьютере. Она работает в Docker, пошаговая установка описана в README.'),
+    h('form', { class: 'form', onsubmit: (e: Event) => void save(e) }, url, h('button', { class: 'btn', disabled: serverBusy }, 'Сохранить и проверить')),
+    serverNote ? note(serverNote.text, !serverNote.ok) : null,
+    note('SearXNG не сохраняет запросы. Поисковики, которые она спрашивает, видят запрос и адрес вашей сети, но не ваши cookie.'),
+  );
+}
+
 function searching(): Child[] {
   const { settings: s, engines, searches } = view;
   const engine = h(
@@ -328,61 +364,78 @@ function searching(): Child[] {
     await refresh();
   };
 
-  return [
-    section(
-      'Поисковая система',
-      h(
-        'div',
-        { class: 'group' },
-        row('Искать через', 'Адресная строка, главная страница и меню выделенного текста.', engine),
+  return blocks(
+    [
+      section(
+        'Поисковая система',
+        h('div', { class: 'group' }, row('Искать через', 'Адресная строка, главная страница и меню выделенного текста.', engine)),
       ),
-      h('h3', {}, 'Добавить свою'),
-      h('p', {}, 'Найдите что-нибудь на нужном сайте, скопируйте адрес и замените в нём запрос на %s.'),
-      h('form', { class: 'form', onsubmit: (e: Event) => void add(e) }, name, url, h('button', { class: 'btn' }, 'Добавить')),
-      note(notes.engine, true),
-      s.customEngines.length
-        ? h(
-            'div',
-            { class: 'group', style: 'margin-top:12px' },
-            ...s.customEngines.map((e) =>
-              row(e.name, e.url, trash(`Удалить ${e.name}`, () => void call('removeEngine', e.id))),
-            ),
-          )
-        : null,
-    ),
-    section(
-      'История поиска',
-      h(
-        'div',
-        { class: 'group' },
-        flag('saveSearches', 'Запоминать запросы', 'Запросы видны в подсказках адресной строки и главной страницы.'),
-        row(
-          'Очистить историю поиска',
-          searches.length ? `Сохранено запросов: ${searches.length}.` : 'Запросов пока нет.',
-          clearButton('searches', 'Удалить историю поиска?', 'Вернуть её будет нельзя.', ''),
-        ),
-      ),
-      searches.length
-        ? h(
-            'div',
-            { class: 'group', style: 'margin-top:12px' },
-            ...searches
-              .slice(0, 50)
-              .map((r) =>
-                h(
-                  'div',
-                  { class: 'item' },
-                  h('div', { class: 'grow name' }, r.query),
-                  trash('Удалить запрос', () => void call('forgetSearch', r.query)),
-                ),
+    ],
+    [
+      novaSearch(),
+      section(
+        'Своя поисковая система',
+        h('p', {}, 'Найдите что-нибудь на нужном сайте, скопируйте адрес и замените в нём запрос на %s.'),
+        h('form', { class: 'form', onsubmit: (e: Event) => void add(e) }, name, url, h('button', { class: 'btn' }, 'Добавить')),
+        note(notes.engine, true),
+        s.customEngines.length
+          ? h(
+              'div',
+              { class: 'group', style: 'margin-top:12px' },
+              ...s.customEngines.map((e) =>
+                row(e.name, e.url, trash(`Удалить ${e.name}`, () => void call('removeEngine', e.id))),
               ),
-          )
-        : null,
-    ),
-  ];
+            )
+          : null,
+      ),
+    ],
+    [
+      section(
+        'История поиска',
+        h(
+          'div',
+          { class: 'group' },
+          flag('saveSearches', 'Запоминать запросы', 'Запросы видны в подсказках адресной строки и главной страницы.'),
+          row(
+            'Очистить историю поиска',
+            searches.length ? `Сохранено запросов: ${searches.length}.` : 'Запросов пока нет.',
+            clearButton('searches', 'Удалить историю поиска?', 'Вернуть её будет нельзя.', ''),
+          ),
+        ),
+        searches.length
+          ? h(
+              'div',
+              { class: 'group', style: 'margin-top:12px' },
+              ...searches
+                .slice(0, 50)
+                .map((r) =>
+                  h(
+                    'div',
+                    { class: 'item' },
+                    h('div', { class: 'grow name' }, r.query),
+                    trash('Удалить запрос', () => void call('forgetSearch', r.query)),
+                  ),
+                ),
+            )
+          : null,
+      ),
+    ],
+  );
 }
 
 // ---------- Остальное ----------
+
+function effects(): HTMLElement {
+  return section(
+    'Эффекты',
+    h(
+      'div',
+      { class: 'group' },
+      flag('animations', 'Анимации', 'Вкладки, меню, мерцание и падающие звёзды на главной странице.'),
+      flag('splash', 'Заставка при запуске', 'Около двух секунд, пропускается нажатием.'),
+    ),
+  );
+}
 
 function general(): Child[] {
   const { settings: s } = view;
@@ -412,15 +465,6 @@ function general(): Child[] {
         row('Домашняя страница', 'Открывается в новой вкладке и по кнопке «Домой». Пустое поле: главная страница Nova.', h('span')),
         field(s.homeUrl, 'Главная страница Nova', 'Домашняя страница', (v) => void update({ homeUrl: v }, 'home')),
         note(notes.home, true),
-      ),
-    ),
-    section(
-      'Внешний вид',
-      h(
-        'div',
-        { class: 'group' },
-        flag('animations', 'Анимации', 'Вкладки, меню, мерцание и падающие звёзды на главной странице.'),
-        flag('splash', 'Заставка при запуске', 'Около двух секунд, пропускается нажатием.'),
       ),
     ),
     section(
@@ -473,7 +517,7 @@ function data(): Child[] {
 
 function render(): void {
   // Перерисовка не должна сбрасывать прокрутку, фокус и недописанный текст.
-  const top = scrollY;
+  const top = document.body.scrollTop;
   const label = document.activeElement?.getAttribute('aria-label');
   const drafts = new Map(
     [...root.querySelectorAll('input')].map((i) => [i.getAttribute('aria-label'), [i.value, i.defaultValue] as const]),
@@ -483,10 +527,14 @@ function render(): void {
     'nav',
     { 'aria-label': 'Разделы настроек' },
     h('h1', {}, 'Настройки'),
-    ...PAGES.map(([id, title]) => h('a', { href: `#${id}`, 'aria-current': id === open[0] ? 'page' : null }, title)),
+    ...MENU.flatMap(([block, sections]) => [
+      divider(block),
+      ...sections.map(([id, title]) => h('a', { href: `#${id}`, 'aria-current': id === open[0] ? 'page' : 'false' }, title)),
+    ]),
   );
   root.className = 'with-nav';
-  root.replaceChildren(nav, h('div', { class: 'content' }, ...open[2]().filter((x) => x !== null)));
+  const content = h('div', { class: 'content' }, ...open[2]().filter((x) => x !== null));
+  smoothly(root, () => root.replaceChildren(nav, content));
   for (const i of root.querySelectorAll('input')) {
     const [value, initial] = drafts.get(i.getAttribute('aria-label')) ?? ['', ''];
     // Ключи после отправки в поле не возвращаем, цвета хранит сам редактор темы.
@@ -494,7 +542,7 @@ function render(): void {
     if (value !== initial && keep) i.value = value;
   }
   if (label) root.querySelector<HTMLElement>(`[aria-label="${CSS.escape(label)}"]`)?.focus({ preventScroll: true });
-  scrollTo(0, top);
+  document.body.scrollTop = top;
 }
 
 async function refresh(): Promise<void> {
@@ -505,7 +553,7 @@ async function refresh(): Promise<void> {
 watchPrefs();
 addEventListener('hashchange', () => {
   render();
-  scrollTo(0, 0);
+  document.body.scrollTop = 0;
 });
 onChange((topic) => {
   if (topic === 'settings') void refresh();

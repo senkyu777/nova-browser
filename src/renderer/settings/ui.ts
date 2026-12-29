@@ -15,6 +15,30 @@ export interface Page {
 export const section = (title: string, ...children: Child[]): HTMLElement =>
   h('section', {}, h('h2', {}, title), ...children);
 
+/** Подпись блока с линией, которая тает к краям. */
+export const divider = (title: string): HTMLElement => h('div', { class: 'divider' }, h('span', {}, title));
+
+export const BLOCKS = ['Основные', 'Дополнительные', 'Прочее'] as const;
+
+/** Содержимое раздела: главное сверху, редко нужное внизу. Пустые блоки не показываются. */
+export const blocks = (main: Child[], more: Child[] = [], rest: Child[] = []): Child[] => {
+  const full = (list: Child[]): boolean => list.some((c) => c !== null);
+  return [
+    ...main,
+    ...(full(more) ? [divider(BLOCKS[1]), ...more] : []),
+    ...(full(rest) ? [divider(BLOCKS[2]), ...rest] : []),
+  ];
+};
+
+/** Карточка, которую можно выбрать: тема, стиль, уровень защиты, режим. */
+export const choice = (on: boolean, pick: () => void, children: Child[], kind = ''): HTMLButtonElement =>
+  h(
+    'button',
+    { class: `level ${kind}`.trim(), type: 'button', role: 'radio', 'aria-checked': String(on), onclick: pick },
+    ...children,
+    h('span', { class: 'tick', 'aria-hidden': 'true' }, icon('check')),
+  );
+
 export const row = (title: string, hint: string, control: HTMLElement | null): HTMLElement =>
   h(
     'div',

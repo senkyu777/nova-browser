@@ -1,4 +1,6 @@
 // Типы, общие для основного процесса и интерфейса.
+import type { Background } from './background';
+import type { Glass } from './glass';
 import type { StyleName } from './styles';
 import type { Palette, Theme } from './theme';
 
@@ -27,6 +29,10 @@ export type PermissionKind =
   | 'localNetwork'
   | 'external';
 
+/** browser: такую же, как у браузера. */
+export type SiteTheme = 'browser' | 'light' | 'dark';
+export const SITE_THEMES: SiteTheme[] = ['browser', 'light', 'dark'];
+
 export type PermissionDecision = 'allow' | 'block';
 
 export interface Settings {
@@ -38,11 +44,23 @@ export interface Settings {
   searchEngine: string;
   /** Поисковые системы, которые добавил пользователь. */
   customEngines: SearchEngine[];
+  /** Адрес сервера SearXNG для Nova Search. */
+  novaSearch: string;
   saveSearches: boolean;
   /** id готовой или своей темы. */
   theme: string;
   customThemes: Theme[];
   style: StyleName;
+  /** Прозрачность и размытие стиля Glass. */
+  glass: Glass;
+  /** Фон главной страницы. */
+  background: Background;
+  /** Какую тему просить у сайтов. */
+  siteTheme: SiteTheme;
+  /** Затемнять сайты, у которых нет тёмной темы. */
+  darkenSites: boolean;
+  /** Сайты, которые затемнять не нужно. */
+  darkenExcept: string[];
   proxy: ProxySettings;
   /** Пустая строка означает главную страницу Nova. */
   homeUrl: string;
@@ -179,6 +197,32 @@ export interface SearchEngine {
   url: string;
 }
 
+export type SearchKind = 'all' | 'images' | 'videos' | 'news';
+
+/** Одна находка Nova Search. Картинки идут через саму Nova. */
+export interface FoundItem {
+  url: string;
+  host: string;
+  title: string;
+  text: string;
+  image: string;
+  time: number;
+  length: string;
+  author: string;
+  engines: string[];
+}
+
+export interface SearchReply {
+  /** Почему сервер не ответил, пусто: всё хорошо. */
+  problem: string;
+  items: FoundItem[];
+  answers: { text: string; url: string }[];
+  suggestions: string[];
+  card: { title: string; text: string; image: string; links: { title: string; url: string }[] } | null;
+  /** Поисковики, которые не ответили серверу. */
+  silent: string[];
+}
+
 export interface SearchRecord {
   query: string;
   time: number;
@@ -197,33 +241,64 @@ export interface ProxyServer {
   user: string;
 }
 
+/** Чем вкладка может обойти блокировку, в порядке, в котором Nova это пробует. */
+export const EXITS = ['custom', 'warp', 'tor'] as const;
+export type Exit = (typeof EXITS)[number];
+
 export interface ProxySite {
   time: number;
+  /** Через что сайт открылся. Пусто: первое, что настроено. */
+  exit: Exit | '';
   /** Добавлен человеком: сам из списка не исчезает. */
   manual: boolean;
 }
 
 export interface ProxySettings {
   mode: ProxyMode;
-  server: ProxyServer | null;
+  servers: { custom: ProxyServer | null; warp: ProxyServer | null };
+  /** Сайты, которые сразу открываются через прокси. */
   sites: Record<string, ProxySite>;
+  /** Сайты, для которых прокси не включается никогда. */
+  never: string[];
+  tor: {
+    on: boolean;
+    /** Человек прочитал предупреждение о Tor и согласился. */
+    accepted: boolean;
+    /** Подключаться сразу через мосты: обычный вход в Tor закрыт. */
+    bridges: boolean;
+  };
 }
 
 /** Прокси глазами открытой вкладки. */
 export interface ProxyState {
   mode: ProxyMode;
-  /** Название сервера, пустое, если он не настроен. */
-  name: string;
-  /** Идёт ли эта вкладка через прокси. */
-  via: boolean;
+  /** Что настроено и включено. */
+  exits: Exit[];
+  /** Через что идёт эта вкладка, пусто: напрямую. */
+  exit: Exit | '';
+  /** Процент подключения к Tor, если вкладка его ждёт, иначе -1. */
+  waiting: number;
   site: string;
   /** Решение человека для этой вкладки. auto: выбирает Nova. */
   route: ProxyRoute;
   /** Этот сайт всегда открывается через прокси. */
   listed: boolean;
+  /** Этот сайт никогда не открывается через прокси. */
+  never: boolean;
 }
 
-export type ProxyRoute = 'auto' | 'on' | 'off';
+/** Tor глазами страницы ожидания и настроек. */
+export interface TorView {
+  installed: boolean;
+  status: 'off' | 'starting' | 'ready' | 'failed';
+  percent: number;
+  /** Подключение идёт через мосты. */
+  bridged: boolean;
+  accepted: boolean;
+}
+
+/** on: первое, что сработает. Имя выхода: только он. */
+export type ProxyRoute = 'auto' | 'on' | 'off' | Exit;
 
 export interface AiMessage {
   role: 'user' | 'model';
@@ -269,6 +344,7 @@ export interface SettingsView {
   adblock: { ready: boolean; error: string | null; updatedAt: number | null };
   version: { app: string; chromium: string; electron: string };
   update: UpdateView;
+  tor: TorView;
 }
 
 export interface HistoryEntry {
@@ -309,8 +385,8 @@ export interface TabInfo {
   /** id группы, 0: вне групп. */
   group: number;
   asleep: boolean;
-  /** Страница идёт через прокси. */
-  proxied: boolean;
+  /** Через что идёт страница, пусто: напрямую. */
+  exit: Exit | '';
 }
 
 /** Оттенки групп вкладок. Насыщенность и яркость общие, подпись берёт цвет темы. */
@@ -393,6 +469,8 @@ export interface UiState {
   login: LoginOffer | null;
   extensions: ActionInfo[];
   ask: AskInfo | null;
+  /** Затемнение открытого сайта: null, если оно сейчас не работает. */
+  darken: { site: string; on: boolean } | null;
   /** Номер новой версии Nova, пустой, если её нет. */
   update: string;
 }
@@ -410,6 +488,9 @@ export interface PagePrefs {
   look: string;
   engine: string;
   proxyReady: boolean;
+  background: Background;
+  /** Включён стиль Glass: под содержимым внутренних страниц виден фон. */
+  glass: boolean;
 }
 
 export const FEATURES: Feature[] = [

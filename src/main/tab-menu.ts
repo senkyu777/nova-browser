@@ -13,7 +13,7 @@ export function tabMenu(b: Browser, id: number): void {
   const groups = [...tabs.groups.values()].filter((g) => g.id !== tab.group);
   const paired = tabs.visible.length > 1 && tabs.visible.includes(tab);
 
-  const { mode, server } = b.settings.data.proxy;
+  const { mode } = b.settings.data.proxy;
 
   const items: MenuItemConstructorOptions[] = [
     { label: 'Новая вкладка справа', click: () => tabs.create({ index: index + 1, group: tab.group }) },
@@ -26,8 +26,8 @@ export function tabMenu(b: Browser, id: number): void {
         b.touch();
       },
     },
-    ...(server && mode !== 'always'
-      ? [{ label: tab.proxied ? 'Выключить прокси в этой вкладке' : 'Включить прокси в этой вкладке', click: () => void b.proxy.setTab(tab, tab.proxied ? 'off' : 'on') }]
+    ...(b.proxy.exits.length && mode !== 'always'
+      ? [{ label: tab.exit ? 'Выключить прокси в этой вкладке' : 'Включить прокси в этой вкладке', click: () => void b.proxy.setTab(tab, tab.exit ? 'off' : 'on') }]
       : []),
     { type: 'separator' },
     { label: 'Добавить в новую группу', click: () => b.sendPanel('edit-group', tabs.newGroup(id)) },

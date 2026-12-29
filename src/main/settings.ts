@@ -1,20 +1,27 @@
 import { EventEmitter } from 'node:events';
 import {
+  EXITS,
   FEATURES,
   LEVELS,
   PROXY_MODES,
   SITE_FEATURES,
+  SITE_THEMES,
   SLEEP_MINUTES,
+  type Exit,
   type Feature,
   type LevelName,
   type PermissionDecision,
   type PermissionKind,
   type ProxyMode,
+  type ProxyServer,
   type ProxySettings,
   type SearchEngine,
   type Settings,
   type SiteFeature,
+  type SiteTheme,
 } from '../shared/types';
+import { SKY, cleanBackground } from '../shared/background';
+import { GLASS, cleanGlass } from '../shared/glass';
 import { STYLES, type StyleName } from '../shared/styles';
 import { cleanPalette, isPalette, type Theme } from '../shared/theme';
 import { validSearchTemplate } from './address';
@@ -26,11 +33,17 @@ const DEFAULTS: Settings = {
   permissions: {},
   searchEngine: 'google',
   customEngines: [],
+  novaSearch: 'http://127.0.0.1:8888',
   saveSearches: true,
   theme: 'dark',
   customThemes: [],
   style: 'standard',
-  proxy: { mode: 'off', server: null, sites: {} },
+  glass: GLASS,
+  background: SKY,
+  siteTheme: 'browser',
+  darkenSites: false,
+  darkenExcept: [],
+  proxy: { mode: 'auto', servers: { custom: null, warp: null }, sites: {}, never: [], tor: { on: true, accepted: false, bridges: false } },
   homeUrl: '',
   animations: true,
   splash: true,
@@ -40,13 +53,17 @@ const DEFAULTS: Settings = {
   fillPasswords: true,
 };
 
-/** Что переносится между компьютерами. Прокси и разрешения сайтов остаются на своём. */
+/** Что переносится между компьютерами. Прокси, фон и разрешения сайтов остаются на своём. */
 export const SYNCED_SETTINGS = [
   'searchEngine',
   'customEngines',
   'saveSearches',
   'theme',
   'style',
+  'glass',
+  'siteTheme',
+  'darkenSites',
+  'darkenExcept',
   'homeUrl',
   'animations',
   'splash',
@@ -71,25 +88,36 @@ const isEngine = (v: unknown): v is SearchEngine =>
 const isTheme = (v: unknown): v is Theme =>
   isObject(v) && typeof v.id === 'string' && typeof v.name === 'string' && isPalette(v.palette);
 
+function reviveServer(raw: unknown, kind: ProxyServer['kind']): ProxyServer | null {
+  if (!isObject(raw) || typeof raw.host !== 'string' || !/^[a-z0-9.-]+$/i.test(raw.host) || !Number.isInteger(raw.port)) return null;
+  return {
+    kind,
+    type: raw.type === 'http' ? 'http' : 'socks5',
+    host: raw.host,
+    port: Number(raw.port),
+    user: typeof raw.user === 'string' ? raw.user : '',
+  };
+}
+
 function reviveProxy(raw: unknown): ProxySettings {
-  const out: ProxySettings = { mode: 'off', server: null, sites: {} };
+  const out = structuredClone(DEFAULTS.proxy);
   if (!isObject(raw)) return out;
-  const s = raw.server;
-  if (isObject(s) && typeof s.host === 'string' && /^[a-z0-9.-]+$/i.test(s.host) && Number.isInteger(s.port)) {
-    out.server = {
-      kind: s.kind === 'warp' ? 'warp' : 'custom',
-      type: s.type === 'http' ? 'http' : 'socks5',
-      host: s.host,
-      port: Number(s.port),
-      user: typeof s.user === 'string' ? s.user : '',
-    };
-    if (PROXY_MODES.includes(raw.mode as ProxyMode)) out.mode = raw.mode as ProxyMode;
+  const servers = isObject(raw.servers) ? raw.servers : {};
+  out.servers = { custom: reviveServer(servers.custom, 'custom'), warp: reviveServer(servers.warp, 'warp') };
+  // До версии 1.3 сервер был один, а без него режим всегда был «выключено».
+  const old = isObject(raw.server) ? raw.server : null;
+  if (old) {
+    const kind = old.kind === 'warp' ? 'warp' : 'custom';
+    out.servers[kind] ??= reviveServer(old, kind);
   }
+  if (PROXY_MODES.includes(raw.mode as ProxyMode) && (old || isObject(raw.servers))) out.mode = raw.mode as ProxyMode;
   if (isObject(raw.sites)) {
     for (const [site, v] of Object.entries(raw.sites)) {
-      if (isObject(v)) out.sites[site] = { time: Number(v.time) || 0, manual: v.manual === true };
+      if (isObject(v)) out.sites[site] = { time: Number(v.time) || 0, manual: v.manual === true, exit: EXITS.includes(v.exit as Exit) ? (v.exit as Exit) : '' };
     }
   }
+  if (Array.isArray(raw.never)) out.never = raw.never.filter((x): x is string => typeof x === 'string');
+  if (isObject(raw.tor)) for (const k of ['on', 'accepted', 'bridges'] as const) if (typeof raw.tor[k] === 'boolean') out.tor[k] = raw.tor[k];
   return out;
 }
 
@@ -122,11 +150,15 @@ function revive(raw: unknown, defaults: Settings): Settings {
   }
   if (SLEEP_MINUTES.includes(raw.sleepAfter as number)) out.sleepAfter = raw.sleepAfter as number;
   out.proxy = reviveProxy(raw.proxy);
+  out.glass = cleanGlass(raw.glass);
+  out.background = cleanBackground(raw.background);
+  if (SITE_THEMES.includes(raw.siteTheme as SiteTheme)) out.siteTheme = raw.siteTheme as SiteTheme;
+  if (Array.isArray(raw.darkenExcept)) out.darkenExcept = [...new Set(raw.darkenExcept.filter((x): x is string => typeof x === 'string'))].slice(0, 1000);
   if (typeof raw.style === 'string' && Object.hasOwn(STYLES, raw.style)) out.style = raw.style as StyleName;
-  for (const k of ['searchEngine', 'homeUrl', 'theme'] as const) {
+  for (const k of ['searchEngine', 'homeUrl', 'theme', 'novaSearch'] as const) {
     if (typeof raw[k] === 'string') out[k] = raw[k];
   }
-  for (const k of ['animations', 'splash', 'askDownloadPath', 'saveSearches', 'savePasswords', 'fillPasswords'] as const) {
+  for (const k of ['animations', 'splash', 'askDownloadPath', 'saveSearches', 'savePasswords', 'fillPasswords', 'darkenSites'] as const) {
     if (typeof raw[k] === 'boolean') out[k] = raw[k];
   }
   return out;

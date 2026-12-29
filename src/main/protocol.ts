@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
 
 const ROOT = join(__dirname, '..', 'renderer');
-const HOSTS = new Set(['chrome', 'home', 'settings', 'history', 'bookmarks', 'downloads', 'error', 'reader', 'side']);
+const HOSTS = new Set(['chrome', 'home', 'settings', 'history', 'bookmarks', 'downloads', 'error', 'reader', 'side', 'search']);
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -28,7 +28,12 @@ export function registerNovaScheme(): void {
 }
 
 /** Интерфейс и внутренние страницы: nova://home, nova://settings и другие. */
-export function serveNova(session: Session, look: () => Promise<string>): void {
+export function serveNova(
+  session: Session,
+  look: () => Promise<string>,
+  photo: (id: string) => Promise<Uint8Array<ArrayBuffer> | null>,
+  found: (id: string) => Promise<{ body: ArrayBuffer; type: string } | null>,
+): void {
   session.protocol.handle('nova', async (request) => {
     const url = new URL(request.url);
     if (!HOSTS.has(url.hostname) || request.method !== 'GET') return new Response(null, { status: 404 });
@@ -39,15 +44,23 @@ export function serveNova(session: Session, look: () => Promise<string>): void {
       return new Response(null, { status: 400 });
     }
     if (path === '/') path = '/index.html';
+    if (url.hostname === 'search' && path.startsWith('/image/')) {
+      const image = await found(path.slice(7)).catch(() => null);
+      return image
+        ? new Response(image.body, { headers: { 'content-type': image.type, 'content-security-policy': "default-src 'none'", 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' } })
+        : new Response(null, { status: 404 });
+    }
     const base = path.startsWith('/shared/') ? ROOT : join(ROOT, url.hostname);
     const file = normalize(join(base, path));
     if (!file.startsWith(base + sep)) return new Response(null, { status: 403 });
     try {
       // Оформление собирается на лету из темы и стиля.
-      const body = path === '/shared/look.css' ? await look() : new Uint8Array(await readFile(file));
+      const own = path === '/shared/photo';
+      const body = path === '/shared/look.css' ? await look() : own ? await photo(url.search.slice(1)) : new Uint8Array(await readFile(file));
+      if (body === null) return new Response(null, { status: 404 });
       return new Response(body, {
         headers: {
-          'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
+          'content-type': own ? 'image/webp' : (TYPES[extname(file)] ?? 'application/octet-stream'),
           // В режиме чтения нужны картинки статьи, скрипты по-прежнему только свои.
           'content-security-policy': url.hostname === 'reader' ? CSP.replace("img-src 'self' data:", "img-src 'self' data: https: http:") : CSP,
           'referrer-policy': 'no-referrer',

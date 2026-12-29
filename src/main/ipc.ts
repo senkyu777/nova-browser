@@ -1,8 +1,10 @@
 import { app, clipboard, dialog, ipcMain, shell } from 'electron';
 import { readFile, stat, writeFile } from 'node:fs/promises';
-import type { AiMessage, ProxyServer, SyncKind } from '../shared/types';
+import type { Background } from '../shared/background';
+import type { AiMessage, Exit, ProxyRoute, ProxyServer, SearchKind, SyncKind } from '../shared/types';
 import { themeFromFile, themeToFile } from './appearance';
 import {
+  EXITS,
   FEATURES,
   SIDE_SECTIONS,
   levelOf,
@@ -17,9 +19,10 @@ import {
   type TabGroup,
 } from '../shared/types';
 import { randomUUID } from 'node:crypto';
-import { ENGINES, errorTarget, hostOf, toUrl, validSearchTemplate } from './address';
+import { ENGINES, errorTarget, googleUrl, hostOf, toUrl, validSearchTemplate } from './address';
 import type { Browser } from './browser';
 import { STORE } from './extensions/store-page';
+import { siteOf } from './proxy';
 import { displayUrl, runCommand } from './commands';
 import { sideItems } from './side';
 import { tabMenu } from './tab-menu';
@@ -33,17 +36,25 @@ type Handler = (tab: Tab, ...args: never[]) => unknown;
 /**
  * Два канала. «nova:panel» принимает вызовы только от верхней панели,
  * «nova:page» только от страниц nova://, и каждой странице доступны лишь её
- * собственные методы. Обычные сайты не могут вызвать ничего.
+ * собственные методы. Обычные сайты не могут вызвать ничего, от них приходит
+ * только отметка «здесь что-то ввели».
  */
 export function installIpc(b: Browser): void {
   // Предел Chromium для адреса. При меньшем длинные ссылки открывались бы обрезанными.
   const str = (v: unknown): string => (typeof v === 'string' ? v.slice(0, 2 * 1024 * 1024) : '');
   const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
+  /** Исключение из затемнения действует на весь сайт вместе с поддоменами. */
+  const darkenSite = (host: string, on: boolean): void => {
+    const site = siteOf(host);
+    const rest = b.settings.data.darkenExcept.filter((s) => s !== site);
+    b.settings.update({ darkenExcept: on ? rest : [...rest, site] });
+  };
+
   // ---------- Верхняя панель ----------
 
   const panel: Record<string, (...a: unknown[]) => unknown> = {
-    ready: () => ({ splash: b.settings.data.splash, state: b.state() }),
+    ready: () => ({ splash: b.settings.data.splash, started: b.shell.started, state: b.state() }),
     splashDone: () => {
       b.shell.revealControls();
       b.shell.setOverlay(false);
@@ -117,7 +128,19 @@ export function installIpc(b: Browser): void {
     },
     proxyTab: (route) => {
       const tab = b.tabs.active;
-      return tab ? b.proxy.setTab(tab, route === 'on' || route === 'off' ? route : 'auto') : null;
+      const known = ['on', 'off', ...EXITS].includes(str(route));
+      return tab ? b.proxy.setTab(tab, known ? (route as ProxyRoute) : 'auto') : null;
+    },
+    darken: (on) => {
+      const host = b.tabs.active ? hostOf(displayUrl(b.tabs.active.wc.getURL())) : '';
+      if (host) darkenSite(host, on === true);
+    },
+    torRenew: () => {
+      if (b.tabs.active) b.proxy.renewTor(b.tabs.active);
+    },
+    proxyNever: (on) => {
+      const url = b.tabs.active ? displayUrl(b.tabs.active.wc.getURL()) : '';
+      return /^https?:/.test(url) ? b.proxy.setNever(url, on === true) : null;
     },
     find: (text, forward, next) => b.findText(str(text), forward !== false, next === true),
     closeFind: () => {
@@ -137,6 +160,11 @@ export function installIpc(b: Browser): void {
     const name = str(method);
     if (!Object.hasOwn(panel, name)) throw new Error(`Нет метода ${name}`);
     return panel[name]!(...args);
+  });
+
+  ipcMain.on('nova:typed', (event) => {
+    const tab = b.tabs.byContents(event.sender.id);
+    if (tab) tab.typed = true;
   });
 
   // ---------- Внутренние страницы ----------
@@ -159,6 +187,7 @@ export function installIpc(b: Browser): void {
       electron: process.versions.electron ?? '',
     },
     update: b.updates.view(),
+    tor: b.tor(),
   });
 
   const common: Record<string, Handler> = {
@@ -175,6 +204,22 @@ export function installIpc(b: Browser): void {
       navigate: (tab, text: string) => b.navigate(tab, str(text)),
       suggest: (_t, text: string) => b.suggest(str(text)),
       forgetSearch: (_t, q: string) => b.searches.remove(str(q)),
+      background: (_t, patch: Partial<Background>) => b.background.set(patch ?? {}),
+      backgroundPhoto: (_t, body: unknown) => b.background.savePhoto(body),
+      backgroundForget: () => b.background.removePhoto(),
+    },
+    search: {
+      open: (tab, url: string, newTab: boolean) => open(tab, url, newTab === true),
+      find: (_t, q: string, kind: SearchKind, page: number) =>
+        b.novaSearch.search(str(q).slice(0, 2000), ['images', 'videos', 'news'].includes(kind) ? kind : 'all', Math.max(1, Math.min(10, Math.round(num(page))))),
+      search: (tab, q: string, kind: SearchKind) => {
+        const text = str(q).trim().slice(0, 2000);
+        if (!text) return;
+        if (b.settings.data.saveSearches) b.searches.add(text);
+        b.tabs.load(tab, `nova://search/?${new URLSearchParams({ q: text, ...(kind === 'all' ? {} : { kind: str(kind) }) })}`);
+      },
+      google: (tab, q: string) => b.tabs.load(tab, googleUrl(str(q))),
+      searchSettings: () => b.openInternal('settings', 'search'),
     },
     reader: {
       open,
@@ -236,6 +281,7 @@ export function installIpc(b: Browser): void {
         });
       },
       forgetSearch: (_t, q: string) => b.searches.remove(str(q)),
+      novaSearch: (_t, url: string) => b.novaSearch.setServer(str(url)),
       saveTheme: (_t, id: string | null, name: string, palette: unknown) =>
         b.appearance.save(typeof id === 'string' ? id : null, str(name), palette),
       removeTheme: (_t, id: string) => b.appearance.remove(str(id)),
@@ -260,9 +306,11 @@ export function installIpc(b: Browser): void {
         return theme ? b.appearance.save(null, theme.name, theme.palette) : 'Это не файл темы Nova';
       },
       proxyMode: (_t, mode: string) => b.proxy.setMode(str(mode)),
-      proxySite: (_t, site: string, on: boolean) => b.proxy.setSite(str(site), on === true),
-      proxyServer: (_t, s: Partial<ProxyServer> | null, password: string | null) => {
-        if (!s) return b.proxy.removeServer();
+      proxySite: (_t, site: string, on: boolean, exit: Exit) => b.proxy.setSite(str(site), on === true, EXITS.includes(exit) ? exit : ''),
+      proxyNever: (_t, site: string, on: boolean) => b.proxy.setNever(str(site), on === true),
+      tor: (_t, patch: { on?: boolean; bridges?: boolean }) => b.proxy.setTor(patch ?? {}),
+      proxyServer: (_t, s: (Partial<ProxyServer> & { remove?: boolean }) | null, password: string | null) => {
+        if (!s || s.remove) return b.proxy.removeServer(s?.kind === 'warp' ? 'warp' : 'custom');
         const warp = s.kind === 'warp';
         return b.proxy.setServer(
           {
@@ -275,8 +323,15 @@ export function installIpc(b: Browser): void {
           typeof password === 'string' ? password : null,
         );
       },
-      proxyTest: () => b.proxy.test(),
+      proxyTest: (_t, kind: string) => b.proxy.test(kind === 'warp' ? 'warp' : 'custom'),
       style: (_t, name: string) => b.appearance.setStyle(str(name)),
+      customize: () => runCommand(b, 'customize'),
+      darkenSite: (_t, site: string, on: boolean) => {
+        const url = toUrl(str(site));
+        if (!url || !/^https?:/.test(url)) return 'Введите адрес сайта, например example.com';
+        darkenSite(hostOf(url), on === true);
+        return null;
+      },
       resetLook: () => b.appearance.reset(),
       geminiKey: (_t, key: string) => b.assistant.setKey(str(key)),
       aiTheme: (_t, messages: AiMessage[]) =>
@@ -368,9 +423,9 @@ export function installIpc(b: Browser): void {
       clearData: async (_t, what: string) => {
         if (what === 'history') b.history.clear();
         if (what === 'searches') b.searches.clear();
-        if (what === 'cache') await Promise.all([b.web.clearCache(), b.via.clearCache()]);
+        if (what === 'cache') await Promise.all(b.sites.map((s) => s.clearCache()));
         if (what === 'cookies') {
-          await Promise.all([b.web.clearStorageData(), b.via.clearStorageData()]);
+          await Promise.all(b.sites.map((s) => s.clearStorageData()));
           await b.extensions.reload();
         }
       },
@@ -379,6 +434,10 @@ export function installIpc(b: Browser): void {
       retry: (tab) => b.tabs.reload(tab),
       proxySettings: () => b.openInternal('settings', 'proxy'),
       viaProxy: (tab) => void b.proxy.setTab(tab, 'on'),
+      tor: () => b.tor(),
+      torAccept: () => b.proxy.acceptTor(),
+      torRefuse: () => b.proxy.setTor({ on: false }),
+      torCancel: (tab) => b.proxy.cancelTor(tab),
       back: (tab) => {
         const nav = tab.wc.navigationHistory;
         if (nav.canGoBack()) nav.goBack();

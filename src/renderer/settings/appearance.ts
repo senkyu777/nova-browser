@@ -10,11 +10,13 @@ import {
   type Theme,
 } from '../../shared/theme';
 import { STYLES, STYLE_NAMES, type StyleName } from '../../shared/styles';
-import type { AiMessage, AiTheme } from '../../shared/types';
+import { SITE_THEMES, type AiMessage, type AiTheme } from '../../shared/types';
 import { confirmDialog } from '../shared/confirm';
-import { h } from '../shared/dom';
+import { GLASS_LIMITS, glassOf } from '../../shared/glass';
+import { SITE_THEME_LABELS } from '../../shared/labels';
+import { h, slider, toggle } from '../shared/dom';
 import { call } from '../shared/page';
-import { button, iconButton, keyForm, note, section, trash, type Child, type Page } from './ui';
+import { button, choice, group, iconButton, keyForm, note, row, section, trash, type Child, type Page } from './ui';
 
 /** Тема, которую сейчас создают или меняют. Живёт, пока открыта страница настроек. */
 let draft: { id: string | null; name: string; palette: Palette } | null = null;
@@ -38,17 +40,7 @@ function preview(palette: Palette): HTMLElement {
 
 function themeCard(t: Theme, page: Page, own: boolean): HTMLElement {
   const chosen = page.view.settings.theme === t.id;
-  const card = h(
-    'button',
-    {
-      class: 'level theme',
-      role: 'radio',
-      'aria-checked': String(chosen),
-      onclick: () => void call('update', { theme: t.id }),
-    },
-    preview(t.palette),
-    h('b', {}, t.name),
-  );
+  const card = choice(chosen, () => void call('update', { theme: t.id }), [preview(t.palette), h('b', {}, t.name)], 'theme');
   if (!own) return card;
   return h(
     'div',
@@ -110,15 +102,89 @@ export function themes(page: Page): Child[] {
   ];
 }
 
+/** Пока ползунок движется, меняется только эта страница, остальное обновится, когда его отпустят. */
+function glassSliders(page: Page): HTMLElement {
+  const { glass, theme, customThemes } = page.view.settings;
+  const palette = ([...THEMES, ...customThemes].find((t) => t.id === theme) ?? THEMES[0]!).palette;
+  const now = { ...glass };
+  const { style } = document.documentElement;
+  const one = (key: 'clear' | 'blur', label: string, unit: string): HTMLElement =>
+    slider(
+      { label, value: glass[key], min: GLASS_LIMITS[key][0], max: GLASS_LIMITS[key][1], unit },
+      (v) => {
+        now[key] = v;
+        for (const [name, value] of Object.entries(glassOf(palette, now).vars)) style.setProperty(name, value);
+      },
+      () => {
+        const names = Object.keys(glassOf(palette, now).vars);
+        addEventListener('nova-look', () => names.forEach((name) => style.removeProperty(name)), { once: true });
+        void call('update', { glass: now });
+      },
+    );
+  return h(
+    'div',
+    { class: 'sliders' },
+    one('clear', 'Прозрачность', '%'),
+    one('blur', 'Размытие', ''),
+    note('Самое прозрачное стекло всё равно немного затемняет или осветляет фон: так текст читается на любой картинке.'),
+  );
+}
+
+let siteNote = '';
+
+export function siteThemes(page: Page): HTMLElement {
+  const { siteTheme, darkenSites, darkenExcept } = page.view.settings;
+  const site = h('input', { class: 'field', placeholder: 'example.com', 'aria-label': 'Сайт без затемнения' });
+  const add = (e: Event): void => {
+    e.preventDefault();
+    void call<string | null>('darkenSite', site.value, false).then((problem) => {
+      siteNote = problem ?? '';
+      if (!problem) site.value = '';
+      page.render();
+    });
+  };
+  return section(
+    'Тема сайтов',
+    h(
+      'div',
+      { class: 'levels', role: 'radiogroup', 'aria-label': 'Тема сайтов' },
+      ...SITE_THEMES.map((t) =>
+        choice(siteTheme === t, () => void call('update', { siteTheme: t }), [h('b', {}, SITE_THEME_LABELS[t].title), h('span', {}, SITE_THEME_LABELS[t].hint)]),
+      ),
+    ),
+    group(
+      row(
+        'Затемнять сайты без тёмной темы',
+        'Когда у сайтов включена тёмная тема. Меняются фон и текст, фото и видео остаются как есть.',
+        toggle(darkenSites, 'Затемнять сайты без тёмной темы', (on) => void call('update', { darkenSites: on })),
+      ),
+    ),
+    ...(darkenSites
+      ? [
+          h('h3', {}, 'Не затемнять'),
+          h('p', {}, 'Если затемнение испортило сайт, добавьте его сюда или нажмите на щит в адресной строке.'),
+          h('form', { class: 'form', onsubmit: add }, site, h('button', { class: 'btn' }, 'Добавить')),
+          note(siteNote, true),
+          darkenExcept.length
+            ? group(...[...darkenExcept].sort().map((s) => row(s, '', trash(`Снова затемнять ${s}`, () => void call('darkenSite', s, true)))))
+            : null,
+        ]
+      : []),
+  );
+}
+
+export function homePage(): HTMLElement {
+  return section(
+    'Главная страница',
+    h('p', {}, 'Звёздное небо, цвет темы, готовая картинка или своё фото.'),
+    button('Настроить фон', () => void call('customize')),
+  );
+}
+
 export function styles(page: Page): Child[] {
   const { style, theme } = page.view.settings;
   const card = (s: StyleName): HTMLElement =>
-    h(
-      'button',
-      { class: 'level', role: 'radio', 'aria-checked': String(style === s), onclick: () => void call('style', s) },
-      h('b', {}, STYLES[s].title),
-      h('span', {}, STYLES[s].hint),
-    );
+    choice(style === s, () => void call('style', s), [h('b', {}, STYLES[s].title), h('span', {}, STYLES[s].hint)]);
   const standard = style === 'standard' && theme === THEMES[0]!.id;
   const reset = button('Сбросить до стандартного браузера', () => void call('resetLook'));
   reset.disabled = standard;
@@ -127,6 +193,7 @@ export function styles(page: Page): Child[] {
       'Стиль',
       h('p', {}, 'Стиль меняет форму, шрифты и эффекты. Цвета остаются от темы.'),
       h('div', { class: 'levels', role: 'radiogroup', 'aria-label': 'Стиль' }, ...STYLE_NAMES.map(card)),
+      style === 'glass' ? glassSliders(page) : null,
       reset,
       note(standard ? 'Сейчас включён исходный вид Nova.' : 'Вернутся тёмная тема и стиль «Стандарт». Свои темы и остальные настройки сохранятся.'),
     ),

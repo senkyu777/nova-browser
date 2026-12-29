@@ -1,4 +1,9 @@
 /* Настройки, история, закладки, загрузки и страницы предупреждений. */
+
+/* Прокручивается body, а не окно: тогда фон виден и под полосой прокрутки. */
+html {
+  overflow: hidden;
+}
 body {
   background: linear-gradient(180deg, var(--sky-mid), var(--bg) 420px) fixed;
   overflow-y: auto;
@@ -159,20 +164,62 @@ a {
   box-shadow: inset 0 0 0 1px var(--line);
   text-align: left;
 }
+/* Невыбранная карточка при наведении лишь слегка светлеет. */
+.level::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--accent-soft);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s;
+}
+.level[aria-checked='false']:hover::before {
+  opacity: 0.55;
+}
+/* Выбранная: рамка, галочка и мягкое свечение. */
 .level::after {
   content: '';
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  box-shadow:
-    inset 0 0 0 2px var(--accent),
-    var(--glow);
+  box-shadow: var(--ring), var(--halo);
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.2s;
+  transition: opacity var(--glide) ease var(--since);
 }
 .level[aria-checked='true']::after {
   opacity: 1;
+}
+.level .tick {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: calc(10px * var(--round));
+  color: var(--on-accent);
+  background: var(--accent);
+  opacity: 0;
+  transform: scale(0.6);
+  transition:
+    opacity var(--glide) ease var(--since),
+    transform var(--glide) var(--ease) var(--since);
+}
+.level[aria-checked='true'] .tick {
+  opacity: 1;
+  transform: none;
+}
+.tick svg.i {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.6;
+}
+.level:not(.theme) b {
+  padding-right: 24px;
 }
 .level b {
   display: block;
@@ -359,10 +406,12 @@ dialog .actions {
 
 /* Настройки: разделы слева, содержимое справа */
 main.with-nav {
+  position: relative;
+  z-index: 0;
   display: grid;
-  grid-template-columns: 190px minmax(0, 1fr);
-  gap: 40px;
-  width: min(1000px, calc(100% - 48px));
+  grid-template-columns: 206px minmax(0, 1fr);
+  gap: 36px;
+  width: min(1040px, calc(100% - 48px));
 }
 .with-nav nav {
   position: sticky;
@@ -374,27 +423,132 @@ main.with-nav {
   font-size: 26px;
 }
 .with-nav nav a {
+  position: relative;
   display: block;
-  margin: 2px 0;
+  margin: 3px 0;
   padding: 9px 12px;
   border-radius: calc(10px * var(--round));
   color: var(--text-2);
   text-decoration: none;
+  transition: color var(--glide) ease var(--since);
+}
+.with-nav nav a::before,
+.with-nav nav a::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+}
+.with-nav nav a::before {
+  background: var(--hover);
+  transition: opacity 0.16s;
+}
+.with-nav nav a::after {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent), var(--halo);
+  transition: opacity var(--glide) ease var(--since);
 }
 .with-nav nav a:hover {
   color: var(--text);
-  background: var(--accent-soft);
 }
-.with-nav nav a[aria-current] {
+.with-nav nav a[aria-current='false']:hover::before {
+  opacity: 0.6;
+}
+.with-nav nav a[aria-current='page'] {
   color: var(--text);
-  background: var(--surface-3);
 }
-.content > section:first-child h2 {
-  margin-top: 6px;
+.with-nav nav a[aria-current='page']::after {
+  opacity: 1;
+}
+
+/* Линия между блоками: тонкая, к краям тает. */
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--text-2);
+  font: 600 13px/1.4 var(--font);
+}
+.divider::before,
+.divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent-line) 60%, var(--accent-strong));
+}
+.divider::after {
+  transform: scaleX(-1);
+}
+.content > .divider {
+  margin: 34px 0 22px;
+}
+.with-nav nav .divider {
+  margin: 20px 0 8px;
+  gap: 9px;
+  font-size: 12px;
+}
+.with-nav nav h1 + .divider {
+  margin-top: 0;
+}
+
+/* Каждый раздел лежит в своей карточке, группы строк внутри неё без рамок. */
+.with-nav section {
+  padding: 20px 22px 22px;
+  border-radius: calc(18px * var(--round));
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.with-nav section + section,
+.with-nav section + .wizard-nav {
+  margin-top: 16px;
+}
+.with-nav section h2 {
+  margin: 0 0 12px;
+}
+.with-nav section > :last-child {
+  margin-bottom: 0;
+}
+.with-nav section .group {
+  margin-inline: -12px;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+  backdrop-filter: none;
+}
+.with-nav .group > .item + .item,
+.with-nav .extension + .extension {
+  position: relative;
+  box-shadow: none;
+}
+.with-nav .group > .item + .item::after,
+.with-nav .extension + .extension::after {
+  content: '';
+  position: absolute;
+  inset: 0 12px auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--line) 14%, var(--line) 86%, transparent);
+  pointer-events: none;
+}
+
+/* Включённый переключатель и главная кнопка светятся чуть слабее выбора. */
+.with-nav .switch::before {
+  box-shadow: var(--halo-small);
+  transition: opacity var(--glide) ease var(--since);
+}
+.with-nav .switch::after {
+  transition: transform var(--glide) var(--ease) var(--since);
+}
+.with-nav .btn.primary:not(:disabled) {
+  box-shadow: var(--halo-small);
 }
 @media (max-width: 760px) {
   main.with-nav {
     display: block;
+    padding-top: 24px;
   }
   .with-nav nav {
     position: static;
@@ -591,4 +745,29 @@ details > * + * {
 .wizard .item img {
   width: 28px;
   height: 28px;
+}
+
+.sliders {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px 28px;
+  margin: 4px 0 18px;
+}
+.sliders .note {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .sliders {
+    grid-template-columns: 1fr;
+  }
+}
+
+.with-nav section .group > h3 {
+  margin: 18px 12px 2px;
+}
+.warning progress {
+  width: min(420px, 100%);
+  height: 6px;
+  margin: 6px 0 14px;
 }

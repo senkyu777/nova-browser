@@ -1,7 +1,7 @@
 import type { ImportSource, OldExtension, PasswordFile } from '../../shared/types';
 import { h, icon, toggle } from '../shared/dom';
 import { call } from '../shared/page';
-import { button, group, note, row, section, type Child, type Page } from './ui';
+import { button, choice, group, note, row, section, type Child, type Page } from './ui';
 
 const STEPS = ['Откуда', 'Закладки и история', 'Пароли', 'Расширения', 'Вход на сайты'];
 
@@ -39,7 +39,7 @@ export function importing(page: Page): Child[] {
   const go = (to: number): void => {
     step = to;
     page.render();
-    scrollTo(0, 0);
+    document.body.scrollTop = 0;
   };
   const body = [where, library, passwordFile, extensionList, signIn][step]!(page);
   const ready = step > 0 || from.browser !== '';
@@ -56,7 +56,7 @@ export function importing(page: Page): Child[] {
       step ? button('Назад', () => go(step - 1)) : null,
       step < STEPS.length - 1 ? h('button', { class: 'btn primary', type: 'button', disabled: !ready || busy, onclick: () => go(step + 1) }, 'Далее') : button('Готово', () => {
         step = 0;
-        location.hash = '#protection';
+        location.hash = '#search';
       }, 'primary'),
     ),
   ];
@@ -76,23 +76,17 @@ function where(page: Page): Child[] {
       { class: 'levels', role: 'radiogroup', 'aria-label': 'Прежний браузер' },
       ...sources.flatMap((s) =>
         s.profiles.map((p) =>
-          h(
-            'button',
-            {
-              class: 'level',
-              role: 'radio',
-              'aria-checked': String(from.browser === s.id && from.profile === p.id),
-              onclick: () => {
-                if (from.browser !== s.id || from.profile !== p.id) {
-                  data = null;
-                  list = null;
-                }
-                from = { browser: s.id, profile: p.id };
-                page.render();
-              },
+          choice(
+            from.browser === s.id && from.profile === p.id,
+            () => {
+              if (from.browser !== s.id || from.profile !== p.id) {
+                data = null;
+                list = null;
+              }
+              from = { browser: s.id, profile: p.id };
+              page.render();
             },
-            h('b', {}, s.name),
-            h('span', {}, `Профиль «${p.name}»`),
+            [h('b', {}, s.name), h('span', {}, `Профиль «${p.name}»`)],
           ),
         ),
       ),

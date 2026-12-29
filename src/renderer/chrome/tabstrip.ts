@@ -1,3 +1,4 @@
+import { EXIT_LABELS } from '../../shared/labels';
 import { GROUP_HUES, type TabGroup, type TabInfo, type UiState } from '../../shared/types';
 import { $, h, icon } from '../shared/dom';
 import { call, command } from './api';
@@ -142,12 +143,12 @@ export class TabStrip {
     v.root.setAttribute('aria-selected', String(active));
     v.root.classList.toggle('loading', t.loading);
     v.root.classList.toggle('asleep', t.asleep);
-    v.root.classList.toggle('proxied', t.proxied);
+    v.root.classList.toggle('proxied', t.exit !== '');
     const group = this.groups.get(t.group);
     v.root.classList.toggle('grouped', group !== undefined);
     if (group) v.root.style.setProperty('--g', groupColor(group));
     if (v.title.textContent !== t.title) v.title.textContent = t.title;
-    const hint = t.title + (t.proxied ? ' (через прокси)' : '') + (t.asleep ? ' (спит)' : '');
+    const hint = t.title + (t.exit ? ` (через ${EXIT_LABELS[t.exit].by})` : '') + (t.asleep ? ' (спит)' : '');
     if (v.root.title !== hint) v.root.title = hint;
     const audible = t.audible || t.muted;
     v.sound.hidden = !audible;

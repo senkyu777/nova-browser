@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ActionInfo, AskInfo, ExtensionInfo } from '../../shared/types';
+import type { ActionInfo, AskInfo, Exit, ExtensionInfo } from '../../shared/types';
 import { JsonStore } from '../store';
 import { addressOf, type Tab, type TabManager } from '../tabs';
 import { isExtensionId, openCrx, unpack } from './crx';
@@ -65,8 +65,8 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
   );
   private readonly root = join(app.getPath('userData'), 'Extensions');
   private readonly main: Realm;
-  /** Вкладки с прокси. Создаётся, только когда прокси настроен. */
-  private second: Realm | null = null;
+  /** Расширения во вкладках с прокси и Tor. Создаются, когда нужны впервые. */
+  private readonly realms = new Map<Exit, Realm>();
   private readonly icons = new Map<string, string>();
   private readonly busy = new Set<string>();
   private answer: ((yes: boolean) => void) | null = null;
@@ -74,7 +74,7 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
 
   constructor(
     private readonly web: Session,
-    private readonly via: Session,
+    private readonly exits: Record<Exit, Session>,
     private readonly service: Session,
     private readonly tabs: TabManager,
     private readonly window: () => BaseWindow,
@@ -87,27 +87,32 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
     const add = (tab: Tab): void => this.addTab(tab);
     tabs.on('created', add);
     tabs.on('swapped', add);
-    tabs.on('activated', (tab) => this.of(tab).chrome.selectTab(tab.wc));
+    tabs.on('activated', (tab) => {
+      if (!tab.exit || this.realms.has(tab.exit)) this.of(tab).chrome.selectTab(tab.wc);
+    });
   }
 
   private of(tab: Tab): Realm {
-    return (tab.proxied && this.second) || this.main;
+    return (tab.exit && this.realms.get(tab.exit)) || this.main;
   }
 
   private addTab(tab: Tab): void {
     const { tabs } = this;
+    // Расширения этого выхода ещё не загружены, вкладку добавит openExit.
+    if (tab.exit && !this.realms.has(tab.exit)) return void this.openExit(tab.exit);
     // Библиотека считает активной каждую новую вкладку, даже фоновую.
     this.adding = true;
     this.of(tab).chrome.addTab(tab.wc, this.window());
     this.adding = false;
-    if (tabs.active && tabs.active !== tab) this.of(tabs.active).chrome.selectTab(tabs.active.wc);
+    if (tabs.active && tabs.active !== tab && (!tabs.active.exit || this.realms.has(tabs.active.exit))) this.of(tabs.active).chrome.selectTab(tabs.active.wc);
   }
 
-  /** Включает расширения во вкладках с прокси. Настройки расширений там отдельные. */
-  async openProxied(): Promise<void> {
-    if (this.second) return;
-    const realm = (this.second = this.realm(this.via));
-    for (const tab of this.tabs.list) if (tab.proxied) this.addTab(tab);
+  /** Включает расширения во вкладках с этим выходом. Настройки расширений там отдельные. */
+  async openExit(exit: Exit): Promise<void> {
+    if (this.realms.has(exit)) return;
+    const realm = this.realm(this.exits[exit]);
+    this.realms.set(exit, realm);
+    for (const tab of this.tabs.list) if (tab.exit === exit) this.addTab(tab);
     for (const e of Object.values(this.store.data)) if (e.enabled) await this.loadIn(realm, e).catch(() => {});
   }
 
@@ -225,7 +230,7 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
     try {
       await this.loadIn(this.main, e);
       e.error = '';
-      if (this.second) await this.loadIn(this.second, e).catch(() => {});
+      for (const realm of this.realms.values()) await this.loadIn(realm, e).catch(() => {});
     } catch (error) {
       console.error('Расширение не загрузилось:', text(error));
       e.error = (await readManifest(e.path)) ? 'Расширение не запустилось: Nova его не поддерживает или в нём ошибка' : 'Папка расширения не найдена или повреждена';
@@ -234,7 +239,7 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
   }
 
   private unload(id: string): void {
-    for (const { extensions } of [this.web, this.via]) if (extensions.getExtension(id)) extensions.removeExtension(id);
+    for (const { extensions } of [this.web, ...Object.values(this.exits)]) if (extensions.getExtension(id)) extensions.removeExtension(id);
     for (const key of this.icons.keys()) if (key.startsWith(id)) this.icons.delete(key);
   }
 
@@ -444,7 +449,7 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
     delete this.shared.data[id];
     this.shared.save();
     this.changed();
-    for (const s of [this.web, this.via]) await s.clearStorageData({ origin: `chrome-extension://${id}` }).catch(() => {});
+    for (const s of [this.web, ...Object.values(this.exits)]) await s.clearStorageData({ origin: `chrome-extension://${id}` }).catch(() => {});
     // Папку пользователя не трогаем, удаляем только то, что скачали сами.
     if (e.source === 'store' && isExtensionId(id)) await rm(join(this.root, id), { recursive: true, force: true }).catch(() => {});
   }
