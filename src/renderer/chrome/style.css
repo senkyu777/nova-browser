@@ -932,19 +932,34 @@ body {
 
 /* ---------- Заставка ---------- */
 
+/*
+ * Заставка всегда ночная, даже в светлой теме: цвета ночи считает src/shared/theme.ts.
+ * Двигаются только transform и opacity, звёзды рисует splash.ts.
+ */
 #splash {
+  --bg-deep: var(--night);
+  --bg: var(--night);
+  --sky: var(--night-sky);
+  --star: var(--night-star);
+  --title: var(--night-title);
+  --accent: var(--night-accent);
+  --accent-glow: color-mix(in srgb, var(--night-accent) 20%, transparent);
+  --accent-strong: color-mix(in srgb, var(--night-accent) 50%, transparent);
   position: fixed;
   inset: 0;
   z-index: 100;
   background: radial-gradient(ellipse 70% 60% at 50% 46%, var(--sky), var(--bg-deep) 75%);
-  transition: opacity 0.5s ease-out;
+  transition: opacity var(--fade, 0.44s) linear;
 }
 #splash.leave {
   opacity: 0;
   pointer-events: none;
 }
-#splash.skip {
-  transition-duration: 0.18s;
+#splash canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 /* Слово стоит точно там же, где заголовок главной страницы, и «перетекает» в него. */
 .wordmark {
@@ -973,19 +988,96 @@ body {
   inset: -270px 0;
   background: radial-gradient(circle 300px, var(--accent-glow), transparent);
 }
-#splash.play .sharp {
-  animation: rise 1.05s 0.1s cubic-bezier(0.2, 0.6, 0.2, 1) both;
+/* Логотип: складывается на месте слова, потом поднимается над ним. */
+.wordmark .mark {
+  inset: -14px auto auto calc(50% - 66px);
+  width: 132px;
+  height: 132px;
+  opacity: 1;
 }
-#splash.play .blur {
-  animation: glow 1.5s 0.05s ease-out both;
+.mark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  opacity: 0;
+}
+.mark .edge {
+  fill: var(--accent);
+}
+.mark .core {
+  fill: var(--star);
+}
+.mark .flash {
+  position: absolute;
+  inset: -230px;
+  opacity: 0;
+  background:
+    radial-gradient(closest-side, #fff 5%, color-mix(in srgb, var(--accent) 45%, #fff) 14%, color-mix(in srgb, var(--accent) 60%, transparent) 26%, color-mix(in srgb, var(--accent) 18%, transparent) 55%, transparent),
+    linear-gradient(90deg, transparent, var(--star) 50%, transparent) center / 100% 3px no-repeat,
+    linear-gradient(transparent, var(--star) 50%, transparent) center / 3px 100% no-repeat;
+}
+/* До начала слои почти невидимы, но уже нарисованы: иначе первые кадры ждут видеокарту. */
+#splash:not(.play) :is(.halo, .blur, .sharp, .flash, svg) {
+  opacity: 0.004;
+  will-change: transform, opacity;
+}
+#splash.play .flash {
+  animation: flash 0.5s 0.53s ease-out both;
+}
+#splash.play .mark svg {
+  animation: form 0.2s 0.8s ease-out both;
+}
+#splash.play .mark {
+  animation: lift 0.42s 0.96s var(--ease) both;
 }
 #splash.play .halo {
-  animation: halo 1.5s ease-out both;
+  animation: halo 0.9s 0.55s ease-out both;
+}
+#splash.play .sharp {
+  animation: rise 0.34s 1s var(--ease) both;
+}
+#splash.play .blur {
+  animation: glow 0.34s 1s ease-out both;
+}
+/* Слово остаётся на месте и перетекает в заголовок, логотип уходит раньше фона. */
+#splash.leave .mark {
+  opacity: 0;
+  transition: opacity calc(var(--fade, 0.44s) * 0.6) ease-out;
+}
+@keyframes flash {
+  0% {
+    opacity: 0;
+    transform: scale(0.08);
+  }
+  20%,
+  45% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+@keyframes form {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes lift {
+  to {
+    transform: translateY(var(--lift, -128px)) scale(0.72);
+  }
 }
 @keyframes rise {
   from {
     opacity: 0;
-    transform: scale(0.96);
+    transform: translateY(16px) scale(0.97);
   }
   to {
     opacity: 1;
@@ -993,13 +1085,10 @@ body {
   }
 }
 @keyframes glow {
-  0% {
+  from {
     opacity: 0;
   }
-  60% {
-    opacity: 1;
-  }
-  100% {
+  to {
     opacity: 0.55;
   }
 }

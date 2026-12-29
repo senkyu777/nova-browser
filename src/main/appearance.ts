@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { glassCss, glassOf } from '../shared/glass';
 import { STYLES, type StyleName } from '../shared/styles';
-import { THEMES, cleanPalette, colorsOf, isPalette, themeCss, type Palette, type Theme } from '../shared/theme';
+import { THEMES, cleanPalette, colorsOf, isPalette, nightOf, themeCss, type Palette, type Theme } from '../shared/theme';
 import type { SettingsStore } from './settings';
 
 const MAX_THEMES = 100;
@@ -66,7 +66,7 @@ export class Appearance extends EventEmitter<{ change: [] }> {
     const c = colorsOf(this.theme.palette);
     const { style, glass } = this.settings.data;
     const { radius, acrylic } = STYLES[style];
-    return { bg: c.bg, splash: c.deep, symbol: c.text2, radius, acrylic: acrylic ? this.tint(glassOf(this.theme.palette, glass).window) : 0 };
+    return { bg: c.bg, splash: nightOf(this.theme.palette).bg, symbol: c.text2, radius, acrylic: acrylic ? this.tint(glassOf(this.theme.palette, glass).window) : 0 };
   }
 
   /** Windows красит размытый рабочий стол под тему сайтов. Если она другая, краски окна нужно больше. */

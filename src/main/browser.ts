@@ -104,6 +104,10 @@ export class Browser {
 
     this.tabs.on('attach', (tab) => {
       attachShortcuts(this, tab.wc);
+      // Под заставкой клавиатура уже у страницы: нажатие пропускает заставку, а буква попадает в поиск.
+      tab.wc.on('before-input-event', (_e, i) => {
+        if (this.shell.splashing && i.type === 'keyDown') this.sendPanel('skip');
+      });
       attachContextMenu(this, tab);
       tab.wc.on('found-in-page', (_e, r) => {
         if (tab !== this.tabs.active || !this.find) return;

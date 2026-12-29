@@ -131,6 +131,15 @@ export function colorsOf(p: Palette) {
   };
 }
 
+/** Цвета заставки. Она ночная всегда: у светлой темы ночь собирается из её акцента. */
+export function nightOf(p: Palette) {
+  const c = colorsOf(p);
+  if (c.dark) return { bg: c.deep, sky: c.sky, star: c.star, title: c.title, accent: c.accent };
+  const bg = mix('#04060d', c.accent, 0.05);
+  const sky = mix('#04060d', c.accent, 0.3);
+  return { bg, sky, star: mix('#ffffff', c.accent, 0.12), title: '#ffffff', accent: readable(p.accent, [bg, sky], TEXT_CONTRAST) };
+}
+
 /** Пояснения, что пришлось поправить в палитре ради читаемости. */
 export function paletteNotes(p: Palette): string[] {
   const c = colorsOf(p);
@@ -141,6 +150,7 @@ export function paletteNotes(p: Palette): string[] {
 export function themeVars(p: Palette): Record<string, string> {
   const c = colorsOf(p);
   const shade = c.dark ? '#000000' : mix(c.text, c.bg, 0.2);
+  const night = nightOf(p);
   return {
     'color-scheme': c.dark ? 'dark' : 'light',
     '--bg': c.bg,
@@ -169,6 +179,11 @@ export function themeVars(p: Palette): Record<string, string> {
     '--sky': c.sky,
     '--sky-mid': mix(c.bg, c.sky, 0.3),
     '--star': c.star,
+    '--night': night.bg,
+    '--night-sky': night.sky,
+    '--night-star': night.star,
+    '--night-title': night.title,
+    '--night-accent': night.accent,
     '--tab-top': mix(c.surface3, c.accent, 0.04),
     '--tab-bottom': c.surface2,
   };

@@ -70,8 +70,16 @@
     <div id="prompt" class="pop" role="dialog" aria-label="Запрос разрешения" hidden></div>
 
     <div id="splash" aria-label="Nova, нажмите, чтобы пропустить">
+      <canvas aria-hidden="true"></canvas>
       <div class="wordmark">
         <div class="halo"></div>
+        <div class="mark" aria-hidden="true">
+          <div class="flash"></div>
+          <svg viewBox="70 70 372 372">
+            <path class="edge" d="M256 70Q280 232 442 256Q280 280 256 442Q232 280 70 256Q232 232 256 70Z" />
+            <path class="core" d="M256 84Q274.400 237.600 428 256Q274.400 274.400 256 428Q237.600 274.400 84 256Q237.600 237.600 256 84Z" />
+          </svg>
+        </div>
         <div class="blur" aria-hidden="true">Nova</div>
         <div class="sharp">Nova</div>
       </div>

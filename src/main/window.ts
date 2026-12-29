@@ -2,6 +2,7 @@ import { BaseWindow, WebContentsView, screen, type Session, type WebContents } f
 import { join } from 'node:path';
 import type { NativeLook } from './appearance';
 import { JsonStore } from './store';
+import { mix } from '../shared/theme';
 import { SIDE_SECTIONS, type SideSection } from '../shared/types';
 import type { Tab, TabManager } from './tabs';
 
@@ -56,6 +57,8 @@ export class BrowserWindowShell {
   private bar = false;
   private pageFullscreen = false;
   private splash = true;
+  /** Заставка тает, вместе с ней проступают кнопки окна. */
+  private fade: { began: number; ms: number } | null = null;
   private shown: Tab | null = null;
   private onScreen: Tab[] = [];
   focusMode = false;
@@ -168,16 +171,43 @@ export class BrowserWindowShell {
     this.win.setOpacity(0);
     this.win.show();
     const painted = this.panel.webContents.executeJavaScript(
-      'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))',
+      // Отметку ставит prepareSplash: заставка готова или убрана.
+      `new Promise((r) => {
+        let n = 2;
+        const next = () => ('ready' in document.documentElement.dataset && !n-- ? r(1) : requestAnimationFrame(next));
+        next();
+      })`,
     );
     await Promise.race([painted, new Promise((r) => setTimeout(r, 1000))]);
     this.win.setOpacity(1);
   }
 
-  /** Заставка закончилась: показываем кнопки окна. */
-  revealControls(): void {
+  /** На экране заставка: любая клавиша её пропускает. */
+  get splashing(): boolean {
+    return this.splash;
+  }
+
+  /** Заставка уходит за ms: окно под ней уже в цветах темы, кнопки окна проявляются вместе с панелью. */
+  revealControls(ms: number): void {
+    if (!this.splash) return;
     this.splash = false;
+    this.fade = ms > 0 ? { began: Date.now(), ms: Math.min(ms, 1000) } : null;
     this.setLook(this.look);
+  }
+
+  /** Кнопки рисует Windows, поэтому плавный переход для них считаем сами. */
+  private paintControls(): void {
+    if (this.win.isDestroyed()) return;
+    const { look, fade } = this;
+    const share = fade ? Math.min(1, (Date.now() - fade.began) / fade.ms) : 1;
+    let color = look.acrylic ? '#00000000' : look.bg;
+    if (share < 1) {
+      const veil = Math.round((1 - share) * 255).toString(16).padStart(2, '0');
+      // Здесь, в отличие от цвета окна, прозрачность стоит в конце: #RRGGBBAA.
+      color = look.acrylic ? `${look.splash}${veil}` : mix(look.splash, look.bg, share);
+      setTimeout(() => this.paintControls(), 32);
+    } else this.fade = null;
+    this.win.setTitleBarOverlay({ color, symbolColor: mix(look.splash, look.symbol, share), height: (this.focusMode ? FOCUS_HEIGHT : TABS_HEIGHT) - 2 });
   }
 
   // ---------- Боковая панель ----------
@@ -246,7 +276,7 @@ export class BrowserWindowShell {
     this.material = material;
     this.win.setBackgroundColor(look.acrylic ? '#00000000' : color);
     this.win.contentView.setBackgroundColor(color);
-    this.win.setTitleBarOverlay({ color: look.acrylic ? '#00000000' : color, symbolColor: look.symbol, height: (this.focusMode ? FOCUS_HEIGHT : TABS_HEIGHT) - 2 });
+    this.paintControls();
     this.side?.setBackgroundColor(look.acrylic ? '#00000000' : look.bg);
     this.layout();
   }

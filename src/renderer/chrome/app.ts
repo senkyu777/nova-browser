@@ -6,7 +6,7 @@ import { AddressBar } from './address';
 import { call, command, listen } from './api';
 import { Palette, type PaletteMode } from './palette';
 import { Popovers, renderActions, renderAsk, renderExtensions, renderGroup, renderKeys, renderMenu, renderPrompt, renderProxy, renderSite } from './popovers';
-import { playSplash } from './splash';
+import { playSplash, prepareSplash, skipSplash } from './splash';
 import { TabStrip } from './tabstrip';
 
 mountIcons();
@@ -244,12 +244,15 @@ listen((channel, data) => {
     // Полоса поиска появляется вместе с ближайшим обновлением состояния.
     if (input) input.select();
     else setTimeout(() => bar.querySelector('input')?.select(), 40);
-  } else if (channel === 'start') void ready.then(({ splash }) => playSplash(splash, () => call('splashDone')));
+  } else if (channel === 'skip') skipSplash();
+  else if (channel === 'start') void ready.then(({ splash }) => splashThen(splash));
 });
 
+const splashThen = (play: boolean): void => playSplash(play, (ms) => call('splashLeave', ms), () => call('splashDone'));
 const ready = call<{ splash: boolean; started: boolean; state: UiState | null }>('ready');
 void ready.then((r) => {
+  prepareSplash(r.splash && !r.started);
   if (r.state && !state) render(r.state);
   // Панель загрузилась заново после сбоя: заставка уже была.
-  if (r.started) playSplash(false, () => call('splashDone'));
+  if (r.started) splashThen(false);
 });
