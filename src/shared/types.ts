@@ -203,33 +203,64 @@ export interface ProxyServer {
   user: string;
 }
 
+/** Чем вкладка может обойти блокировку, в порядке, в котором Nova это пробует. */
+export const EXITS = ['custom', 'warp', 'tor'] as const;
+export type Exit = (typeof EXITS)[number];
+
 export interface ProxySite {
   time: number;
+  /** Через что сайт открылся. Пусто: первое, что настроено. */
+  exit: Exit | '';
   /** Добавлен человеком: сам из списка не исчезает. */
   manual: boolean;
 }
 
 export interface ProxySettings {
   mode: ProxyMode;
-  server: ProxyServer | null;
+  servers: { custom: ProxyServer | null; warp: ProxyServer | null };
+  /** Сайты, которые сразу открываются через прокси. */
   sites: Record<string, ProxySite>;
+  /** Сайты, для которых прокси не включается никогда. */
+  never: string[];
+  tor: {
+    on: boolean;
+    /** Человек прочитал предупреждение о Tor и согласился. */
+    accepted: boolean;
+    /** Подключаться сразу через мосты: обычный вход в Tor закрыт. */
+    bridges: boolean;
+  };
 }
 
 /** Прокси глазами открытой вкладки. */
 export interface ProxyState {
   mode: ProxyMode;
-  /** Название сервера, пустое, если он не настроен. */
-  name: string;
-  /** Идёт ли эта вкладка через прокси. */
-  via: boolean;
+  /** Что настроено и включено. */
+  exits: Exit[];
+  /** Через что идёт эта вкладка, пусто: напрямую. */
+  exit: Exit | '';
+  /** Процент подключения к Tor, если вкладка его ждёт, иначе -1. */
+  waiting: number;
   site: string;
   /** Решение человека для этой вкладки. auto: выбирает Nova. */
   route: ProxyRoute;
   /** Этот сайт всегда открывается через прокси. */
   listed: boolean;
+  /** Этот сайт никогда не открывается через прокси. */
+  never: boolean;
 }
 
-export type ProxyRoute = 'auto' | 'on' | 'off';
+/** Tor глазами страницы ожидания и настроек. */
+export interface TorView {
+  installed: boolean;
+  status: 'off' | 'starting' | 'ready' | 'failed';
+  percent: number;
+  /** Подключение идёт через мосты. */
+  bridged: boolean;
+  accepted: boolean;
+}
+
+/** on: первое, что сработает. Имя выхода: только он. */
+export type ProxyRoute = 'auto' | 'on' | 'off' | Exit;
 
 export interface AiMessage {
   role: 'user' | 'model';
@@ -275,6 +306,7 @@ export interface SettingsView {
   adblock: { ready: boolean; error: string | null; updatedAt: number | null };
   version: { app: string; chromium: string; electron: string };
   update: UpdateView;
+  tor: TorView;
 }
 
 export interface HistoryEntry {
@@ -315,8 +347,8 @@ export interface TabInfo {
   /** id группы, 0: вне групп. */
   group: number;
   asleep: boolean;
-  /** Страница идёт через прокси. */
-  proxied: boolean;
+  /** Через что идёт страница, пусто: напрямую. */
+  exit: Exit | '';
 }
 
 /** Оттенки групп вкладок. Насыщенность и яркость общие, подпись берёт цвет темы. */

@@ -33,14 +33,17 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on('window-all-closed', () => app.quit());
-  app.on('will-quit', flushStores);
+  app.on('will-quit', () => {
+    browser?.proxy.tor.stop();
+    flushStores();
+  });
 
   void app.whenReady().then(async () => {
     browser = new Browser();
     const { shell, tabs } = browser;
     void browser.adblock.load();
     // Расширения готовы раньше первой страницы: иначе она откроется без них.
-    if (browser.settings.data.proxy.server) await browser.extensions.openProxied();
+    for (const exit of browser.proxy.exits) if (exit !== 'tor') await browser.extensions.openExit(exit);
     await browser.extensions.start();
 
     shell.win.on('close', () => flushStores());

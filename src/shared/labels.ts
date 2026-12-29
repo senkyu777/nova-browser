@@ -1,10 +1,21 @@
-import type { Feature, LevelName, PermissionKind, ProxyMode, SiteFeature } from './types';
+import type { Exit, Feature, LevelName, PermissionKind, ProxyMode, SiteFeature } from './types';
 
 export const PROXY_LABELS: Record<ProxyMode, { title: string; hint: string }> = {
   auto: { title: 'Авто', hint: 'Включается сам и только во вкладке, где сайт не открылся напрямую. Остальные вкладки работают без прокси.' },
-  always: { title: 'Всегда', hint: 'Все сайты во всех вкладках идут через прокси.' },
+  always: { title: 'Всегда', hint: 'Все сайты во всех вкладках идут через свой прокси или WARP.' },
   off: { title: 'Вручную', hint: 'Сам не включается. Его можно включить для отдельной вкладки.' },
 };
+
+/** short: в адресной строке, by: «открыт через …». */
+export const EXIT_LABELS: Record<Exit, { title: string; short: string; by: string }> = {
+  custom: { title: 'Свой прокси', short: 'Прокси', by: 'ваш прокси' },
+  warp: { title: 'Cloudflare WARP', short: 'WARP', by: 'WARP' },
+  tor: { title: 'Tor', short: 'Tor', by: 'Tor' },
+};
+
+export const TOR_WARNING =
+  'Tor открывает заблокированные сайты через компьютеры добровольцев, поэтому страницы грузятся медленно, а некоторые сайты не пускают его посетителей. ' +
+  'Nova с Tor не так анонимна, как Tor Browser: сайты по-прежнему могут узнать ваш браузер. В некоторых странах Tor запрещён.';
 
 export const FEATURE_LABELS: Record<Feature, { title: string; hint: string; risk: string }> = {
   adblock: {

@@ -1,5 +1,6 @@
 import type { UiState } from '../../shared/types';
 import { $, h, icon, mountIcons } from '../shared/dom';
+import { EXIT_LABELS } from '../../shared/labels';
 import { setLook } from '../shared/look';
 import { AddressBar } from './address';
 import { call, command, listen } from './api';
@@ -16,6 +17,7 @@ const address = new AddressBar(pops);
 const palette = new Palette(pops, () => state);
 const shield = $('#shield');
 const proxy = $('#proxy');
+const proxyName = proxy.appendChild(h('span', { class: 'exit' }));
 const keys = $('#keys');
 const reload = $('#reload');
 const bar = $('#bar');
@@ -187,9 +189,11 @@ function render(s: UiState): void {
   shield.classList.toggle('weak', s.level === 'minimal' || s.siteExceptions.length > 0);
   keys.hidden = !s.logins.length;
   if (pops.current === 'keys-pop' && previous?.activeId !== s.activeId) pops.close();
-  proxy.classList.toggle('via', s.proxy.via);
+  const { exit, waiting } = s.proxy;
+  proxy.classList.toggle('via', exit !== '' || waiting >= 0);
+  proxyName.textContent = waiting >= 0 ? `Tor ${waiting}%` : exit ? EXIT_LABELS[exit].short : '';
   proxy.classList.toggle('idle', s.proxy.mode === 'off');
-  proxy.title = s.proxy.via ? `Эта вкладка идёт через прокси: ${s.proxy.name}` : 'Прокси: эта вкладка работает напрямую';
+  proxy.title = waiting >= 0 ? 'Подключаюсь через Tor…' : exit ? `Эта вкладка идёт через ${EXIT_LABELS[exit].by}` : 'Прокси и Tor: эта вкладка работает напрямую';
   const zoom = $('#zoom');
   zoom.hidden = s.zoom === 100;
   zoom.textContent = `${s.zoom}%`;

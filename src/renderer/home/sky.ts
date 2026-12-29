@@ -15,6 +15,8 @@ export class Sky {
   private readonly stars = someStars(Math.round(between(31, 51)));
   private enabled = false;
   private visible = true;
+  /** Цвет, которым звёзды уже нарисованы. */
+  private color = cssColor('--star');
   private timer = 0;
   private frame = 0;
 
@@ -43,7 +45,7 @@ export class Sky {
   /** На фоне без звёзд небо не рисуется и не считает кадры. */
   setVisible(on: boolean): void {
     for (const el of [this.still, this.moving, this.twinkles]) el.hidden = !on;
-    if (on) this.resize();
+    if (on && (!this.visible || cssColor('--star') !== this.color)) this.resize();
     if (on === this.visible) return;
     this.visible = on;
     this.sync();
@@ -63,6 +65,7 @@ export class Sky {
   }
 
   private resize(): void {
+    this.color = cssColor('--star');
     paintStars(this.still, this.stars);
     const ratio = devicePixelRatio;
     this.moving.width = Math.round(this.moving.clientWidth * ratio);

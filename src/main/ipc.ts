@@ -1,9 +1,10 @@
 import { app, clipboard, dialog, ipcMain, shell } from 'electron';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import type { Background } from '../shared/background';
-import type { AiMessage, ProxyServer, SyncKind } from '../shared/types';
+import type { AiMessage, Exit, ProxyRoute, ProxyServer, SyncKind } from '../shared/types';
 import { themeFromFile, themeToFile } from './appearance';
 import {
+  EXITS,
   FEATURES,
   SIDE_SECTIONS,
   levelOf,
@@ -118,7 +119,15 @@ export function installIpc(b: Browser): void {
     },
     proxyTab: (route) => {
       const tab = b.tabs.active;
-      return tab ? b.proxy.setTab(tab, route === 'on' || route === 'off' ? route : 'auto') : null;
+      const known = ['on', 'off', ...EXITS].includes(str(route));
+      return tab ? b.proxy.setTab(tab, known ? (route as ProxyRoute) : 'auto') : null;
+    },
+    torRenew: () => {
+      if (b.tabs.active) b.proxy.renewTor(b.tabs.active);
+    },
+    proxyNever: (on) => {
+      const url = b.tabs.active ? displayUrl(b.tabs.active.wc.getURL()) : '';
+      return /^https?:/.test(url) ? b.proxy.setNever(url, on === true) : null;
     },
     find: (text, forward, next) => b.findText(str(text), forward !== false, next === true),
     closeFind: () => {
@@ -160,6 +169,7 @@ export function installIpc(b: Browser): void {
       electron: process.versions.electron ?? '',
     },
     update: b.updates.view(),
+    tor: b.tor(),
   });
 
   const common: Record<string, Handler> = {
@@ -264,9 +274,11 @@ export function installIpc(b: Browser): void {
         return theme ? b.appearance.save(null, theme.name, theme.palette) : 'Это не файл темы Nova';
       },
       proxyMode: (_t, mode: string) => b.proxy.setMode(str(mode)),
-      proxySite: (_t, site: string, on: boolean) => b.proxy.setSite(str(site), on === true),
-      proxyServer: (_t, s: Partial<ProxyServer> | null, password: string | null) => {
-        if (!s) return b.proxy.removeServer();
+      proxySite: (_t, site: string, on: boolean, exit: Exit) => b.proxy.setSite(str(site), on === true, EXITS.includes(exit) ? exit : ''),
+      proxyNever: (_t, site: string, on: boolean) => b.proxy.setNever(str(site), on === true),
+      tor: (_t, patch: { on?: boolean; bridges?: boolean }) => b.proxy.setTor(patch ?? {}),
+      proxyServer: (_t, s: (Partial<ProxyServer> & { remove?: boolean }) | null, password: string | null) => {
+        if (!s || s.remove) return b.proxy.removeServer(s?.kind === 'warp' ? 'warp' : 'custom');
         const warp = s.kind === 'warp';
         return b.proxy.setServer(
           {
@@ -279,7 +291,7 @@ export function installIpc(b: Browser): void {
           typeof password === 'string' ? password : null,
         );
       },
-      proxyTest: () => b.proxy.test(),
+      proxyTest: (_t, kind: string) => b.proxy.test(kind === 'warp' ? 'warp' : 'custom'),
       style: (_t, name: string) => b.appearance.setStyle(str(name)),
       customize: () => runCommand(b, 'customize'),
       resetLook: () => b.appearance.reset(),
@@ -373,9 +385,9 @@ export function installIpc(b: Browser): void {
       clearData: async (_t, what: string) => {
         if (what === 'history') b.history.clear();
         if (what === 'searches') b.searches.clear();
-        if (what === 'cache') await Promise.all([b.web.clearCache(), b.via.clearCache()]);
+        if (what === 'cache') await Promise.all(b.sites.map((s) => s.clearCache()));
         if (what === 'cookies') {
-          await Promise.all([b.web.clearStorageData(), b.via.clearStorageData()]);
+          await Promise.all(b.sites.map((s) => s.clearStorageData()));
           await b.extensions.reload();
         }
       },
@@ -384,6 +396,10 @@ export function installIpc(b: Browser): void {
       retry: (tab) => b.tabs.reload(tab),
       proxySettings: () => b.openInternal('settings', 'proxy'),
       viaProxy: (tab) => void b.proxy.setTab(tab, 'on'),
+      tor: () => b.tor(),
+      torAccept: () => b.proxy.acceptTor(),
+      torRefuse: () => b.proxy.setTor({ on: false }),
+      torCancel: (tab) => b.proxy.cancelTor(tab),
       back: (tab) => {
         const nav = tab.wc.navigationHistory;
         if (nav.canGoBack()) nav.goBack();

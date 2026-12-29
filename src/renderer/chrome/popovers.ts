@@ -1,6 +1,6 @@
 import { FEATURE_LABELS, LEVEL_LABELS, PERMISSION_LABELS, SITE_FEATURE_LABELS } from '../../shared/labels';
-import { PROXY_LABELS } from '../../shared/labels';
-import { GROUP_HUES, PROXY_MODES, SITE_FEATURES, type ActionInfo, type AskInfo, type SiteFeature, type TabGroup, type UiState } from '../../shared/types';
+import { EXIT_LABELS, PROXY_LABELS } from '../../shared/labels';
+import { GROUP_HUES, SITE_FEATURES, type ActionInfo, type AskInfo, type SiteFeature, type TabGroup, type UiState } from '../../shared/types';
 import { $, h, icon, toggle, type IconName } from '../shared/dom';
 import { call, command, listen } from './api';
 import { groupColor } from './tabstrip';
@@ -234,67 +234,77 @@ export function renderSite(state: UiState, anchor: HTMLElement, confirming: Site
 // ---------- Прокси ----------
 
 export function renderProxy(state: UiState, anchor: HTMLElement, pops: Popovers): void {
-  const { mode, name, via, site, route, listed } = state.proxy;
+  const { mode, exits, exit, waiting, site, route, listed, never } = state.proxy;
   const settings = (): void => {
     pops.close();
     command('proxy-settings');
   };
   const el = $('#proxy-pop');
-  const status = !name
-    ? 'Прокси не настроен. Подойдёт свой сервер или бесплатный Cloudflare WARP.'
-    : !site
-      ? route === 'on'
-        ? `Сайты в этой вкладке будут открываться через ${name}.`
-        : `${name}. На этой странице прокси не нужен.`
-      : via
-        ? `${site} открыт через ${name}.`
-        : `${site} открыт напрямую.`;
-  const own = name !== '' && mode !== 'always';
+  const line = (text: string, control: HTMLElement): HTMLElement => h('div', { class: 'row' }, h('span', { class: 'grow' }, text), control);
+  const status = !exits.length
+    ? 'Обход не настроен. Включите Tor или добавьте свой прокси.'
+    : waiting >= 0
+      ? `Подключаюсь через Tor… ${waiting}%`
+      : !site
+        ? 'На этой странице прокси не нужен.'
+        : exit
+          ? `${site} открыт через ${EXIT_LABELS[exit].by}.`
+          : `${site} открыт напрямую.`;
+  const manual = route !== 'auto' && route !== 'off';
+  const on = exit !== '' || waiting >= 0 || manual;
+  const chosen = waiting >= 0 ? 'tor' : exit || route;
   el.replaceChildren(
-    h('h2', {}, 'Прокси'),
+    h('h2', {}, 'Прокси и Tor'),
     h('p', { role: 'status' }, status),
-    ...(name
+    ...(exits.length && mode !== 'always'
       ? [
-          h(
-            'div',
-            { class: 'modes', role: 'radiogroup', 'aria-label': 'Режим прокси' },
-            ...PROXY_MODES.map((m) =>
-              h(
-                'button',
-                { class: 'btn', role: 'radio', 'aria-checked': String(m === mode), onclick: () => void call('proxyMode', m) },
-                PROXY_LABELS[m].title,
-              ),
-            ),
-          ),
-          h('p', {}, PROXY_LABELS[mode].hint),
-        ]
-      : []),
-    ...(own
-      ? [
-          h(
-            'div',
-            { class: 'row' },
-            h('span', { class: 'grow' }, 'Прокси в этой вкладке'),
-            toggle(via || route === 'on', 'Прокси в этой вкладке', (on) => void call('proxyTab', on ? 'on' : 'off')),
-          ),
-          ...(site && mode === 'auto'
+          line('Обход в этой вкладке', toggle(on, 'Обход в этой вкладке', (next) => void call('proxyTab', next ? 'on' : 'off'))),
+          ...(exits.length > 1 && on
             ? [
                 h(
                   'div',
-                  { class: 'row' },
-                  h('span', { class: 'grow' }, `Всегда открывать ${site} так`),
-                  toggle(listed, `Всегда открывать ${site} через прокси`, (on) => void call('proxySite', on)),
+                  { class: 'modes', role: 'radiogroup', 'aria-label': 'Через что' },
+                  ...exits.map((e) =>
+                    h(
+                      'button',
+                      { class: 'btn', role: 'radio', 'aria-checked': String(e === chosen), onclick: () => void call('proxyTab', e) },
+                      EXIT_LABELS[e].short,
+                    ),
+                  ),
+                ),
+              ]
+            : []),
+          ...(site
+            ? [
+                line(`Всегда открывать ${site} так`, toggle(listed, `Всегда открывать ${site} через прокси`, (next) => void call('proxySite', next))),
+                line(`Никогда для ${site}`, toggle(never, `Никогда не включать прокси для ${site}`, (next) => void call('proxyNever', next))),
+              ]
+            : []),
+          ...(exit === 'tor'
+            ? [
+                h(
+                  'button',
+                  {
+                    class: 'row',
+                    onclick: () => {
+                      pops.close();
+                      void call('torRenew');
+                    },
+                  },
+                  icon('route'),
+                  h('span', { class: 'grow' }, 'Другие узлы Tor для этого сайта'),
                 ),
               ]
             : []),
           ...(route !== 'auto' && mode === 'auto'
             ? [h('button', { class: 'row', onclick: () => void call('proxyTab', 'auto') }, icon('reload'), h('span', { class: 'grow' }, 'Снова выбирать автоматически'))]
             : []),
-          ...(via ? [h('p', {}, 'У вкладок с прокси свои cookie: на сайты в них нужно войти отдельно.')] : []),
         ]
       : []),
+    ...(mode === 'always' ? [h('p', {}, PROXY_LABELS.always.hint)] : []),
+    ...(exit && mode !== 'always' ? [h('p', {}, 'У таких вкладок свои cookie: на сайты в них нужно войти отдельно.')] : []),
     h('hr'),
-    h('button', { class: 'row', onclick: settings }, icon('settings'), h('span', { class: 'grow' }, name ? 'Настройки прокси' : 'Настроить')),
+    h('button', { class: 'row', onclick: settings }, icon('settings'), h('span', { class: 'grow' }, 'Настройки прокси и Tor')),
   );
   place(el, anchor);
 }

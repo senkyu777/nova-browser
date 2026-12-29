@@ -1,5 +1,7 @@
+import { TOR_WARNING } from '../../shared/labels';
+import type { TorView } from '../../shared/types';
 import { $, h, icon, type IconName } from '../shared/dom';
-import { call, watchPrefs } from '../shared/page';
+import { call, onChange, watchPrefs } from '../shared/page';
 
 const params = new URLSearchParams(location.search);
 const kind = params.get('kind') ?? 'network';
@@ -13,20 +15,22 @@ try {
 }
 const site = (): HTMLElement => h('span', { class: 'site' }, host);
 
+/** Через что ещё пробовали открыть сайт. */
+const tried = (params.get('tried') ?? '').split(',').filter(Boolean);
 const slot = h('div', {});
 const proxyError = /^ERR_(PROXY|SOCKS|TUNNEL)_/.test(detail);
 /** Сайт могли закрыть в этой сети: предлагаем прокси, если дело не в нём самом. */
 function offerProxy(ready: boolean): void {
-  if (kind !== 'network' || /ERR_(INTERNET_DISCONNECTED|FILE_NOT_FOUND|TOO_MANY_REDIRECTS)/.test(detail)) return;
+  if (kind !== 'network' || tried.length || /ERR_(INTERNET_DISCONNECTED|FILE_NOT_FOUND|TOO_MANY_REDIRECTS)/.test(detail)) return;
   slot.replaceChildren(
     proxyError
       ? h('button', { class: 'btn', onclick: () => void call('proxySettings') }, 'Настройки прокси')
       : ready
-        ? h('button', { class: 'btn', onclick: () => void call('viaProxy') }, 'Включить прокси в этой вкладке')
+        ? h('button', { class: 'btn', onclick: () => void call('viaProxy') }, 'Открыть в обход блокировки')
         : h(
             'p',
             { class: 'note' },
-            'Если сайт закрыт в вашей сети, может помочь прокси или Cloudflare WARP. ',
+            'Если сайт закрыт в вашей сети, может помочь Tor, Cloudflare WARP или свой прокси. ',
             h('a', { href: '#', onclick: (e: Event) => (e.preventDefault(), void call('proxySettings')) }, 'Настроить'),
           ),
   );
@@ -66,6 +70,51 @@ const CERTS: Record<string, string> = {
   ERR_CERT_AUTHORITY_INVALID: 'Сертификат выдан организацией, которой Windows не доверяет.',
   ERR_CERT_REVOKED: 'Сертификат сайта отозван.',
 };
+
+const NAMES: Record<string, string> = { custom: 'ваш прокси', warp: 'WARP', tor: 'Tor' };
+
+/** Честный отчёт: что пробовали и чем кончилось. */
+function attempts(): string {
+  const names = tried.flatMap((t) => NAMES[t] ?? []);
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} и ${names.at(-1)}` : names[0];
+  const down = tried.includes('tor-down') ? ' Подключиться к Tor не получилось, даже через мосты: возможно, он закрыт в вашей сети.' : '';
+  return (list ? ` Через ${list} он тоже не открылся.` : '') + down;
+}
+
+/** Страница ожидания Tor. Адрес откроется сам, когда Tor подключится. */
+function connecting(): void {
+  const root = $('#root');
+  root.className = 'warning';
+  const title = h('h1', {});
+  const text = h('p', { role: 'status' });
+  const bar = h('progress', { max: 100, 'aria-label': 'Подключение к Tor' });
+  const actions = h('div', { class: 'actions' });
+  root.append(icon('route'), title, text, bar, actions);
+  let shown = '';
+  const draw = (t: TorView): void => {
+    const asking = !t.accepted;
+    title.textContent = asking ? 'Открыть через Tor?' : `Подключаюсь через Tor… ${t.percent}%`;
+    document.title = asking ? 'Открыть через Tor?' : `Подключаюсь через Tor… ${t.percent}%`;
+    bar.hidden = asking;
+    bar.value = Math.max(2, t.percent);
+    if (shown === String(asking) + t.bridged) return;
+    shown = String(asking) + t.bridged;
+    text.replaceChildren(
+      ...(asking
+        ? [site(), detail ? ' не открылся напрямую. ' : ' откроется через Tor. ', detail === 'ERR_NAME_NOT_RESOLVED' ? 'Сначала проверьте, нет ли в адресе опечатки. ' : '', TOR_WARNING]
+        : [site(), t.bridged ? ' откроется, как только будет связь. Обычный вход в Tor закрыт, пробую через мосты: это может занять пару минут.' : ' откроется, как только будет связь. Первый раз это занимает до минуты.']),
+    );
+    actions.replaceChildren(
+      ...(asking ? [button('Подключить Tor', 'torAccept', true), button('Не использовать Tor', 'torRefuse')] : [button('Не ждать', 'torCancel')]),
+    );
+  };
+  const load = (): void => void call<TorView>('tor').then(draw);
+  onChange((topic) => {
+    if (topic === 'tor') load();
+  });
+  load();
+  watchPrefs();
+}
 
 function content(): { icon: IconName; title: string; body: (Node | string)[]; actions: HTMLElement[]; extra?: Node[] } {
   if (kind === 'danger') {
@@ -126,32 +175,37 @@ function content(): { icon: IconName; title: string; body: (Node | string)[]; ac
       actions: [button('Загрузить снова', 'retry', true)],
     };
   }
-  if (proxyError) {
+  if (proxyError && !tried.includes('tor')) {
     return {
       icon: 'globe',
       title: 'Прокси не отвечает',
-      body: [site(), ' открывается через прокси, а он не пропустил запрос. Проверьте, что прокси или WARP включён.'],
+      body: [site(), ` открывается через ${NAMES[tried[0] ?? ''] ?? 'прокси'}, а он не пропустил запрос. Проверьте, что он включён.`],
       actions: [button('Попробовать снова', 'retry', true), button('Вернуться назад', 'back')],
     };
   }
   return {
     icon: 'globe',
     title: 'Страница не открылась',
-    body: [site(), ' недоступен. ', NETWORK[detail] ?? 'Проверьте подключение к интернету и адрес сайта.'],
+    body: [site(), ' недоступен. ', NETWORK[detail] ?? 'Проверьте подключение к интернету и адрес сайта.', attempts()],
     actions: [button('Попробовать снова', 'retry', true), button('Вернуться назад', 'back')],
   };
 }
 
-const c = content();
-document.title = c.title;
-$('#root').className = 'warning';
-$('#root').append(
-  icon(c.icon),
-  h('h1', {}, c.title),
-  h('p', {}, ...c.body),
-  h('div', { class: 'actions' }, ...c.actions),
-  ...(c.extra ?? []),
-  slot,
-  ...(detail && kind !== 'danger' ? [h('p', { class: 'code' }, detail)] : []),
-);
-watchPrefs((p) => offerProxy(p.proxyReady));
+if (kind === 'tor') connecting();
+else show();
+
+function show(): void {
+  const c = content();
+  document.title = c.title;
+  $('#root').className = 'warning';
+  $('#root').append(
+    icon(c.icon),
+    h('h1', {}, c.title),
+    h('p', {}, ...c.body),
+    h('div', { class: 'actions' }, ...c.actions),
+    ...(c.extra ?? []),
+    slot,
+    ...(detail && kind !== 'danger' ? [h('p', { class: 'code' }, detail)] : []),
+  );
+  watchPrefs((p) => offerProxy(p.proxyReady));
+}

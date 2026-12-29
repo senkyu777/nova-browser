@@ -1,6 +1,6 @@
-import { PROXY_LABELS } from '../../shared/labels';
-import { PROXY_MODES, type ProxyServer } from '../../shared/types';
-import { h } from '../shared/dom';
+import { EXIT_LABELS, PROXY_LABELS, TOR_WARNING } from '../../shared/labels';
+import { EXITS, PROXY_MODES, type ProxyServer } from '../../shared/types';
+import { h, toggle } from '../shared/dom';
 import { call } from '../shared/page';
 import { blocks, button, choice, group, note, row, section, trash, type Child, type Page } from './ui';
 
@@ -15,16 +15,14 @@ let siteNote = '';
 let modeNote = '';
 
 export function proxy(page: Page): Child[] {
-  const { mode, server, sites } = page.view.settings.proxy;
+  const { mode, servers } = page.view.settings.proxy;
   if (kind === null) {
-    kind = server?.kind ?? 'warp';
-    if (server?.kind === 'custom') type = server.type;
+    kind = servers.custom ? 'custom' : 'warp';
+    if (servers.custom) type = servers.custom.type;
   }
-  const names = Object.keys(sites).sort();
-  const site = h('input', { class: 'field', placeholder: 'example.com', 'aria-label': 'Сайт для прокси' });
-
   const modes = section(
-    'Прокси',
+    'Прокси и Tor',
+    h('p', {}, 'Помогают открыть сайт, который не работает в вашей сети. Nova пробует по порядку: свой прокси, WARP, затем Tor.'),
     h(
       'div',
       { class: 'levels', role: 'radiogroup', 'aria-label': 'Режим прокси' },
@@ -41,57 +39,87 @@ export function proxy(page: Page): Child[] {
       ),
     ),
     note(modeNote, true),
-    h(
-      'p',
-      { class: 'note' },
-      'Вкладка с прокси светится. Cookie и входы на сайты у таких вкладок свои, отдельно от обычных.',
-    ),
+    note('Такая вкладка светится, а в адресной строке видно, через что она идёт. Cookie и входы на сайты у неё свои, отдельно от обычных.'),
   );
-  const listed = section(
-    'Сайты через прокси',
+  return blocks([modes, tor(page)], [connection(page, servers[kind])], [sites(page)]);
+}
+
+function tor(page: Page): HTMLElement {
+  const { tor: saved } = page.view.settings.proxy;
+  const { tor: now } = page.view;
+  const status = !now.installed
+    ? 'В этой сборке программы Tor нет.'
+    : {
+        off: 'Запустится сам, когда понадобится, и закроется вместе с Nova.',
+        starting: `Подключается: ${now.percent}%.`,
+        ready: now.bridged ? 'Подключён через мосты.' : 'Подключён.',
+        failed: 'Последнее подключение не удалось.',
+      }[now.status];
+  const flag = (key: 'on' | 'bridges', title: string, hint: string): HTMLElement => {
+    const el = toggle(saved[key], title, (on) => void call('tor', { [key]: on }));
+    el.disabled = !now.installed || (key === 'bridges' && !saved.on);
+    return row(title, hint, el);
+  };
+  return section(
+    'Tor',
+    group(
+      flag('on', 'Открывать заблокированные сайты через Tor', status),
+      flag('bridges', 'Подключаться через мосты', 'Нужны там, где закрыт сам Tor. Если обычное подключение не удастся, Nova включит их сама.'),
+    ),
+    note(TOR_WARNING),
+  );
+}
+
+function sites(page: Page): HTMLElement {
+  const { sites: list, never } = page.view.settings.proxy;
+  const site = h('input', { class: 'field', placeholder: 'example.com', 'aria-label': 'Сайт для прокси' });
+  const how = h(
+    'select',
+    { class: 'field', 'aria-label': 'Как открывать' },
+    h('option', { value: '' }, 'Всегда в обход'),
+    ...EXITS.map((e) => h('option', { value: e }, `Всегда через ${EXIT_LABELS[e].by}`)),
+    h('option', { value: 'never' }, 'Никогда'),
+  );
+  const add = (e: Event): void => {
+    e.preventDefault();
+    const answer = how.value === 'never' ? call<string | null>('proxyNever', site.value, true) : call<string | null>('proxySite', site.value, true, how.value);
+    void answer.then((problem) => {
+      siteNote = problem ?? '';
+      if (!problem) site.value = '';
+      page.render();
+    });
+  };
+  const names = Object.keys(list).sort();
+  return section(
+    'Сайты',
     h(
       'p',
       {},
-      'Сюда попадают сайты, которые не открылись напрямую, но открылись через прокси: в следующий раз их вкладка ' +
-        'сразу пойдёт через него. Через неделю Nova снова попробует прямое соединение. Сайты, которые вы добавили ' +
-        'сами, остаются. Список действует в режиме «Авто».',
+      'Сюда попадают и сайты, которые не открылись напрямую, но открылись в обход: в следующий раз их вкладка сразу пойдёт тем же путём. ' +
+        'Через неделю Nova снова попробует прямое соединение. Сайты, которые вы добавили сами, остаются.',
     ),
-    h(
-      'form',
-      {
-        class: 'form',
-        onsubmit: (e: Event) => {
-          e.preventDefault();
-          void call<string | null>('proxySite', site.value, true).then((problem) => {
-            siteNote = problem ?? '';
-            if (!problem) site.value = '';
-            page.render();
-          });
-        },
-      },
-      site,
-      h('button', { class: 'btn' }, 'Добавить'),
-    ),
+    h('form', { class: 'form', onsubmit: add }, site, how, h('button', { class: 'btn' }, 'Добавить')),
     note(siteNote, true),
     names.length
-      ? h(
-          'div',
-          { class: 'group', style: 'margin-top:12px' },
+      ? group(
+          h('h3', {}, 'Всегда'),
           ...names.map((name) => {
-            return row(
-              name,
-              sites[name]!.manual ? 'Добавлен вами.' : 'Добавлен автоматически.',
-              trash(`Убрать ${name}`, () => void call('proxySite', name, false)),
-            );
+            const { manual, exit } = list[name]!;
+            const by = exit ? `Через ${EXIT_LABELS[exit].by}` : 'Первым доступным способом';
+            return row(name, `${by}. ${manual ? 'Добавлен вами.' : 'Добавлен автоматически.'}`, trash(`Убрать ${name}`, () => void call('proxySite', name, false)));
           }),
         )
       : null,
+    never.length
+      ? group(
+          h('h3', {}, 'Никогда'),
+          ...[...never].sort().map((name) => row(name, 'Только напрямую.', trash(`Убрать ${name}`, () => void call('proxyNever', name, false)))),
+        )
+      : null,
   );
-  return blocks([modes], [connection(page, server)], [listed]);
 }
 
-function connection(page: Page, server: ProxyServer | null): HTMLElement {
-  const own = server?.kind === kind ? server : null;
+function connection(page: Page, own: ProxyServer | null): HTMLElement {
   const pick = (label: string, value: string, options: [string, string][], change: (v: string) => void): HTMLElement => {
     const el = h(
       'select',
@@ -142,12 +170,12 @@ function connection(page: Page, server: ProxyServer | null): HTMLElement {
   };
 
   return section(
-    'Сервер',
+    'Свой прокси и WARP',
     group(
       row(
-        'Чем пользоваться',
+        'Что настроить',
         kind === 'warp' ? 'Бесплатный сервис Cloudflare, его программа ставится отдельно.' : 'Сервер, адрес которого вы знаете.',
-        pick('Чем пользоваться', kind!, [['warp', 'Cloudflare WARP'], ['custom', 'Свой прокси']], (v) => {
+        pick('Что настроить', kind!, [['warp', 'Cloudflare WARP'], ['custom', 'Свой прокси']], (v) => {
           kind = v as ProxyServer['kind'];
           result = null;
           page.render();
@@ -179,7 +207,7 @@ function connection(page: Page, server: ProxyServer | null): HTMLElement {
       port,
       ...(kind === 'custom' && type === 'http' ? [user, password] : []),
       h('button', { class: 'btn primary', disabled: busy }, 'Сохранить и проверить'),
-      own ? button('Удалить', () => void call('proxyServer', null).then(() => ((result = null), page.refresh()))) : null,
+      own ? button('Удалить', () => void call('proxyServer', { kind, remove: true }).then(() => ((result = null), page.refresh()))) : null,
     ),
     result ? note(result.text, !result.ok) : null,
     h('p', { class: 'note' }, 'Владелец прокси видит, какие сайты вы открываете. Содержимое страниц с HTTPS он не видит.'),

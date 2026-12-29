@@ -1,6 +1,6 @@
 import { WebContentsView, type Session, type WebContents } from 'electron';
 import { EventEmitter } from 'node:events';
-import { GROUP_HUES, type PermissionKind, type PermissionPrompt, type ProxyRoute, type TabGroup } from '../shared/types';
+import { GROUP_HUES, type PermissionKind, type PermissionPrompt, type Exit, type ProxyRoute, type TabGroup } from '../shared/types';
 import { HOME, errorPageUrl, errorTarget, hostOf, isErrorPage } from './address';
 import type { HistoryStore } from './library';
 import type { SettingsStore } from './settings';
@@ -28,6 +28,11 @@ const WEB_PREFERENCES: Electron.WebPreferences = {
   spellcheck: false,
   safeDialogs: true,
 };
+/**
+ * Подсказка dns-prefetch на странице спрашивает имя сайта у обычного DNS, даже если вкладка идёт
+ * через прокси или Tor. В таких вкладках она отключена.
+ */
+const QUIET: Electron.WebPreferences = { additionalArguments: ['--blink-settings=dnsPrefetchingEnabled=false'] };
 
 interface PendingPrompt extends PermissionPrompt {
   answer(allow: boolean, remember: boolean): void;
@@ -62,14 +67,14 @@ export interface Tab {
   busy: boolean;
   /** На странице есть статья для режима чтения. */
   readable: boolean;
-  /** Вкладка живёт в отдельной сессии, где всё идёт через прокси. */
-  proxied: boolean;
+  /** Через что идёт вкладка. У каждого выхода своя сессия, пусто: обычная, напрямую. */
+  exit: Exit | '';
   /** Решение человека о прокси для этой вкладки. */
   route: ProxyRoute;
   /** Адрес, ради которого вкладку переносят в другую сессию, пока он не открылся. */
   moving: string;
   /** Последний запрос страницы: по нему видно цепочку перенаправлений. */
-  chain: { id: number; url: string };
+  chain: { id: number; url: string; start: string };
   /** Куда вкладка идёт сейчас, вместе с частью после «#». */
   heading: string;
   /** Вкладку перенесли, но новая страница ещё не открылась. */
@@ -99,6 +104,12 @@ export interface SavedTabs {
   split: [number, number] | null;
 }
 
+/** Что написать на странице ошибки. tried: через что уже пробовали. */
+export interface Failure {
+  error: string;
+  tried: string;
+}
+
 export interface CreateOptions {
   url?: string;
   index?: number;
@@ -108,7 +119,7 @@ export interface CreateOptions {
   /** Готовое содержимое от window.open(), чтобы сохранить связь с открывшей страницей. */
   adopt?: WebContents;
   /** Сессия готового содержимого. */
-  proxied?: boolean;
+  exit?: Exit | '';
   /** Вместе с closed: не загружать страницу, пока вкладку не откроют. */
   asleep?: boolean;
   route?: ProxyRoute;
@@ -131,10 +142,12 @@ type TabEvents = {
 
 export class TabManager extends EventEmitter<TabEvents> {
   readonly list: Tab[] = [];
-  /** Последняя попытка перед страницей ошибки. true: вкладка уже загружается другим путём, строка: какую ошибку показать. */
-  rescue: (tab: Tab, url: string, error: string) => boolean | string = () => false;
-  /** Через прокси ли открывать адрес. Решает ProxyManager. */
-  routes: (tab: Pick<Tab, 'id' | 'proxied' | 'route'>, url: string, from: string) => boolean = () => false;
+  /** Последняя попытка перед страницей ошибки. true: вкладка уже загружается другим путём, иначе что показать. */
+  rescue: (tab: Tab, url: string, error: string) => true | Failure | null = () => null;
+  /** Через что открывать адрес. Решает ProxyManager. */
+  routes: (tab: Pick<Tab, 'id' | 'exit' | 'route'>, url: string, from: string) => Exit | '' = () => '';
+  /** Выход ещё не готов: true, если вкладку уже отправили ждать. */
+  gate: (tab: Tab, exit: Exit | '', url: string) => boolean = () => false;
   /** Фон внутренних страниц до первой отрисовки. */
   background = '#05070f';
   activeId = 0;
@@ -153,7 +166,7 @@ export class TabManager extends EventEmitter<TabEvents> {
 
   constructor(
     private readonly session: Session,
-    private readonly via: Session,
+    private readonly exits: Record<Exit, Session>,
     private readonly settings: SettingsStore,
     private readonly history: HistoryStore,
   ) {
@@ -179,10 +192,10 @@ export class TabManager extends EventEmitter<TabEvents> {
 
   // ---------- Открытие, закрытие, порядок ----------
 
-  private newView(proxied: boolean, adopt?: WebContents): WebContentsView {
+  private newView(exit: Exit | '', adopt?: WebContents): WebContentsView {
     const view = adopt
       ? new WebContentsView({ webContents: adopt })
-      : new WebContentsView({ webPreferences: { ...WEB_PREFERENCES, session: proxied ? this.via : this.session } });
+      : new WebContentsView({ webPreferences: { ...WEB_PREFERENCES, session: exit ? this.exits[exit] : this.session, ...(exit ? QUIET : {}) } });
     view.setBackgroundColor(this.background);
     return view;
   }
@@ -190,8 +203,8 @@ export class TabManager extends EventEmitter<TabEvents> {
   create(o: CreateOptions = {}): Tab {
     const route = o.route ?? o.closed?.route ?? 'auto';
     const start = o.closed ? (o.closed.entries[o.closed.active]?.url ?? '') : (o.url ?? this.homeUrl());
-    const proxied = o.adopt ? o.proxied === true : this.routes({ id: 0, proxied: false, route }, start, '');
-    const view = this.newView(proxied, o.adopt);
+    const exit = o.adopt ? (o.exit ?? '') : this.routes({ id: 0, exit: '', route }, start, '');
+    const view = this.newView(exit, o.adopt);
     const index = Math.min(o.index ?? this.list.length, this.list.length);
     const tab: Tab = {
       id: this.nextId++,
@@ -213,10 +226,10 @@ export class TabManager extends EventEmitter<TabEvents> {
       typed: false,
       busy: false,
       readable: false,
-      proxied,
+      exit,
       route,
       moving: '',
-      chain: { id: 0, url: '' },
+      chain: { id: 0, url: '', start: '' },
       heading: '',
       landing: false,
     };
@@ -228,6 +241,8 @@ export class TabManager extends EventEmitter<TabEvents> {
     if (o.closed && o.asleep) {
       tab.asleep = { entries: o.closed.entries, active: o.closed.active };
       tab.title = o.closed.entries[o.closed.active]?.title || tab.title;
+    } else if (o.closed && this.gate(tab, exit, start)) {
+      // Tor ещё подключается: страница откроется, когда он будет готов.
     } else if (o.closed) {
       void tab.wc.navigationHistory
         .restore({ entries: o.closed.entries, index: o.closed.active })
@@ -486,18 +501,18 @@ export class TabManager extends EventEmitter<TabEvents> {
     if (!this.canSleep(tab)) return false;
     const nav = tab.wc.navigationHistory;
     tab.asleep = { entries: nav.getAllEntries(), active: nav.getActiveIndex() };
-    this.replace(tab, tab.proxied);
+    this.replace(tab, tab.exit);
     this.emit('change');
     return true;
   }
 
   /** Ставит вкладке пустое содержимое в нужной сессии вместо прежнего. */
-  private replace(tab: Tab, proxied: boolean): void {
+  private replace(tab: Tab, exit: Exit | ''): void {
     const old = tab.view;
     this.endUpgrade(tab);
     this.dropPrompts(tab);
-    tab.proxied = proxied;
-    tab.view = this.newView(proxied);
+    tab.exit = exit;
+    tab.view = this.newView(exit);
     tab.wc = tab.view.webContents;
     tab.wc.setAudioMuted(old.webContents.isAudioMuted());
     tab.loading = tab.typed = tab.busy = tab.readable = false;
@@ -516,7 +531,8 @@ export class TabManager extends EventEmitter<TabEvents> {
    * Открывает адрес в другой сессии. Менять сессию готовой страницы Chromium не
    * умеет, поэтому вкладка получает новое содержимое, а её история сохраняется.
    */
-  transfer(tab: Tab, proxied: boolean, url: string): void {
+  transfer(tab: Tab, exit: Exit | '', url: string): void {
+    if (this.gate(tab, exit, url)) return;
     const nav = tab.wc.navigationHistory;
     const all = tab.asleep?.entries ?? nav.getAllEntries();
     const at = tab.asleep?.active ?? nav.getActiveIndex();
@@ -530,7 +546,7 @@ export class TabManager extends EventEmitter<TabEvents> {
 
     const focused = tab.wc.isFocused();
     tab.asleep = null;
-    this.replace(tab, proxied);
+    this.replace(tab, exit);
     tab.moving = URL.canParse(target) ? new URL(target).href : target;
     tab.loading = tab.landing = true;
     const { navigationHistory } = tab.wc;
@@ -554,16 +570,17 @@ export class TabManager extends EventEmitter<TabEvents> {
       if (!sameAddress(tab.moving, url)) return 'stop';
       tab.moving = '';
     }
-    const from = tab.chain.id === id ? tab.chain.url : tab.wc.getURL();
-    tab.chain = { id, url };
+    const next = tab.chain.id === id;
+    const from = next ? tab.chain.url : tab.wc.getURL();
+    tab.chain = { id, url, start: next ? tab.chain.start : url };
     // Отправленную форму заново в другой сессии не повторить.
     if (method !== 'GET') return 'go';
-    const proxied = this.routes(tab, url, from);
-    if (proxied === tab.proxied) return 'go';
+    const exit = this.routes(tab, url, from);
+    if (exit === tab.exit) return 'go';
     const { wc } = tab;
     // Раньше, чем придёт событие об отменённом запросе.
     queueMicrotask(() => {
-      if (tab.wc === wc && this.list.includes(tab)) this.transfer(tab, proxied, url);
+      if (tab.wc === wc && this.list.includes(tab)) this.transfer(tab, exit, url);
     });
     return 'stop';
   }
@@ -578,6 +595,7 @@ export class TabManager extends EventEmitter<TabEvents> {
   private wake(tab: Tab): void {
     if (!tab.asleep) return;
     const { entries, active } = tab.asleep;
+    if (this.gate(tab, tab.exit, entries[active]?.url ?? '')) return;
     tab.asleep = null;
     void tab.wc.navigationHistory.restore({ entries, index: active }).catch(() => {});
   }
@@ -614,11 +632,17 @@ export class TabManager extends EventEmitter<TabEvents> {
 
   load(tab: Tab, url: string): void {
     this.dropPrompts(tab);
-    const proxied = this.routes(tab, url, '');
-    if (proxied !== tab.proxied) return this.transfer(tab, proxied, url);
+    const exit = this.routes(tab, url, '');
+    if (exit !== tab.exit) return this.transfer(tab, exit, url);
     tab.asleep = null;
     // Ошибки загрузки обрабатывает событие did-fail-load.
     tab.wc.loadURL(url).catch(() => {});
+  }
+
+  /** Адрес не открылся: пробуем другой путь, а если его нет, говорим об этом. */
+  failed(tab: Tab, url: string, error: string): void {
+    const result = this.rescue(tab, url, error);
+    if (result !== true) this.load(tab, errorPageUrl('network', url, result?.error ?? error, result?.tried));
   }
 
   /** Обновление. На странице ошибки повторяет исходный адрес. */
@@ -652,7 +676,7 @@ export class TabManager extends EventEmitter<TabEvents> {
     if (!up) return;
     this.endUpgrade(tab);
     // Отказ на порту HTTPS обычно значит, что у сайта его нет, и прокси не поможет.
-    if (error !== 'ERR_CONNECTION_REFUSED' && !tab.proxied && this.rescue(tab, up.from, error) === true) return;
+    if (error !== 'ERR_CONNECTION_REFUSED' && !tab.exit && this.rescue(tab, up.from, error) === true) return;
     if (this.settings.isOn('httpsOnly', up.host)) {
       this.load(tab, errorPageUrl('https', up.from));
     } else {
@@ -785,11 +809,9 @@ export class TabManager extends EventEmitter<TabEvents> {
         this.upgradeFailed(tab, description);
         return;
       }
-      const rescued = this.rescue(tab, url, description);
-      if (rescued === true) return;
       // Коды от -200 до -299: ошибки сертификата. Обойти их нельзя.
-      const kind = code <= -200 && code > -300 ? 'cert' : 'network';
-      this.load(tab, errorPageUrl(kind, url, rescued || description));
+      if (code <= -200 && code > -300) return this.load(tab, errorPageUrl('cert', url, description));
+      this.failed(tab, url, description);
     });
 
     wc.on('render-process-gone', (_e, d) => {
@@ -825,7 +847,7 @@ export class TabManager extends EventEmitter<TabEvents> {
       tab.gestureAt = 0;
       const place = { index: this.list.indexOf(tab) + 1, group: tab.group, background: disposition === 'background-tab' };
       // Новой вкладке нужен другой путь: открываем её отдельно, без связи с этой страницей.
-      const other = /^https?:/.test(url) && this.routes({ id: 0, proxied: tab.proxied, route: 'auto' }, url, from) !== tab.proxied;
+      const other = /^https?:/.test(url) && this.routes({ id: 0, exit: tab.exit, route: 'auto' }, url, from) !== tab.exit;
       if (other && !postBody) {
         this.create({ ...place, url });
         return { action: 'deny' };
@@ -833,10 +855,10 @@ export class TabManager extends EventEmitter<TabEvents> {
       return {
         action: 'allow',
         outlivesOpener: true,
-        overrideBrowserWindowOptions: { webPreferences: WEB_PREFERENCES },
+        overrideBrowserWindowOptions: { webPreferences: { ...WEB_PREFERENCES, ...(tab.exit ? QUIET : {}) } },
         createWindow: (options) => {
           const adopt = (options as { webContents?: WebContents }).webContents;
-          return this.create({ ...place, ...(adopt ? { adopt, proxied: tab.proxied } : { url }) }).wc;
+          return this.create({ ...place, ...(adopt ? { adopt, exit: tab.exit } : { url }) }).wc;
         },
       };
     });

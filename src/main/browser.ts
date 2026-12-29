@@ -1,5 +1,6 @@
-import { session } from 'electron';
-import type { PagePrefs, SideSection, Suggestion, UiState } from '../shared/types';
+import { session, type Session } from 'electron';
+import type { Exit, PagePrefs, SideSection, Suggestion, TorView, UiState } from '../shared/types';
+import { EXIT_LABELS } from '../shared/labels';
 import { levelOf } from '../shared/types';
 import { Account } from './cloud/account';
 import { Appearance } from './appearance';
@@ -31,8 +32,14 @@ import { BrowserWindowShell } from './window';
 /** Собирает части браузера вместе и рассылает состояние интерфейсу. */
 export class Browser {
   readonly web = session.defaultSession;
-  /** Вкладки с прокси. Cookie и данные сайтов здесь свои и сохраняются между запусками. */
-  readonly via = session.fromPartition('persist:nova-proxy');
+  /** У вкладок с прокси, WARP и Tor свои cookie и данные сайтов, они сохраняются между запусками. */
+  readonly exits: Record<Exit, Session> = {
+    custom: session.fromPartition('persist:nova-proxy'),
+    warp: session.fromPartition('persist:nova-warp'),
+    tor: session.fromPartition('persist:nova-tor'),
+  };
+  /** Все сессии, в которых живут сайты. */
+  readonly sites = [this.web, ...Object.values(this.exits)];
   /** Служебные запросы (фильтры, Safe Browsing) идут отдельно, без cookie. */
   readonly service = session.fromPartition('nova-service');
   readonly settings = new SettingsStore();
@@ -46,14 +53,14 @@ export class Browser {
   readonly safeBrowsing = new SafeBrowsing(this.service);
   readonly adblock = new Adblock(this.settings, this.service);
   readonly downloads = new Downloads(this.settings, this.safeBrowsing);
-  readonly tabs = new TabManager(this.web, this.via, this.settings, this.history);
+  readonly tabs = new TabManager(this.web, this.exits, this.settings, this.history);
   /** Под этим именем сессию для обновлений создаёт electron-updater. */
   private readonly updater = session.fromPartition('electron-updater', { cache: false });
   readonly updates = new Updates(() => saveTabs(this.tabs.snapshot()));
-  readonly proxy = new ProxyManager(this.web, this.via, [this.service, this.updater], this.settings, this.secrets, this.tabs);
+  readonly proxy = new ProxyManager(this.web, this.exits, [this.service, this.updater], this.settings, this.secrets, this.tabs);
   readonly passwords = new Passwords(this.secrets, this.settings, this.tabs);
   readonly importer = new Importer(this.bookmarks, this.history, this.passwords);
-  readonly extensions = new Extensions(this.web, this.via, this.service, this.tabs, () => this.shell.win);
+  readonly extensions = new Extensions(this.web, this.exits, this.service, this.tabs, () => this.shell.win);
   readonly account = new Account(this.service, this.secrets, this.settings, this.bookmarks, this.history, this.passwords, this.extensions);
   readonly shell: BrowserWindowShell;
   private find: { active: number; total: number } | null = null;
@@ -66,14 +73,14 @@ export class Browser {
   constructor() {
     serveNova(this.web, () => this.appearance.css(), (id) => this.background.read(id));
     this.safeBrowsing.init();
-    // Защита, пароли и загрузки в обеих сессиях одинаковые.
-    for (const s of [this.web, this.via]) {
+    // Защита, пароли и загрузки во всех сессиях одинаковые.
+    for (const s of this.sites) {
       s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'page.js') });
       installRequestFilter(s, this.settings, this.adblock, this.safeBrowsing, this.tabs, this.proxy);
       installPermissions(s, this.settings, this.tabs);
       this.downloads.attach(s, this.tabs);
     }
-    this.adblock.attach(this.web, this.via);
+    this.adblock.attach(...this.sites);
     this.tabs.background = this.appearance.native().bg;
     this.shell = new BrowserWindowShell(this.tabs, this.appearance.native(), this.web);
     if (this.shell.side) attachShortcuts(this, this.shell.side.webContents);
@@ -103,8 +110,16 @@ export class Browser {
       tab.wc.on('zoom-changed', (_e, direction) => this.zoom(tab, direction === 'in' ? 1 : -1));
     });
     this.proxy.on('change', () => {
-      if (this.settings.data.proxy.server) void this.extensions.openProxied();
       this.touch();
+    });
+    this.proxy.on('refused', (exit, code) => {
+      this.say(`Сайт ответил, но, похоже, не пускает посетителей через ${EXIT_LABELS[exit].by} (код ${code})`);
+    });
+    this.proxy.on('retry', (count, of) => this.say(`Сайт не пускает этот узел Tor, пробую другой: ${count} из ${of}`));
+    this.proxy.tor.on('change', () => {
+      this.touch();
+      this.sendPages('tor', 'error');
+      this.sendPages('settings', 'settings');
     });
     this.tabs.on('activated', () => this.closeFind());
     this.tabs.on('change', () => this.touch());
@@ -143,6 +158,12 @@ export class Browser {
       this.sendPages('settings', 'settings');
     });
     attachShortcuts(this, this.shell.panel.webContents);
+  }
+
+  /** Сколько осталось до Tor: страница ожидания спрашивает сама и по событию. */
+  tor(): TorView {
+    const { installed, status, percent, bridged } = this.proxy.tor;
+    return { installed, status, percent, bridged, accepted: this.settings.data.proxy.tor.accepted };
   }
 
   /** Отложенная отправка состояния: много событий подряд дают одно обновление. */
@@ -222,7 +243,7 @@ export class Browser {
         muted: t.wc.isAudioMuted(),
         group: t.group,
         asleep: t.asleep !== null,
-        proxied: !t.wc.isDestroyed() && this.proxy.uses(t),
+        exit: t.wc.isDestroyed() ? '' : this.proxy.uses(t),
       })),
       activeId: tab.id,
       groups: [...this.tabs.groups.values()],
@@ -268,7 +289,7 @@ export class Browser {
       animations: data.animations,
       look: this.appearance.key,
       engine: engineOf(data).name,
-      proxyReady: data.proxy.server !== null,
+      proxyReady: this.proxy.exits.length > 0,
       background: data.background,
       glass: data.style === 'glass',
     };

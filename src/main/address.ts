@@ -61,8 +61,12 @@ export function toUrl(input: string): string | null {
 /** Страница ошибки хранит исходный адрес в параметре url. */
 export const isErrorPage = (url: string): boolean => url.startsWith('nova://error/');
 
-export const errorPageUrl = (kind: string, url: string, detail = ''): string =>
-  `nova://error/?${new URLSearchParams({ kind, url, detail })}`;
+/** tried: через что ещё пробовали открыть адрес. */
+export const errorPageUrl = (kind: string, url: string, detail = '', tried = ''): string =>
+  `nova://error/?${new URLSearchParams({ kind, url, detail, ...(tried ? { tried } : {}) })}`;
+
+/** Страница «Подключаюсь через Tor…». */
+export const isTorPage = (url: string): boolean => url.startsWith('nova://error/?kind=tor&');
 
 /** Режим чтения хранит адрес статьи так же. */
 export const isReaderPage = (url: string): boolean => url.startsWith('nova://reader/');
