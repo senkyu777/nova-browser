@@ -580,3 +580,15 @@ details > * + * {
     grid-template-columns: 1fr;
   }
 }
+
+/* Мастер переноса */
+.wizard-nav {
+  margin-top: 28px;
+}
+.wizard .levels {
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+.wizard .item img {
+  width: 28px;
+  height: 28px;
+}

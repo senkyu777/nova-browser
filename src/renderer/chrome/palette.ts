@@ -40,6 +40,7 @@ const COMMANDS: Command[] = [
   ['puzzle', 'Расширения', 'extensions'],
   ['key', 'Пароли', 'passwords'],
   ['user', 'Аккаунт и синхронизация', 'account'],
+  ['folder', 'Перенос из Chrome и Edge', 'import', '', 'импорт закладки пароли история'],
   ['route', 'Прокси в этой вкладке', 'proxy-tab', '', 'vpn warp впн включить выключить'],
   ['route', 'Настройки прокси', 'proxy-settings', '', 'vpn warp впн'],
   ['settings', 'Настройки', 'settings', 'Ctrl+,', 'тема стиль'],

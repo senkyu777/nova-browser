@@ -16,6 +16,7 @@ import { call, onChange, watchPrefs } from '../shared/page';
 import { account, passwords } from './account';
 import { styles, themes } from './appearance';
 import { extensions } from './extensions';
+import { importing } from './import';
 import { proxy } from './proxy';
 import { keyForm, note, row, section, trash, type Child, type Page } from './ui';
 
@@ -30,6 +31,7 @@ const PAGES: [id: string, title: string, content: () => Child[]][] = [
   ['extensions', 'Расширения', () => extensions(page)],
   ['passwords', 'Пароли', () => passwords(page)],
   ['account', 'Аккаунт', () => account(page)],
+  ['import', 'Перенос', () => importing(page)],
   ['proxy', 'Прокси', () => proxy(page)],
   ['general', 'Основное', () => general()],
   ['data', 'Данные', () => data()],

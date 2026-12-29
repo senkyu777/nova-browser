@@ -8,6 +8,7 @@ import { attachContextMenu, attachShortcuts, displayUrl } from './commands';
 import { Downloads } from './downloads';
 import { Extensions } from './extensions/manager';
 import { serveStorePage } from './extensions/store-page';
+import { Importer } from './import';
 import { installIpc } from './ipc';
 import { BookmarkStore, HistoryStore, SearchStore, localSuggestions } from './library';
 import { join } from 'node:path';
@@ -44,6 +45,7 @@ export class Browser {
   readonly tabs = new TabManager(this.web, this.via, this.settings, this.history);
   readonly proxy = new ProxyManager(this.web, this.via, this.service, this.settings, this.secrets, this.tabs);
   readonly passwords = new Passwords(this.secrets, this.settings, this.tabs);
+  readonly importer = new Importer(this.bookmarks, this.history, this.passwords);
   readonly account = new Account(this.service, this.secrets, this.settings, this.bookmarks, this.history, this.passwords);
   readonly extensions = new Extensions(this.web, this.via, this.service, this.tabs, () => this.shell.win);
   readonly shell: BrowserWindowShell;

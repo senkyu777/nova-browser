@@ -293,6 +293,17 @@ export function installIpc(b: Browser): void {
       extensionRemove: async (_t, id: string) => void (await b.extensions.askRemove(str(id))),
       extensionApprove: (_t, id: string) => b.extensions.approve(str(id)),
       extensionOptions: (_t, id: string) => b.extensions.openOptions(str(id)),
+      importSources: () => b.importer.sources(),
+      importRun: (_t, browser: string, profile: string, what: { bookmarks?: boolean; history?: boolean } | null) =>
+        b.importer.run(str(browser), str(profile), { bookmarks: what?.bookmarks === true, history: what?.history === true }),
+      importPasswords: () => b.importer.takePasswords(b.shell.win),
+      importDropFile: () => b.importer.dropFile(),
+      importExtensions: (_t, browser: string, profile: string) => b.importer.extensions(str(browser), str(profile)),
+      importInstall: (_t, id: string) => b.extensions.installFromStore(str(id)),
+      importSearch: (tab, name: string) => open(tab, `${STORE}/search/${encodeURIComponent(str(name))}`, true),
+      importOpen: (_t, url: string) => {
+        if (/^https:/i.test(str(url))) b.tabs.create({ url });
+      },
       accountProject: (_t, url: string, key: string) => b.account.setProject(str(url), str(key)),
       accountCreate: (_t, email: string, password: string) => b.account.signUp(str(email), str(password)),
       accountEnter: (_t, email: string, password: string) => b.account.signIn(str(email), str(password)),

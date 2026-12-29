@@ -140,6 +140,29 @@ export class Passwords extends EventEmitter<{ change: []; offer: [] }> {
     return null;
   }
 
+  /** Пароли из файла другого браузера. То, что уже сохранено в Nova, не меняется. */
+  include(rows: { url: string; username: string; password: string }[]): { added: number; same: number; kept: number; skipped: number } {
+    const count = { added: 0, same: 0, kept: 0, skipped: 0 };
+    const known = new Map(this.all.map((l) => [`${l.origin}\n${l.username}`, l]));
+    for (const { url, username, password } of rows) {
+      const origin = secureOrigin(url);
+      if (!origin || !password) {
+        count.skipped++;
+        continue;
+      }
+      const old = known.get(`${origin}\n${username}`);
+      if (old) count[old.password === password ? 'same' : 'kept']++;
+      else {
+        const login = { id: randomUUID(), origin, username, password, time: Date.now() };
+        known.set(`${origin}\n${username}`, login);
+        this.all.push(login);
+        count.added++;
+      }
+    }
+    if (count.added) this.changed();
+    return count;
+  }
+
   private put(origin: string, username: string, password: string): void {
     const old = this.all.find((l) => l.origin === origin && l.username === username);
     if (old) Object.assign(old, { password, time: Date.now() });

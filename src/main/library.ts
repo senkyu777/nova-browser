@@ -8,7 +8,8 @@ const isWeb = (url: string): boolean => /^https?:/i.test(url);
 export class HistoryStore extends EventEmitter<{ change: []; forget: [string[]]; clear: [] }> {
   private readonly store = new JsonStore<HistoryEntry[]>('history', [], reviveArray);
   readonly intact = this.store.intact;
-  private nextId = Math.max(0, ...this.store.data.slice(-1).map((e) => e.id)) + 1;
+  // После объединения с другим устройством записи стоят по времени, а не по номеру.
+  private nextId = this.store.data.reduce((max, e) => Math.max(max, e.id), 0) + 1;
 
   add(url: string, title: string): void {
     if (!isWeb(url)) return;
@@ -63,6 +64,14 @@ export class HistoryStore extends EventEmitter<{ change: []; forget: [string[]];
       if (!seen.has(e.url)) seen.set(e.url, e);
     }
     return [...seen.values()];
+  }
+
+  /** Посещения из другого браузера. Возвращает, сколько из них новых. */
+  include(visits: { url: string; title: string; time: number }[]): number {
+    const known = new Set(this.store.data.map((e) => `${e.time} ${e.url}`));
+    const fresh = visits.filter((v) => isWeb(v.url) && !known.has(`${v.time} ${v.url}`));
+    if (fresh.length) this.merge(fresh.map(({ url, title, time }) => ({ key: url, value: { title, time } })));
+    return fresh.length;
   }
 
   /** Страницы с других устройств. Число вместо записи: удалить всё, что старше. */

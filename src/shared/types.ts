@@ -130,6 +130,31 @@ export interface AskInfo {
   yes: string;
 }
 
+/** Прежний браузер на этом компьютере. */
+export interface ImportSource {
+  id: 'chrome' | 'edge';
+  name: string;
+  profiles: { id: string; name: string }[];
+}
+
+/** Расширение прежнего браузера. */
+export interface OldExtension {
+  id: string;
+  name: string;
+  icon: string;
+  /** Есть ли у него страница в Chrome Web Store. */
+  store: boolean;
+  /** Manifest V2. */
+  old: boolean;
+}
+
+export interface PasswordFile {
+  ok: boolean;
+  text: string;
+  /** Имя файла, который стоит удалить. */
+  file: string;
+}
+
 export interface SearchEngine {
   id: string;
   name: string;

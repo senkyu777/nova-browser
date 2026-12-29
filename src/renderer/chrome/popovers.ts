@@ -122,6 +122,7 @@ export function renderMenu(state: UiState, pops: Popovers): void {
     item('puzzle', 'Расширения', 'extensions'),
     item('key', 'Пароли', 'passwords'),
     item('user', 'Аккаунт и синхронизация', 'account'),
+    item('folder', 'Перенос из Chrome и Edge', 'import'),
     item('settings', 'Настройки', 'settings', 'Ctrl+,'),
   );
 }
