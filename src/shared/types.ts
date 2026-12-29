@@ -66,6 +66,8 @@ export interface Settings {
   homeUrl: string;
   animations: boolean;
   splash: boolean;
+  /** Показывать анимации Nova, даже если в Windows они выключены. */
+  ownMotion: boolean;
   /** Открывать при запуске вкладки прошлого раза. */
   restoreTabs: boolean;
   /** Показывать на главной плитки частых сайтов. */

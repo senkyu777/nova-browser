@@ -1,6 +1,7 @@
 import { $, h } from '../shared/dom';
 import { paintStars, someStars } from '../shared/backdrop';
 import { cssColor } from '../shared/look';
+import { calm, windowsMotion } from '../shared/motion';
 
 const between = (min: number, max: number): number => min + Math.random() * (max - min);
 
@@ -33,9 +34,12 @@ export class Sky {
       );
     }
     new ResizeObserver(() => this.resize()).observe(this.still);
-    addEventListener('nova-look', () => this.resize());
+    addEventListener('nova-look', () => {
+      this.resize();
+      this.sync();
+    });
     document.addEventListener('visibilitychange', () => this.sync());
-    matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => this.sync());
+    windowsMotion.addEventListener('change', () => this.sync());
   }
 
   setEnabled(on: boolean): void {
@@ -53,7 +57,7 @@ export class Sky {
   }
 
   private sync(): void {
-    const run = this.enabled && this.visible && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const run = this.enabled && this.visible && !document.hidden && !calm();
     document.body.classList.toggle('paused', !run);
     clearTimeout(this.timer);
     cancelAnimationFrame(this.frame);

@@ -12,7 +12,7 @@ import {
 } from '../../shared/types';
 import { confirmDialog } from '../shared/confirm';
 import { $, h, icon, toggle } from '../shared/dom';
-import { still } from '../shared/motion';
+import { still, windowsMotion } from '../shared/motion';
 import { call, onChange, watchPrefs } from '../shared/page';
 import { about } from './about';
 import { account, passwords } from './account';
@@ -285,7 +285,7 @@ const update = async (patch: object, key: 'home' | null = null): Promise<void> =
 };
 
 const flag = (
-  key: 'animations' | 'splash' | 'restoreTabs' | 'tiles' | 'askDownloadPath' | 'saveSearches',
+  key: 'animations' | 'splash' | 'ownMotion' | 'restoreTabs' | 'tiles' | 'askDownloadPath' | 'saveSearches',
   title: string,
   hint: string,
 ): HTMLElement => row(title, hint, toggle(view.settings[key], title, (on) => void update({ [key]: on })));
@@ -427,6 +427,7 @@ function searching(): Child[] {
 // ---------- Остальное ----------
 
 function effects(): HTMLElement {
+  const { animations, ownMotion } = view.settings;
   return section(
     'Эффекты',
     h(
@@ -434,9 +435,12 @@ function effects(): HTMLElement {
       { class: 'group' },
       flag('animations', 'Анимации', 'Вкладки, меню, мерцание и падающие звёзды на главной странице.'),
       flag('splash', 'Заставка при запуске', 'Не дольше двух секунд, пропускается нажатием мыши или клавиши. Без анимаций не показывается.'),
+      animations && (windowsMotion.matches || ownMotion)
+        ? flag('ownMotion', 'Показывать, даже если в Windows анимации выключены', 'Только в самой Nova. Сайты по-прежнему видят настройку Windows.')
+        : null,
     ),
-    matchMedia('(prefers-reduced-motion: reduce)').matches
-      ? note('В Windows выключены эффекты анимации, поэтому Nova тоже показывает всё без движения. Включить: Параметры Windows → Специальные возможности → Визуальные эффекты → Эффекты анимации.')
+    animations && windowsMotion.matches && !ownMotion
+      ? note('В Windows выключены «Эффекты анимации», поэтому Nova тоже показывает всё без движения.')
       : null,
   );
 }

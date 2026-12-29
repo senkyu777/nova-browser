@@ -344,11 +344,4 @@ svg.i {
   animation: none !important;
   transition: none !important;
 }
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation: none !important;
-    transition: none !important;
-  }
-}
+/* То же самое при выключенных «Эффектах анимации» в Windows добавляет look.css (main/appearance.ts). */

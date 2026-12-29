@@ -9,6 +9,10 @@ import { THEMES, cleanPalette, colorsOf, isPalette, nightOf, themeCss, type Pale
 import type { SettingsStore } from './settings';
 
 const MAX_THEMES = 100;
+/** Анимации выключены в Windows: Nova тоже показывает всё без движения. */
+const CALM = '@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important}}\n';
+/** Просили показывать анимации всё равно. Признак читает shared/motion.ts. */
+const OWN_MOTION = ':root{--own-motion:1}\n';
 
 /** Цвета, которые нужны окну и вкладкам вне HTML. */
 export interface NativeLook {
@@ -37,8 +41,8 @@ export class Appearance extends EventEmitter<{ change: [] }> {
 
   /** Меняется вместе с оформлением: по нему страницы узнают, что пора обновить look.css. */
   get key(): string {
-    const { style, glass } = this.settings.data;
-    const extra = style === 'glass' ? `-${glass.clear}-${glass.blur}` : '';
+    const { style, glass, ownMotion } = this.settings.data;
+    const extra = (style === 'glass' ? `-${glass.clear}-${glass.blur}` : '') + (ownMotion ? '-motion' : '');
     return `${style}-${Object.values(this.theme.palette).join('').replaceAll('#', '')}${extra}`;
   }
 
@@ -76,9 +80,9 @@ export class Appearance extends EventEmitter<{ change: [] }> {
 
   /** look.css: переменные темы и правила стиля. */
   async css(): Promise<string> {
-    const { style, glass } = this.settings.data;
+    const { style, glass, ownMotion } = this.settings.data;
     const rules = await readFile(join(__dirname, '..', 'renderer', 'shared', 'styles', `${style}.css`), 'utf8');
-    return themeCss(this.theme.palette) + (style === 'glass' ? glassCss(this.theme.palette, glass) : '') + rules;
+    return (ownMotion ? OWN_MOTION : CALM) + themeCss(this.theme.palette) + (style === 'glass' ? glassCss(this.theme.palette, glass) : '') + rules;
   }
 
   /** Создаёт тему или меняет свою уже сохранённую и сразу включает её. */

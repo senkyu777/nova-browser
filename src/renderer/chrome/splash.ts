@@ -1,4 +1,5 @@
 import { $ } from '../shared/dom';
+import { calm } from '../shared/motion';
 
 /** Вместе с затуханием и ожиданием первого кадра заставка укладывается в две секунды. */
 const HOLD_MS = 1500;
@@ -112,11 +113,10 @@ function fly(canvas: HTMLCanvasElement, mark: HTMLElement, began: number): () =>
   return () => cancelAnimationFrame(frame);
 }
 
-const reduced = (): boolean => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Пока окна ещё не видно: холст готовится заранее, а ненужная заставка убирается, чтобы не задерживать запуск. */
 export function prepareSplash(enabled: boolean): void {
-  if (!enabled || reduced()) $('#splash').remove();
+  if (!enabled || calm()) $('#splash').remove();
   else size($<HTMLCanvasElement>('#splash canvas')).fillRect(0, 0, 1, 1);
   document.documentElement.dataset.ready = '';
 }
@@ -137,7 +137,7 @@ export function playSplash(enabled: boolean, leaving: (ms: number) => unknown, d
     splash?.remove();
     void done();
   };
-  if (!enabled || !splash || document.hidden || reduced()) return finish();
+  if (!enabled || !splash || document.hidden || calm()) return finish();
 
   let left = false;
   const leave = (ms: number): void => {
