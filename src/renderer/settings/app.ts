@@ -15,7 +15,7 @@ import { $, h, icon, toggle } from '../shared/dom';
 import { call, onChange, watchPrefs } from '../shared/page';
 import { about } from './about';
 import { account, passwords } from './account';
-import { styles, themes } from './appearance';
+import { homePage, styles, themes } from './appearance';
 import { extensions } from './extensions';
 import { importing } from './import';
 import { proxy } from './proxy';
@@ -33,7 +33,7 @@ const MENU: [block: string, sections: Section[]][] = [
     BLOCKS[0],
     [
       ['search', 'Поиск', () => searching()],
-      ['look', 'Оформление', () => blocks(themes(page), styles(page), [effects()])],
+      ['look', 'Оформление', () => blocks(themes(page), [...styles(page), homePage()], [effects()])],
       ['protection', 'Защита', () => blocks([protection()], [safeBrowsing(), exceptions()], [permissions()])],
       ['account', 'Аккаунт', () => account(page)],
     ],
@@ -492,7 +492,7 @@ function data(): Child[] {
 
 function render(): void {
   // Перерисовка не должна сбрасывать прокрутку, фокус и недописанный текст.
-  const top = scrollY;
+  const top = document.body.scrollTop;
   const label = document.activeElement?.getAttribute('aria-label');
   const drafts = new Map(
     [...root.querySelectorAll('input')].map((i) => [i.getAttribute('aria-label'), [i.value, i.defaultValue] as const]),
@@ -517,7 +517,7 @@ function render(): void {
     if (value !== initial && keep) i.value = value;
   }
   if (label) root.querySelector<HTMLElement>(`[aria-label="${CSS.escape(label)}"]`)?.focus({ preventScroll: true });
-  scrollTo(0, top);
+  document.body.scrollTop = top;
 }
 
 async function refresh(): Promise<void> {
@@ -528,7 +528,7 @@ async function refresh(): Promise<void> {
 watchPrefs();
 addEventListener('hashchange', () => {
   render();
-  scrollTo(0, 0);
+  document.body.scrollTop = 0;
 });
 onChange((topic) => {
   if (topic === 'settings') void refresh();

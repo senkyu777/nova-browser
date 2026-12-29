@@ -15,6 +15,8 @@ import {
   type Settings,
   type SiteFeature,
 } from '../shared/types';
+import { SKY, cleanBackground } from '../shared/background';
+import { GLASS, cleanGlass } from '../shared/glass';
 import { STYLES, type StyleName } from '../shared/styles';
 import { cleanPalette, isPalette, type Theme } from '../shared/theme';
 import { validSearchTemplate } from './address';
@@ -30,6 +32,8 @@ const DEFAULTS: Settings = {
   theme: 'dark',
   customThemes: [],
   style: 'standard',
+  glass: GLASS,
+  background: SKY,
   proxy: { mode: 'off', server: null, sites: {} },
   homeUrl: '',
   animations: true,
@@ -40,13 +44,14 @@ const DEFAULTS: Settings = {
   fillPasswords: true,
 };
 
-/** Что переносится между компьютерами. Прокси и разрешения сайтов остаются на своём. */
+/** Что переносится между компьютерами. Прокси, фон и разрешения сайтов остаются на своём. */
 export const SYNCED_SETTINGS = [
   'searchEngine',
   'customEngines',
   'saveSearches',
   'theme',
   'style',
+  'glass',
   'homeUrl',
   'animations',
   'splash',
@@ -122,6 +127,8 @@ function revive(raw: unknown, defaults: Settings): Settings {
   }
   if (SLEEP_MINUTES.includes(raw.sleepAfter as number)) out.sleepAfter = raw.sleepAfter as number;
   out.proxy = reviveProxy(raw.proxy);
+  out.glass = cleanGlass(raw.glass);
+  out.background = cleanBackground(raw.background);
   if (typeof raw.style === 'string' && Object.hasOwn(STYLES, raw.style)) out.style = raw.style as StyleName;
   for (const k of ['searchEngine', 'homeUrl', 'theme'] as const) {
     if (typeof raw[k] === 'string') out[k] = raw[k];

@@ -125,6 +125,12 @@ export function runCommand(b: Browser, name: string, arg?: number): void {
     case 'settings':
       b.openInternal(name);
       break;
+    case 'customize': {
+      const url = 'nova://home/#customize';
+      if (tab.wc.getURL().startsWith('nova://home')) b.tabs.load(tab, url);
+      else b.tabs.create({ url });
+      break;
+    }
     case 'proxy-settings':
       b.openInternal('settings', 'proxy');
       break;

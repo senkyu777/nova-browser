@@ -39,7 +39,7 @@ export function importing(page: Page): Child[] {
   const go = (to: number): void => {
     step = to;
     page.render();
-    scrollTo(0, 0);
+    document.body.scrollTop = 0;
   };
   const body = [where, library, passwordFile, extensionList, signIn][step]!(page);
   const ready = step > 0 || from.browser !== '';

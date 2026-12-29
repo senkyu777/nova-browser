@@ -1,12 +1,8 @@
 /* Настройки, история, закладки, загрузки и страницы предупреждений. */
-:root {
-  /* Отметка выбора: рамка и свечение цветом темы. Стили меняют их здесь. */
-  --ring: inset 0 0 0 2px var(--accent);
-  --halo: 0 0 20px -1px var(--accent-strong);
-  --halo-small: 0 0 12px -1px var(--accent-strong);
-  /* Длительность перехода выбора, та же в settings/smooth.ts. */
-  --glide: 0.35s;
-  --since: 0s;
+
+/* Прокручивается body, а не окно: тогда фон виден и под полосой прокрутки. */
+html {
+  overflow: hidden;
 }
 body {
   background: linear-gradient(180deg, var(--sky-mid), var(--bg) 420px) fixed;
@@ -749,4 +745,20 @@ details > * + * {
 .wizard .item img {
   width: 28px;
   height: 28px;
+}
+
+.sliders {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px 28px;
+  margin: 4px 0 18px;
+}
+.sliders .note {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .sliders {
+    grid-template-columns: 1fr;
+  }
 }

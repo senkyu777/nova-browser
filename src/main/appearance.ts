@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { glassCss, glassOf } from '../shared/glass';
 import { STYLES, type StyleName } from '../shared/styles';
 import { THEMES, cleanPalette, colorsOf, isPalette, themeCss, type Palette, type Theme } from '../shared/theme';
 import type { SettingsStore } from './settings';
@@ -15,7 +16,8 @@ export interface NativeLook {
   splash: string;
   symbol: string;
   radius: number;
-  acrylic: boolean;
+  /** Доля цвета темы поверх размытого рабочего стола, 0: окно непрозрачное. */
+  acrylic: number;
 }
 
 /** Оформление: действующая тема и стиль, их CSS и свои темы пользователя. */
@@ -35,7 +37,9 @@ export class Appearance extends EventEmitter<{ change: [] }> {
 
   /** Меняется вместе с оформлением: по нему страницы узнают, что пора обновить look.css. */
   get key(): string {
-    return `${this.settings.data.style}-${Object.values(this.theme.palette).join('').replaceAll('#', '')}`;
+    const { style, glass } = this.settings.data;
+    const extra = style === 'glass' ? `-${glass.clear}-${glass.blur}` : '';
+    return `${style}-${Object.values(this.theme.palette).join('').replaceAll('#', '')}${extra}`;
   }
 
   private apply(): void {
@@ -48,15 +52,16 @@ export class Appearance extends EventEmitter<{ change: [] }> {
 
   native(): NativeLook {
     const c = colorsOf(this.theme.palette);
-    const { radius, acrylic = false } = STYLES[this.settings.data.style];
-    return { bg: c.bg, splash: c.deep, symbol: c.text2, radius, acrylic };
+    const { style, glass } = this.settings.data;
+    const { radius, acrylic } = STYLES[style];
+    return { bg: c.bg, splash: c.deep, symbol: c.text2, radius, acrylic: acrylic ? glassOf(this.theme.palette, glass).window : 0 };
   }
 
   /** look.css: переменные темы и правила стиля. */
   async css(): Promise<string> {
-    const { style } = this.settings.data;
+    const { style, glass } = this.settings.data;
     const rules = await readFile(join(__dirname, '..', 'renderer', 'shared', 'styles', `${style}.css`), 'utf8');
-    return themeCss(this.theme.palette) + rules;
+    return themeCss(this.theme.palette) + (style === 'glass' ? glassCss(this.theme.palette, glass) : '') + rules;
   }
 
   /** Создаёт тему или меняет свою уже сохранённую и сразу включает её. */

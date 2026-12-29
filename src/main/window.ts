@@ -46,6 +46,7 @@ export class BrowserWindowShell {
   side: WebContentsView | null = null;
   divider: WebContentsView | null = null;
   private dragging = false;
+  private material: 'none' | 'acrylic' = 'none';
   private readonly saved = new JsonStore<Saved>('window', { bounds: null, maximized: false, side: '' }, (raw, d) => ({
     ...d,
     ...(raw as Partial<Saved> | null),
@@ -171,7 +172,7 @@ export class BrowserWindowShell {
     this.saved.save();
     if (section && !this.side) {
       this.side = new WebContentsView({ webPreferences: { ...ISOLATED, session: this.web } });
-      this.side.setBackgroundColor(this.look.bg);
+      this.side.setBackgroundColor(this.look.acrylic ? '#00000000' : this.look.bg);
       this.win.contentView.addChildView(this.side, 0);
       const { webContents: wc } = this.side;
       wc.on('will-navigate', (e) => e.preventDefault());
@@ -217,12 +218,14 @@ export class BrowserWindowShell {
     this.look = look;
     if (this.splash || this.win.isDestroyed()) return;
     // Формат #AARRGGBB: тема остаётся тонировкой поверх размытого рабочего стола.
-    const color = look.acrylic ? `#cc${look.bg.slice(1)}` : look.bg;
-    this.win.setBackgroundMaterial(look.acrylic ? 'acrylic' : 'none');
+    const color = look.acrylic ? `#${Math.round(look.acrylic * 255).toString(16).padStart(2, '0')}${look.bg.slice(1)}` : look.bg;
+    const material = look.acrylic ? 'acrylic' : 'none';
+    if (material !== this.material) this.win.setBackgroundMaterial(material);
+    this.material = material;
     this.win.setBackgroundColor(look.acrylic ? '#00000000' : color);
     this.win.contentView.setBackgroundColor(color);
     this.win.setTitleBarOverlay({ color: look.acrylic ? '#00000000' : color, symbolColor: look.symbol, height: (this.focusMode ? FOCUS_HEIGHT : TABS_HEIGHT) - 2 });
-    this.side?.setBackgroundColor(look.bg);
+    this.side?.setBackgroundColor(look.acrylic ? '#00000000' : look.bg);
     this.layout();
   }
 
@@ -231,6 +234,26 @@ export class BrowserWindowShell {
     if (this.overlay === on) return;
     this.overlay = on;
     this.layout();
+    if (on && this.look.acrylic && !this.splash) void this.sendPages();
+  }
+
+  /**
+   * Снимки видимых страниц для стеклянных меню. Панель лежит в отдельном слое и
+   * размыть страницу под собой не может, а её снимок может. Он живёт, пока открыто меню.
+   */
+  private async sendPages(): Promise<void> {
+    const views = [...this.onScreen.map((t) => t.view), ...(this.side && this.sideShown ? [this.side] : [])];
+    const shots = await Promise.all(
+      views.map(async (view) => {
+        const image = await view.webContents.capturePage().catch(() => null);
+        if (!image || image.isEmpty()) return null;
+        const bounds = view.getBounds();
+        // Под размытием хватает половинного размера.
+        const small = image.resize({ width: Math.max(1, Math.round(bounds.width / 2)), quality: 'good' });
+        return { ...bounds, url: `data:image/jpeg;base64,${small.toJPEG(80).toString('base64')}` };
+      }),
+    );
+    if (this.overlay && !this.win.isDestroyed()) this.panel.webContents.send('nova:panel', 'pages', shots.filter((s) => s !== null));
   }
 
   /** Полоса под адресной строкой: поиск по странице или сообщение. */

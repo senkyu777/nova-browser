@@ -3,6 +3,7 @@ import type { PagePrefs, SideSection, Suggestion, UiState } from '../shared/type
 import { levelOf } from '../shared/types';
 import { Account } from './cloud/account';
 import { Appearance } from './appearance';
+import { HomeBackground } from './background';
 import { engineOf, hostOf, isErrorPage, isReaderPage, searchUrl, toUrl } from './address';
 import { attachContextMenu, attachShortcuts, displayUrl } from './commands';
 import { Downloads } from './downloads';
@@ -37,6 +38,7 @@ export class Browser {
   readonly settings = new SettingsStore();
   readonly secrets = new SecretStore();
   readonly appearance = new Appearance(this.settings);
+  readonly background = new HomeBackground(this.settings);
   readonly assistant = new ThemeAssistant(this.service, this.secrets);
   readonly history = new HistoryStore();
   readonly bookmarks = new BookmarkStore();
@@ -62,7 +64,7 @@ export class Browser {
   private noticeTimer: NodeJS.Timeout | null = null;
 
   constructor() {
-    serveNova(this.web, () => this.appearance.css());
+    serveNova(this.web, () => this.appearance.css(), (id) => this.background.read(id));
     this.safeBrowsing.init();
     // Защита, пароли и загрузки в обеих сессиях одинаковые.
     for (const s of [this.web, this.via]) {
@@ -267,6 +269,8 @@ export class Browser {
       look: this.appearance.key,
       engine: engineOf(data).name,
       proxyReady: data.proxy.server !== null,
+      background: data.background,
+      glass: data.style === 'glass',
     };
   }
 

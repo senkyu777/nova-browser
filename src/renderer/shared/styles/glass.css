@@ -1,65 +1,154 @@
-/* Glass: полупрозрачные слои с бликом по верхнему краю. За панелью видно размытый рабочий стол. */
+/*
+ * Glass: полупрозрачное стекло в духе iOS. Краску, размытие и цвета текста
+ * считает src/shared/glass.ts, чтобы текст читался на любом фоне.
+ */
 :root {
-  --round: 1.3;
-  --card: color-mix(in srgb, var(--surface-3) 46%, transparent);
-  --field: color-mix(in srgb, var(--surface-3) 50%, transparent);
-  --sheen: inset 0 1px 0 color-mix(in srgb, var(--text) 26%, transparent);
-  --rim: inset 0 0 0 1px color-mix(in srgb, var(--text) 13%, transparent);
+  --round: 1.45;
+  /* Блик: свет падает сверху слева. */
+  --shine: linear-gradient(
+    165deg,
+    color-mix(in srgb, #fff 11%, transparent),
+    color-mix(in srgb, #fff 4%, transparent) 34%,
+    transparent 62%
+  );
+  /* Светлая кромка сверху, тонкий контур и мягкая тень. */
+  --rim:
+    inset 0 1px 0 color-mix(in srgb, #fff 42%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, #fff 13%, transparent);
+  --lift: 0 14px 44px var(--shadow);
+  --veil-layer: color-mix(in srgb, var(--text) 7%, transparent);
+  --track: color-mix(in srgb, var(--text) 22%, transparent);
 }
 
-#panel {
+/* ---------- Стекло ---------- */
+
+.with-nav section,
+.with-nav nav,
+dialog,
+#customize-panel,
+#customize,
+#recent {
+  background: var(--shine), var(--glass-tint);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--rim), var(--lift);
+}
+/* У строки поиска стекло лежит в отдельном слое: иначе список под ней не увидел бы фон. */
+#search {
+  isolation: isolate;
+}
+#search,
+.picture #search {
+  background: none;
+  box-shadow: none;
+}
+#search::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--shine), var(--glass-tint);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--rim), var(--lift);
+}
+
+
+/* Слои на стекле: лёгкая прозрачная краска без второго размытия. */
+.group,
+.level,
+.chip,
+.btn:not(.primary):not(.quiet),
+.field {
+  background: var(--veil-layer);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 20%, transparent), inset 0 0 0 1px color-mix(in srgb, #fff 7%, transparent);
+}
+.field {
+  border-color: transparent;
+}
+.switch {
+  background: var(--track);
+}
+.btn.primary {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 86%, #fff), var(--accent));
+}
+select.field option {
+  background: var(--pop);
+}
+
+/* ---------- Настройки и списки ---------- */
+
+body:has(#backdrop) {
+  background: none;
+}
+.with-nav nav {
+  margin-left: -14px;
+  padding: 18px 14px 12px;
+  border-radius: calc(18px * var(--round));
+}
+.with-nav nav h1 {
+  margin-left: 6px;
+}
+.content > .divider span {
+  padding: 5px 15px;
+  border-radius: 20px;
+  color: var(--text);
+  background: var(--shine), var(--glass-tint);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--rim);
+}
+.content > .divider::before,
+.content > .divider::after {
+  background: linear-gradient(90deg, transparent, var(--accent));
+  opacity: 0.6;
+}
+/* История, закладки и загрузки бывают очень длинными: здесь стеклом становится весь фон. */
+#backdrop.sheet::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--glass-tint);
+  backdrop-filter: var(--glass-filter);
+}
+
+/* ---------- Верхняя панель ---------- */
+
+/* Размытый рабочий стол под вкладками рисует Windows (acrylic). */
+#panel,
+body:has(> #sections, > #top) {
   background: transparent;
 }
 #address,
 .tab .active {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--text) 13%, transparent),
-    color-mix(in srgb, var(--text) 5%, transparent)
-  );
-  box-shadow: var(--sheen), var(--rim);
+  background: var(--shine), var(--veil-layer);
+  box-shadow: var(--rim);
 }
 .tab .active::after {
   left: 38%;
   right: 38%;
   height: 3px;
 }
-/* Меню лежат поверх чужих страниц, размыть их нельзя, поэтому они почти непрозрачны. */
-.pop,
-dialog {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--surface-3) 97%, transparent), color-mix(in srgb, var(--pop) 95%, transparent));
-  box-shadow: var(--sheen), var(--rim), 0 24px 60px var(--shadow);
+#top .field {
+  background: var(--veil-layer);
 }
 
-.group,
-.level,
-.with-nav section,
-#search,
-#recent {
-  background: linear-gradient(160deg, color-mix(in srgb, var(--text) 9%, transparent), color-mix(in srgb, var(--text) 3%, transparent));
-  box-shadow: var(--sheen), var(--rim), 0 12px 40px var(--shadow);
-  backdrop-filter: blur(18px) saturate(1.4);
+/*
+ * Меню лежат поверх страниц, а размыть чужую страницу под собой панель не может.
+ * Поэтому Nova подкладывает под меню снимок страницы. Пока его нет, меню непрозрачно.
+ */
+.pop {
+  background: var(--shine), var(--pop);
+  box-shadow: var(--rim), var(--lift);
+  transition: background-color 0.12s;
 }
-#recent {
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
+.lit .pop {
+  background: var(--shine), var(--glass-tint);
+  backdrop-filter: var(--glass-filter);
 }
-.btn:not(.primary):not(.quiet),
-.field,
-.chip {
-  background: color-mix(in srgb, var(--text) 9%, transparent);
-  box-shadow: var(--sheen);
-}
-select.field option {
-  background: var(--pop);
-}
-.btn.primary {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 88%, var(--on-accent-far, #fff)), var(--accent));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
-}
-body:has(main) {
-  background-image:
-    radial-gradient(ellipse 50% 60% at 12% 0%, var(--accent-soft), transparent),
-    radial-gradient(ellipse 60% 70% at 92% 100%, var(--accent-soft), transparent),
-    radial-gradient(ellipse 90% 70% at 50% 42%, var(--sky), var(--bg));
-  background-attachment: fixed;
+
+/* Человек попросил Windows убрать прозрачность. */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-tint: var(--surface);
+    --glass-filter: none;
+  }
 }

@@ -1,5 +1,6 @@
 import { app, clipboard, dialog, ipcMain, shell } from 'electron';
 import { readFile, stat, writeFile } from 'node:fs/promises';
+import type { Background } from '../shared/background';
 import type { AiMessage, ProxyServer, SyncKind } from '../shared/types';
 import { themeFromFile, themeToFile } from './appearance';
 import {
@@ -175,6 +176,9 @@ export function installIpc(b: Browser): void {
       navigate: (tab, text: string) => b.navigate(tab, str(text)),
       suggest: (_t, text: string) => b.suggest(str(text)),
       forgetSearch: (_t, q: string) => b.searches.remove(str(q)),
+      background: (_t, patch: Partial<Background>) => b.background.set(patch ?? {}),
+      backgroundPhoto: (_t, body: unknown) => b.background.savePhoto(body),
+      backgroundForget: () => b.background.removePhoto(),
     },
     reader: {
       open,
@@ -277,6 +281,7 @@ export function installIpc(b: Browser): void {
       },
       proxyTest: () => b.proxy.test(),
       style: (_t, name: string) => b.appearance.setStyle(str(name)),
+      customize: () => runCommand(b, 'customize'),
       resetLook: () => b.appearance.reset(),
       geminiKey: (_t, key: string) => b.assistant.setKey(str(key)),
       aiTheme: (_t, messages: AiMessage[]) =>

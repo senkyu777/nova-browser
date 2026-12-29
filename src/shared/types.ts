@@ -1,4 +1,6 @@
 // Типы, общие для основного процесса и интерфейса.
+import type { Background } from './background';
+import type { Glass } from './glass';
 import type { StyleName } from './styles';
 import type { Palette, Theme } from './theme';
 
@@ -43,6 +45,10 @@ export interface Settings {
   theme: string;
   customThemes: Theme[];
   style: StyleName;
+  /** Прозрачность и размытие стиля Glass. */
+  glass: Glass;
+  /** Фон главной страницы. */
+  background: Background;
   proxy: ProxySettings;
   /** Пустая строка означает главную страницу Nova. */
   homeUrl: string;
@@ -410,6 +416,9 @@ export interface PagePrefs {
   look: string;
   engine: string;
   proxyReady: boolean;
+  background: Background;
+  /** Включён стиль Glass: под содержимым внутренних страниц виден фон. */
+  glass: boolean;
 }
 
 export const FEATURES: Feature[] = [

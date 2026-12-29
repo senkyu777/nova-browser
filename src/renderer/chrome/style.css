@@ -552,6 +552,15 @@ body {
   position: fixed;
   inset: 0;
 }
+/* Снимок страниц под открытым меню, нужен только стилю Glass. */
+#underlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+#underlay img {
+  position: absolute;
+}
 .pop {
   position: fixed;
   z-index: 10;

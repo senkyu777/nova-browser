@@ -2,8 +2,16 @@ import { FEATURE_LABELS, LEVEL_LABELS, PERMISSION_LABELS, SITE_FEATURE_LABELS } 
 import { PROXY_LABELS } from '../../shared/labels';
 import { GROUP_HUES, PROXY_MODES, SITE_FEATURES, type ActionInfo, type AskInfo, type SiteFeature, type TabGroup, type UiState } from '../../shared/types';
 import { $, h, icon, toggle, type IconName } from '../shared/dom';
-import { call, command } from './api';
+import { call, command, listen } from './api';
 import { groupColor } from './tabstrip';
+
+interface PageShot {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  url: string;
+}
 
 export type PopName = 'suggest' | 'menu' | 'site' | 'prompt' | 'proxy-pop' | 'keys-pop' | 'ext-pop' | 'ask-pop' | 'cmd-pop' | 'group-pop';
 
@@ -15,8 +23,14 @@ export class Popovers {
   current: PopName | null = null;
   onClose: ((name: PopName) => void) | null = null;
   private readonly scrim = $('#scrim');
+  private readonly underlay = $('#underlay');
+  private readonly resized = new ResizeObserver(() => this.fit());
 
   constructor() {
+    listen((channel, data) => {
+      if (channel === 'pages' && this.current) this.light(data as PageShot[]);
+    });
+    addEventListener('animationend', () => this.fit());
     this.scrim.addEventListener('pointerdown', () => this.close());
     addEventListener('blur', () => this.close());
     addEventListener('keydown', (e) => {
@@ -28,12 +42,31 @@ export class Popovers {
     if (this.current === name) return;
     if (this.current) {
       $(`#${this.current}`).hidden = true;
+      this.resized.disconnect();
       this.onClose?.(this.current);
     }
     this.current = name;
     this.scrim.hidden = false;
     $(`#${name}`).hidden = false;
+    this.resized.observe($(`#${name}`));
     void call('overlay', true);
+  }
+
+  /** Подкладывает снимок страниц под меню, чтобы стеклу было что размывать. */
+  private light(shots: PageShot[]): void {
+    this.underlay.replaceChildren(
+      ...shots.map((s) => h('img', { src: s.url, alt: '', style: `left:${s.x}px;top:${s.y}px;width:${s.width}px;height:${s.height}px` })),
+    );
+    this.fit();
+    document.documentElement.classList.add('lit');
+  }
+
+  /** Снимок виден ровно под меню, вокруг него живая страница. */
+  private fit(): void {
+    if (!this.current || !this.underlay.childElementCount) return;
+    const pop = $(`#${this.current}`);
+    const { left, top, right, bottom } = pop.getBoundingClientRect();
+    this.underlay.style.clipPath = `inset(${top}px ${innerWidth - right}px ${innerHeight - bottom}px ${left}px round ${getComputedStyle(pop).borderRadius})`;
   }
 
   close(): void {
@@ -42,6 +75,9 @@ export class Popovers {
     this.current = null;
     this.scrim.hidden = true;
     $(`#${name}`).hidden = true;
+    this.resized.disconnect();
+    this.underlay.replaceChildren();
+    document.documentElement.classList.remove('lit');
     void call('overlay', false);
     this.onClose?.(name);
   }

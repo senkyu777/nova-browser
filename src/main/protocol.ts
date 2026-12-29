@@ -28,7 +28,11 @@ export function registerNovaScheme(): void {
 }
 
 /** Интерфейс и внутренние страницы: nova://home, nova://settings и другие. */
-export function serveNova(session: Session, look: () => Promise<string>): void {
+export function serveNova(
+  session: Session,
+  look: () => Promise<string>,
+  photo: (id: string) => Promise<Uint8Array<ArrayBuffer> | null>,
+): void {
   session.protocol.handle('nova', async (request) => {
     const url = new URL(request.url);
     if (!HOSTS.has(url.hostname) || request.method !== 'GET') return new Response(null, { status: 404 });
@@ -44,10 +48,12 @@ export function serveNova(session: Session, look: () => Promise<string>): void {
     if (!file.startsWith(base + sep)) return new Response(null, { status: 403 });
     try {
       // Оформление собирается на лету из темы и стиля.
-      const body = path === '/shared/look.css' ? await look() : new Uint8Array(await readFile(file));
+      const own = path === '/shared/photo';
+      const body = path === '/shared/look.css' ? await look() : own ? await photo(url.search.slice(1)) : new Uint8Array(await readFile(file));
+      if (body === null) return new Response(null, { status: 404 });
       return new Response(body, {
         headers: {
-          'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
+          'content-type': own ? 'image/webp' : (TYPES[extname(file)] ?? 'application/octet-stream'),
           // В режиме чтения нужны картинки статьи, скрипты по-прежнему только свои.
           'content-security-policy': url.hostname === 'reader' ? CSP.replace("img-src 'self' data:", "img-src 'self' data: https: http:") : CSP,
           'referrer-policy': 'no-referrer',

@@ -12,7 +12,8 @@ import {
 import { STYLES, STYLE_NAMES, type StyleName } from '../../shared/styles';
 import type { AiMessage, AiTheme } from '../../shared/types';
 import { confirmDialog } from '../shared/confirm';
-import { h } from '../shared/dom';
+import { GLASS_LIMITS, glassOf } from '../../shared/glass';
+import { h, slider } from '../shared/dom';
 import { call } from '../shared/page';
 import { button, choice, iconButton, keyForm, note, section, trash, type Child, type Page } from './ui';
 
@@ -100,6 +101,42 @@ export function themes(page: Page): Child[] {
   ];
 }
 
+/** Пока ползунок движется, меняется только эта страница, остальное обновится, когда его отпустят. */
+function glassSliders(page: Page): HTMLElement {
+  const { glass, theme, customThemes } = page.view.settings;
+  const palette = ([...THEMES, ...customThemes].find((t) => t.id === theme) ?? THEMES[0]!).palette;
+  const now = { ...glass };
+  const { style } = document.documentElement;
+  const one = (key: 'clear' | 'blur', label: string, unit: string): HTMLElement =>
+    slider(
+      { label, value: glass[key], min: GLASS_LIMITS[key][0], max: GLASS_LIMITS[key][1], unit },
+      (v) => {
+        now[key] = v;
+        for (const [name, value] of Object.entries(glassOf(palette, now).vars)) style.setProperty(name, value);
+      },
+      () => {
+        const names = Object.keys(glassOf(palette, now).vars);
+        addEventListener('nova-look', () => names.forEach((name) => style.removeProperty(name)), { once: true });
+        void call('update', { glass: now });
+      },
+    );
+  return h(
+    'div',
+    { class: 'sliders' },
+    one('clear', 'Прозрачность', '%'),
+    one('blur', 'Размытие', ''),
+    note('Самое прозрачное стекло всё равно немного затемняет или осветляет фон: так текст читается на любой картинке.'),
+  );
+}
+
+export function homePage(): HTMLElement {
+  return section(
+    'Главная страница',
+    h('p', {}, 'Звёздное небо, цвет темы, готовая картинка или своё фото.'),
+    button('Настроить фон', () => void call('customize')),
+  );
+}
+
 export function styles(page: Page): Child[] {
   const { style, theme } = page.view.settings;
   const card = (s: StyleName): HTMLElement =>
@@ -112,6 +149,7 @@ export function styles(page: Page): Child[] {
       'Стиль',
       h('p', {}, 'Стиль меняет форму, шрифты и эффекты. Цвета остаются от темы.'),
       h('div', { class: 'levels', role: 'radiogroup', 'aria-label': 'Стиль' }, ...STYLE_NAMES.map(card)),
+      style === 'glass' ? glassSliders(page) : null,
       reset,
       note(standard ? 'Сейчас включён исходный вид Nova.' : 'Вернутся тёмная тема и стиль «Стандарт». Свои темы и остальные настройки сохранятся.'),
     ),
