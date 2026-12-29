@@ -202,6 +202,7 @@ export function installIpc(b: Browser): void {
       electron: process.versions.electron ?? '',
     },
     update: b.updates.view(),
+    drm: b.drm.view(),
     tor: b.tor(),
   });
 

@@ -334,6 +334,14 @@ export interface SafeBrowsingStatus {
   error: string | null;
 }
 
+/** Модуль Widevine для защищённой музыки и видео. */
+export interface DrmView {
+  status: 'loading' | 'ready' | 'failed';
+  version: string;
+  /** Есть ли рабочая подпись castLabs. Без неё Spotify отказывает. */
+  signed: boolean;
+}
+
 export interface UpdateView {
   /** off: сборка без адреса обновлений. */
   status: 'off' | 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'ready';
@@ -362,6 +370,7 @@ export interface SettingsView {
   adblock: { ready: boolean; error: string | null; updatedAt: number | null; updating: boolean; total: number; lists: string[] };
   version: { app: string; chromium: string; electron: string };
   update: UpdateView;
+  drm: DrmView;
   tor: TorView;
 }
 

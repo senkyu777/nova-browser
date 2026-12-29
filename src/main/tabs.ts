@@ -12,6 +12,8 @@ const FAVICON_LIMIT = 256 * 1024;
 const ERR_ABORTED = -3;
 const SWEEP_MS = 20_000;
 const SPLIT_MIN = 0.2;
+/** Плееры, которыми управляют с телефона: уснувшая вкладка пропала бы из списка устройств. */
+const PLAYERS = /^https:\/\/open\.spotify\.com\//;
 /** Отдельный мир для своих проверок страницы: её скрипты их не видят. */
 export const PROBE_WORLD = 1001;
 /** Похоже ли это на статью: три длинных абзаца. */
@@ -493,6 +495,7 @@ export class TabManager extends EventEmitter<TabEvents> {
       !tab.prompts.length &&
       !this.visible.includes(tab) &&
       /^https?:/.test(tab.wc.getURL()) &&
+      !PLAYERS.test(tab.wc.getURL()) &&
       !tab.wc.isCurrentlyAudible() &&
       !tab.wc.isDevToolsOpened()
     );

@@ -9,6 +9,7 @@ import { NOVA_SEARCH, engineOf, hostOf, isErrorPage, isReaderPage, searchUrl, to
 import { attachContextMenu, attachShortcuts, attachStop, displayUrl } from './commands';
 import { DarkSites } from './dark-sites';
 import { Downloads } from './downloads';
+import { Drm } from './drm';
 import { Extensions } from './extensions/manager';
 import { serveStorePage } from './extensions/store-page';
 import { Importer } from './import';
@@ -56,6 +57,7 @@ export class Browser {
   readonly topSites = new TopSites(this.history);
   readonly safeBrowsing = new SafeBrowsing(this.service);
   readonly adblock = new Adblock(this.settings, this.service);
+  readonly drm = new Drm();
   readonly novaSearch = new NovaSearch(this.service, this.settings);
   readonly downloads = new Downloads(this.settings, this.safeBrowsing);
   readonly tabs = new TabManager(this.web, this.exits, this.settings, this.history);
@@ -176,6 +178,7 @@ export class Browser {
       if (this.shell.win.isMinimized()) this.shell.win.restore();
       this.shell.win.focus();
     });
+    this.drm.on('change', () => this.sendPages('settings', 'settings'));
     this.adblock.on('change', () => this.sendPages('settings', 'settings'));
     this.safeBrowsing.on('change', () => {
       this.touch();

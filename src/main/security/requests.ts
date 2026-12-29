@@ -7,6 +7,8 @@ import type { TabManager } from '../tabs';
 import type { Adblock } from './adblock';
 import type { SafeBrowsing } from './safe-browsing';
 
+/** Что странице с диска можно загружать с диска. */
+const FILE_PARTS = new Set(['mainFrame', 'stylesheet', 'script', 'image', 'font', 'media']);
 const isWeb = (url: string): boolean => /^(https?|wss?):/i.test(url);
 
 const siteOf = (url: string): string => {
@@ -45,6 +47,9 @@ export function installRequestFilter(
 
   webRequest.onBeforeRequest((details, callback) => {
     const { url, resourceType } = details;
+    // Подпись castLabs требует fuse, с которым страница с диска может читать соседние файлы.
+    // Обычные браузеры этого не разрешают, и Nova тоже: скачанный .html не прочтёт ваши документы.
+    if (url.startsWith('file:') && !FILE_PARTS.has(resourceType)) return callback({ cancel: true });
     if (!isWeb(url)) return callback({});
     const host = hostOf(url);
     const tab = details.webContentsId ? tabs.byContents(details.webContentsId) : undefined;

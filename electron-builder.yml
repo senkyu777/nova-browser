@@ -19,6 +19,9 @@ extraResources:
     to: searxng
     filter: ['**/*', '!.env']
 asar: true
+# Сборка castLabs с Widevine, а не обычный Electron из интернета.
+electronDist: node_modules/electron/dist
+afterSign: scripts/vmp.cjs
 electronLanguages: [ru, en-US]
 
 win:
@@ -38,6 +41,7 @@ nsis:
   artifactName: Nova-Setup-${version}.exe
 
 # Запрещаем запускать готовый браузер как Node.js и подменять его код.
+# castLabs подписывает только этот набор: другое значение любой строки оставит Nova без Spotify.
 electronFuses:
   runAsNode: false
   enableCookieEncryption: true
@@ -45,4 +49,5 @@ electronFuses:
   enableNodeCliInspectArguments: false
   enableEmbeddedAsarIntegrityValidation: true
   onlyLoadAppFromAsar: true
-  grantFileProtocolExtraPrivileges: false
+  loadBrowserProcessSpecificV8Snapshot: false
+  grantFileProtocolExtraPrivileges: true

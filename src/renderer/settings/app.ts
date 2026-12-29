@@ -19,6 +19,7 @@ import { account, passwords } from './account';
 import { homePage, siteThemes, styles, themes } from './appearance';
 import { extensions } from './extensions';
 import { importing } from './import';
+import { media } from './media';
 import { proxy } from './proxy';
 import { smoothly } from './smooth';
 import { BLOCKS, blocks, choice, divider, keyForm, note, row, section, trash, type Child, type Page } from './ui';
@@ -46,6 +47,7 @@ const MENU: [block: string, sections: Section[]][] = [
       ['extensions', 'Расширения', () => extensions(page)],
       ['proxy', 'Прокси', () => proxy(page)],
       ['general', 'Вкладки и загрузки', () => general()],
+      ['media', 'Музыка и видео', () => media(page)],
     ],
   ],
   [
