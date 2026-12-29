@@ -26,6 +26,7 @@ import { STORE } from './extensions/store-page';
 import { siteOf } from './proxy';
 import { displayUrl, runCommand } from './commands';
 import { sideItems } from './side';
+import { LISTS } from './security/filter-lists';
 import { tabMenu } from './tab-menu';
 import type { Tab } from './tabs';
 
@@ -194,7 +195,7 @@ export function installIpc(b: Browser): void {
     extensions: b.extensions.list(),
     otherExtensions: b.extensions.others(),
     passwords: { list: b.passwords.list(), never: b.passwords.never, lost: b.passwords.lost },
-    adblock: { ready: b.adblock.ready, error: b.adblock.error, updatedAt: b.adblock.updatedAt },
+    adblock: { ready: b.adblock.ready, error: b.adblock.error, updatedAt: b.adblock.updatedAt, updating: b.adblock.updating, total: b.adblock.total, lists: LISTS.map((l) => l.name) },
     version: {
       app: app.getVersion(),
       chromium: process.versions.chrome ?? '',
@@ -425,6 +426,7 @@ export function installIpc(b: Browser): void {
       },
       passwordRemove: (_t, id: string) => b.passwords.remove(str(id)),
       passwordAllow: (_t, site: string) => b.passwords.allowAgain(str(site)),
+      adblockUpdate: () => b.adblock.refresh(),
       level: (_t, level: LevelName) => b.settings.setLevel(str(level) as LevelName),
       feature: (_t, feature: Feature, on: boolean) => {
         if (FEATURES.includes(feature)) b.settings.setFeature(feature, on === true);

@@ -359,7 +359,7 @@ export interface SettingsView {
   extensions: ExtensionInfo[];
   /** Стоят на других компьютерах, но не здесь. */
   otherExtensions: { id: string; name: string }[];
-  adblock: { ready: boolean; error: string | null; updatedAt: number | null };
+  adblock: { ready: boolean; error: string | null; updatedAt: number | null; updating: boolean; total: number; lists: string[] };
   version: { app: string; chromium: string; electron: string };
   update: UpdateView;
   tor: TorView;

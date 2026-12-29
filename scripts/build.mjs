@@ -8,16 +8,12 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const src = join(root, 'src');
 const dist = join(root, 'dist');
 
-// Блокировщик ищет свой preload в node_modules. В собранном приложении этой
-// папки нет, поэтому подставляем путь к собственной собранной копии.
+// Блокировщик ищет свой preload в node_modules. В Nova вместо него preload/guard.ts.
 const adblockPreloadPath = {
   name: 'adblock-preload-path',
   setup(b) {
     b.onLoad({ filter: /adblocker-electron[\\/]dist[\\/].*preload_path\.js$/ }, () => ({
-      contents:
-        "import { join } from 'node:path';\n" +
-        "export const PRELOAD_PATH = join(__dirname, '..', 'preload', 'adblock.js');\n",
-      resolveDir: root,
+      contents: "export const PRELOAD_PATH = '';\n",
       loader: 'js',
     }));
   },
@@ -51,8 +47,9 @@ await mkdir(dist, { recursive: true });
 
 results.push(await build({
   ...common,
-  entryPoints: [join(src, 'main/main.ts')],
-  outfile: join(dist, 'main/main.js'),
+  // filters: отдельный процесс, который разбирает списки блокировщика.
+  entryPoints: { main: join(src, 'main/main.ts'), filters: join(src, 'main/security/filters.ts') },
+  outdir: join(dist, 'main'),
   platform: 'node',
   format: 'cjs',
   target: 'node24',
@@ -66,7 +63,7 @@ results.push(await build({
   entryPoints: {
     chrome: join(src, 'preload/chrome.ts'),
     page: join(src, 'preload/page.ts'),
-    adblock: '@ghostery/adblocker-electron-preload',
+    guard: join(src, 'preload/guard.ts'),
   },
   outdir: join(dist, 'preload'),
   platform: 'node',

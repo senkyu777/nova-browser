@@ -1,16 +1,35 @@
 import { ElectronBlocker } from '@ghostery/adblocker-electron';
-import { app, ipcMain, type Session } from 'electron';
+import { app, ipcMain, utilityProcess, type IpcMainEvent, type IpcMainInvokeEvent, type Session } from 'electron';
 import { EventEmitter } from 'node:events';
-import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { readFileSync, statSync } from 'node:fs';
+import { mkdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { getDomain } from 'tldts';
 import { hostOf } from '../address';
 import type { SettingsStore } from '../settings';
+import { JsonStore } from '../store';
+import { LISTS, RESOURCES, type FilterJob } from './filter-lists';
 
-const REFRESH_MS = 3 * 24 * 60 * 60 * 1000;
+const REFRESH_MS = 24 * 60 * 60 * 1000;
 const RETRY_MS = 60_000;
+const FETCH_MS = 60_000;
 
 type Details = Electron.OnBeforeRequestListenerDetails;
 type BlockResult = { cancel?: boolean; redirectURL?: string };
+
+/** Что страница получает до запуска своих скриптов. */
+export interface PageGuard {
+  css: string;
+  scripts: string[];
+}
+export interface PageFeatures {
+  classes: string[];
+  hrefs: string[];
+  ids: string[];
+}
+
+const NOTHING: PageGuard = { css: '', scripts: [] };
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 5000) : []);
 
 /**
  * Реклама и трекеры. Electron допускает лишь один обработчик webRequest на
@@ -21,9 +40,15 @@ export class Adblock extends EventEmitter<{ change: [] }> {
   ready = false;
   error: string | null = null;
   updatedAt: number | null = null;
+  updating = false;
   private engine: ElectronBlocker | null = null;
   private timer: NodeJS.Timeout | null = null;
-  private readonly cache = join(app.getPath('userData'), 'nova', 'adblock-engine.bin');
+  private readonly dir = join(app.getPath('userData'), 'nova', 'filters');
+  private readonly cache = join(this.dir, 'engine.bin');
+  private readonly stats = new JsonStore('adblock-stats', { total: 0 }, (raw, d) => {
+    const total = Number((raw as { total?: unknown } | null)?.total);
+    return Number.isFinite(total) && total >= 0 ? { total } : d;
+  });
 
   constructor(
     private readonly settings: SettingsStore,
@@ -32,53 +57,142 @@ export class Adblock extends EventEmitter<{ change: [] }> {
     super();
   }
 
-  /** Подключает косметические фильтры: скрытие пустых рекламных блоков. */
+  get total(): number {
+    return this.stats.data.total;
+  }
+
+  count(): void {
+    this.stats.data.total++;
+    this.stats.save();
+  }
+
+  /** Подключает скрытие рекламных блоков и скрипты фильтров. */
   attach(...sessions: Session[]): void {
     for (const session of sessions) {
-      session.registerPreloadScript({
-        type: 'frame',
-        filePath: join(__dirname, '..', 'preload', 'adblock.js'),
-      });
+      session.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'guard.js') });
     }
-    ipcMain.handle('@ghostery/adblocker/inject-cosmetic-filters', (event, url: string, msg) => {
-      const top = hostOf(event.sender.getURL());
-      if (!this.engine || !/^https?:/.test(String(url)) || !this.settings.isOn('adblock', top)) return;
-      return this.engine.onInjectCosmeticFilters(event, url, msg);
+    // Ответ синхронный: страница ждёт его и не успевает прочитать рекламу раньше фильтров.
+    ipcMain.on('nova:guard', (event, url: unknown, top: unknown) => {
+      let answer = NOTHING;
+      try {
+        answer = this.guard(event, String(url), top === true);
+      } catch (e) {
+        console.error('Фильтры страницы:', e);
+      }
+      event.returnValue = answer;
     });
-    ipcMain.handle('@ghostery/adblocker/is-mutation-observer-enabled', (event) => {
-      const top = hostOf(event.sender.getURL());
-      return Boolean(this.engine && this.settings.isOn('adblock', top));
+    ipcMain.handle('nova:guard-more', (event, url: unknown, found: PageFeatures) => {
+      if (!this.engine || !this.allowed(event, String(url), false)) return '';
+      const { hostname, domain } = names(String(url));
+      return this.engine.getCosmeticsFilters({
+        url: String(url),
+        hostname,
+        domain,
+        classes: strings(found?.classes),
+        hrefs: strings(found?.hrefs),
+        ids: strings(found?.ids),
+        getBaseRules: false,
+        getInjectionRules: false,
+        getExtendedRules: false,
+        getRulesFromHostname: false,
+        getRulesFromDOM: true,
+      }).styles;
     });
   }
 
+  /** Выключатель действует на сайт целиком, вместе со встроенными в него страницами. */
+  private allowed(event: IpcMainEvent | IpcMainInvokeEvent, url: string, top: boolean): boolean {
+    if (!/^https?:/.test(url)) return false;
+    return this.settings.isOn('adblock', hostOf(top ? url : (event.senderFrame?.top?.url ?? event.sender.getURL())));
+  }
+
+  private guard(event: IpcMainEvent, url: string, top: boolean): PageGuard {
+    if (!this.engine || !this.allowed(event, url, top)) return NOTHING;
+    const { active, styles, scripts } = this.engine.getCosmeticsFilters({
+      url,
+      ...names(url),
+      getBaseRules: true,
+      getInjectionRules: true,
+      getExtendedRules: false,
+      getRulesFromHostname: true,
+      getRulesFromDOM: false,
+    });
+    return active ? { css: styles, scripts } : NOTHING;
+  }
+
+  /** Сохранённые фильтры читаются сразу, до первой вкладки: иначе она откроется с рекламой. */
   async load(): Promise<void> {
-    if (this.timer) clearTimeout(this.timer);
+    if (!this.engine) {
+      try {
+        this.use(ElectronBlocker.deserialize(readFileSync(this.cache)), statSync(this.cache).mtimeMs);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') await unlink(this.cache).catch(() => {});
+      }
+      // Фильтры версии 1.4: в них не было RU AdList.
+      void rm(join(this.dir, '..', 'adblock-engine.bin'), { force: true }).catch(() => {});
+    }
+    if (this.updatedAt && Date.now() - this.updatedAt < REFRESH_MS) this.schedule(REFRESH_MS - (Date.now() - this.updatedAt));
+    else await this.refresh();
+  }
+
+  /** Скачивает списки. Если один не скачался, остаётся его прошлая копия. */
+  async refresh(): Promise<void> {
+    if (this.updating) return;
+    this.updating = true;
+    this.emit('change');
     try {
-      const age = await stat(this.cache).then((s) => Date.now() - s.mtimeMs, () => Infinity);
-      if (age !== Infinity && !this.engine) {
-        // Сначала работаем с сохранёнными фильтрами, затем обновляем их.
-        try {
-          this.use(ElectronBlocker.deserialize(await readFile(this.cache)), Date.now() - age);
-        } catch {
-          await unlink(this.cache).catch(() => {});
-        }
-      }
-      if (age > REFRESH_MS || !this.engine) {
-        const fresh = await ElectronBlocker.fromPrebuiltAdsAndTracking((url: string) =>
-          this.service.fetch(url, { credentials: 'omit' }),
-        );
-        await mkdir(dirname(this.cache), { recursive: true });
-        await writeFile(`${this.cache}.tmp`, fresh.serialize());
-        await rename(`${this.cache}.tmp`, this.cache);
-        this.use(fresh, Date.now());
-      }
-      this.schedule(REFRESH_MS);
+      await mkdir(this.dir, { recursive: true });
+      const texts: string[] = [];
+      let failed = 0;
+      await Promise.all(
+        LISTS.flatMap((l) =>
+          l.urls.map(async (url, i) => {
+            const file = join(this.dir, `${l.id}-${i}.txt`);
+            if (!(await this.download(url, file))) failed++;
+            if (await stat(file).catch(() => null)) texts.push(file);
+          }),
+        ),
+      );
+      const resources = join(this.dir, 'resources.json');
+      if (!(await this.download(RESOURCES, resources))) failed++;
+      if (!texts.length) throw new Error('Списки не скачались');
+      if (!(await stat(resources).catch(() => null))) await writeFile(resources, '{"scriptlets":[],"redirects":[]}');
+      const out = `${this.cache}.tmp`;
+      await this.compile({ texts: texts.sort(), resources, out });
+      const engine = ElectronBlocker.deserialize(await readFile(out));
+      await rename(out, this.cache);
+      this.use(engine, Date.now());
+      this.schedule(failed ? RETRY_MS * 10 : REFRESH_MS);
     } catch (e) {
       this.error = this.engine ? null : 'Не удалось загрузить списки фильтров';
       console.error('Списки фильтров:', e);
-      this.emit('change');
       this.schedule(RETRY_MS);
+    } finally {
+      this.updating = false;
+      this.emit('change');
     }
+  }
+
+  private async download(url: string, file: string): Promise<boolean> {
+    try {
+      const res = await this.service.fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(FETCH_MS) });
+      const text = res.ok ? await res.text() : '';
+      // Страница с ошибкой вместо списка не должна затереть прошлую копию.
+      if (text.length < 1000 || /^\s*<(!doctype|html)/i.test(text)) return false;
+      await writeFile(`${file}.tmp`, text);
+      await rename(`${file}.tmp`, file);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private compile(job: FilterJob): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const child = utilityProcess.fork(join(__dirname, 'filters.js'), [], { serviceName: 'Nova: фильтры' });
+      child.once('exit', (code) => (code === 0 ? resolve() : reject(new Error(`Разбор списков закончился с кодом ${code}`))));
+      child.postMessage(job);
+    });
   }
 
   private use(engine: ElectronBlocker, updatedAt: number): void {
@@ -90,7 +204,8 @@ export class Adblock extends EventEmitter<{ change: [] }> {
   }
 
   private schedule(ms: number): void {
-    this.timer = setTimeout(() => void this.load(), ms);
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.refresh(), ms);
     this.timer.unref();
   }
 
@@ -112,4 +227,9 @@ export class Adblock extends EventEmitter<{ change: [] }> {
     });
     return out;
   }
+}
+
+function names(url: string): { hostname: string; domain: string } {
+  const hostname = hostOf(url);
+  return { hostname, domain: getDomain(hostname) ?? hostname };
 }

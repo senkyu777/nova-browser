@@ -35,7 +35,7 @@ const MENU: [block: string, sections: Section[]][] = [
     [
       ['search', 'Поиск', () => searching()],
       ['look', 'Оформление', () => blocks(themes(page), [...styles(page), siteThemes(page), homePage()], [effects()])],
-      ['protection', 'Защита', () => blocks([protection()], [safeBrowsing(), exceptions()], [permissions()])],
+      ['protection', 'Защита', () => blocks([protection()], [adblock(), safeBrowsing(), exceptions()], [permissions()])],
       ['account', 'Аккаунт', () => account(page)],
     ],
   ],
@@ -123,20 +123,28 @@ function protection(): HTMLElement {
         ),
       ),
     ),
-    h(
-      'p',
-      { class: 'note' },
-      'Песочница, изоляция сайтов и проверка сертификатов включены всегда, отключить их нельзя. ',
-      adblockStatus(),
-    ),
+    h('p', { class: 'note' }, 'Песочница, изоляция сайтов и проверка сертификатов включены всегда, отключить их нельзя.'),
   );
 }
 
-function adblockStatus(): string {
-  const { ready, error, updatedAt } = view.adblock;
-  if (error) return `${error}, реклама пока не блокируется. Nova попробует снова через минуту.`;
-  if (!ready) return 'Списки фильтров загружаются.';
-  return updatedAt ? `Списки фильтров обновлены ${new Date(updatedAt).toLocaleDateString('ru')}.` : '';
+function adblock(): HTMLElement {
+  const { ready, error, updatedAt, updating, total, lists } = view.adblock;
+  const status = error
+    ? `${error}, реклама пока не блокируется. Nova попробует снова через минуту.`
+    : updating
+      ? 'Списки фильтров загружаются.'
+      : updatedAt
+        ? `Обновлены ${new Date(updatedAt).toLocaleString('ru', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}. Дальше сами, раз в сутки.`
+        : '';
+  return section(
+    'Блокировка рекламы',
+    h('p', {}, `Заблокировано запросов: ${total.toLocaleString('ru')}. На открытом сайте их число видно рядом со щитом, там же блокировку можно выключить только для него.`),
+    row(
+      `Списки: ${lists.join(', ')}`,
+      status,
+      h('button', { class: 'btn', type: 'button', disabled: updating || !(ready || error), onclick: () => void call('adblockUpdate') }, 'Обновить'),
+    ),
+  );
 }
 
 // ---------- Google Safe Browsing ----------

@@ -15,7 +15,7 @@ const siteOf = (url: string): string => {
 };
 
 /** Адрес страницы верхнего уровня, от имени которой идёт запрос. */
-function topUrlOf(d: { webContents?: WebContents; initiatorOrigin?: string }): string {
+function topUrlOf(d: { webContents?: WebContents; initiatorOrigin?: string; referrer?: string }): string {
   try {
     const url = d.webContents?.getURL() ?? '';
     if (isWeb(url)) return url;
@@ -24,7 +24,8 @@ function topUrlOf(d: { webContents?: WebContents; initiatorOrigin?: string }): s
   } catch {
     /* вкладка уже закрыта */
   }
-  return d.initiatorOrigin && isWeb(d.initiatorOrigin) ? d.initiatorOrigin : '';
+  // У service worker своей вкладки нет, известно только, с какого он сайта.
+  return [d.initiatorOrigin, d.referrer].find((u) => u && isWeb(u)) ?? '';
 }
 
 export function isThirdParty(url: string, topUrl: string): boolean {
@@ -73,7 +74,10 @@ export function installRequestFilter(
       const top = topUrlOf(details);
       if (!top || !settings.isOn('adblock', hostOf(top))) return callback({});
       const result = adblock.check(details, top);
-      if (tab && (result.cancel || result.redirectURL)) tabs.countBlocked(tab);
+      if (result.cancel || result.redirectURL) {
+        adblock.count();
+        if (tab) tabs.countBlocked(tab);
+      }
       callback(result);
     };
 
