@@ -88,6 +88,7 @@ export function installIpc(b: Browser): void {
       b.shell.focusPage();
       b.tellLevels();
     },
+    levels: (raw) => b.playing.levels(raw),
     overlay: (on, ms) => b.shell.setOverlay(on === true, num(ms)),
     command: (name, arg) => runCommand(b, str(name), typeof arg === 'number' ? arg : undefined),
     activate: (id) => b.tabs.activate(num(id)),
@@ -280,6 +281,11 @@ export function installIpc(b: Browser): void {
 
   const pages: Record<string, Record<string, Handler>> = {
     home: {
+      music: (_t, known: number) => b.playing.view(num(known)),
+      lyricsOn: () => {
+        b.settings.update({ lyrics: true });
+        b.playing.changed();
+      },
       sites: () => b.topSites.list(),
       hideSite: (_t, name: string) => b.topSites.hide(str(name)),
       open: (tab, url: string, newTab: boolean) => open(tab, url, newTab === true),

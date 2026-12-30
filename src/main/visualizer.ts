@@ -2,7 +2,7 @@ import type { Browser } from './browser';
 import type { Tab } from './tabs';
 
 /**
- * Решает, звук какой вкладки показывает панель, и отдаёт его только ей. Захват идёт,
+ * Решает, звук какой вкладки показывает панель, и отдаёт его только ей. Нужна музыка: у плееров с видео рисунка нет. Захват идёт,
  * лишь пока вкладка звучит, а панель видно: в тишине и в свёрнутом окне его нет.
  */
 export class Visualizer {
@@ -48,7 +48,7 @@ export class Visualizer {
     const { visualizer, animations } = settings.data;
     if (!visualizer.on || !animations || shell.splashing || !shell.stripShown) return null;
     const heard = (t: Tab | undefined): t is Tab =>
-      t !== undefined && t.volume > 0 && !t.wc.isDestroyed() && t.sounding && !t.wc.isAudioMuted() && !tabs.groups.get(t.group)?.collapsed;
+      t !== undefined && t.volume > 0 && !t.wc.isDestroyed() && t.sounding && this.b.playing.music(t) && !t.wc.isAudioMuted() && !tabs.groups.get(t.group)?.collapsed;
     return [tabs.active, tabs.byId(this.tab), ...tabs.list].find(heard) ?? null;
   }
 }

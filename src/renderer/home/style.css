@@ -164,6 +164,172 @@ main {
 #search {
   z-index: 1;
 }
+/* ---------- Песня из другой вкладки ---------- */
+
+#music {
+  position: absolute;
+  left: 50%;
+  bottom: calc(50% + 44px);
+  display: flex;
+  gap: 22px;
+  box-sizing: border-box;
+  width: min(720px, calc(100% - 48px));
+  height: 196px;
+  padding: 20px;
+  overflow: hidden;
+  border-radius: calc(20px * var(--round));
+  background: var(--surface);
+  box-shadow:
+    inset 0 0 0 1px var(--line),
+    0 10px 40px var(--shadow);
+  transform: translateX(-50%);
+  animation: arrive-music 0.35s var(--ease) both;
+}
+#music[hidden] {
+  display: none;
+}
+@keyframes arrive-music {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 14px);
+  }
+}
+/* Надпись уступает место песне. */
+h1 {
+  transition: opacity 0.25s;
+}
+.music h1 {
+  opacity: 0;
+}
+#music .bars {
+  position: absolute;
+  inset: auto 0 0;
+  height: 38%;
+  opacity: 0.22;
+  mask-image: linear-gradient(transparent, #000 90%);
+}
+#music .cover {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 156px;
+  height: 156px;
+  overflow: hidden;
+  border-radius: calc(12px * var(--round));
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+#music .cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+#music .about {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+#music :is(.title, .artist) {
+  flex: none;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#music .title {
+  font-size: 15px;
+  color: var(--text);
+}
+#music .artist {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+#music .body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 10px;
+  min-height: 0;
+}
+#music small {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+#music .lyrics {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  mask-image: linear-gradient(transparent, #000 26%, #000 74%, transparent);
+}
+#music .roll {
+  position: relative;
+  transition: transform 0.45s var(--ease);
+}
+#music .roll.jump {
+  transition: none;
+}
+#music .line {
+  margin: 0;
+  padding: 4px 0;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text);
+  opacity: 0.38;
+  transform: scale(0.82);
+  transform-origin: left center;
+  transition:
+    opacity 0.3s,
+    transform 0.45s var(--ease);
+}
+#music .line.now {
+  opacity: 1;
+  transform: none;
+}
+#music .word {
+  white-space: pre-wrap;
+}
+#music .now .word {
+  opacity: 0.45;
+  transition: opacity 0.18s;
+}
+#music .now .word.sung {
+  opacity: 1;
+}
+#music .now:not(:has(.word)),
+#music .now .word.sung {
+  color: var(--accent);
+}
+#music.paused .bars {
+  opacity: 0;
+}
+.no-motion #music,
+.no-motion #music * {
+  animation: none;
+  transition: none;
+}
+@media (max-width: 560px) {
+  #music .cover {
+    width: 104px;
+    height: 104px;
+  }
+}
+/* В низком окне над поиском места нет, остаётся надпись. */
+@media (max-height: 540px) {
+  #music {
+    display: none;
+  }
+  .music h1 {
+    opacity: 1;
+  }
+}
+
 #sites {
   position: absolute;
   left: 50%;

@@ -56,6 +56,10 @@ export interface Settings {
   searchHints: boolean;
   /** Спрашивать подсказки запросов у Google. По умолчанию выключено: ему уходит набранный текст. */
   googleHints: boolean;
+  /** Показывать на главной песню, которая сейчас играет. */
+  homeMusic: boolean;
+  /** Искать её слова в LRCLIB. По умолчанию выключено: ему уходят название и исполнитель. */
+  lyrics: boolean;
   saveSearches: boolean;
   /** id готовой или своей темы. */
   theme: string;
@@ -732,6 +736,7 @@ export interface PagePrefs {
   /** Надпись на главной странице и её шрифт. */
   title: HomeTitle;
   tiles: boolean;
+  homeMusic: boolean;
   /** Сверху ещё идёт заставка: главная страница появится вслед за ней. */
   splash: boolean;
   /** Включён стиль Glass: под содержимым внутренних страниц виден фон. */

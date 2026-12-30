@@ -3,6 +3,7 @@ import { Backdrop, middle } from '../shared/backdrop';
 import { $, mountIcons } from '../shared/dom';
 import { call, onChange, watchPrefs } from '../shared/page';
 import { Customize } from './customize';
+import { Music } from './music';
 import { Sites } from './sites';
 import { Sky } from './sky';
 import { Suggest } from '../shared/suggest';
@@ -55,6 +56,8 @@ function showTitle(t: HomeTitle): void {
 
 const customize = new Customize(show, showTitle);
 const sites = new Sites();
+const music = new Music();
+let song = true;
 let tiles = false;
 
 /**
@@ -66,10 +69,12 @@ let revealed = false;
 const reveal = (): void => {
   revealed = true;
   stage.remove('wait');
+  music.setup(song, true);
 };
 onChange((topic) => {
   if (topic === 'reveal') reveal();
   if (topic === 'sites') void sites.load(tiles);
+  if (topic === 'music') void music.load();
 });
 
 watchPrefs((prefs) => {
@@ -78,6 +83,8 @@ watchPrefs((prefs) => {
     setTimeout(reveal, 3000);
   }
   tiles = prefs.tiles;
+  song = prefs.homeMusic;
+  music.setup(song, revealed || !prefs.splash);
   void sites.load(tiles);
   sky.setEnabled(prefs.animations);
   query.placeholder = `Искать в ${prefs.engine} или ввести адрес`;

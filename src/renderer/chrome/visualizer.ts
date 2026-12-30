@@ -1,6 +1,7 @@
 import type { VisualizerSettings } from '../../shared/visualizer';
 import { BANDS, Contour } from '../shared/contour';
 import { still } from '../shared/motion';
+import { call } from './api';
 import { SIZE, Spectrum } from './spectrum';
 import type { TabStrip } from './tabstrip';
 
@@ -29,7 +30,12 @@ export class Visualizer {
   /** Звук взять нельзя: вместо ритма спокойное дыхание. */
   private sealed = false;
   private raf = 0;
+  /** Выбранная вкладка в Glass сливается с панелью, и контур у неё другой. */
+  private readonly watch = new MutationObserver(() => this.fit());
   private moving = true;
+  private sharedAt = 0;
+  /** Открыта главная страница: ей нужны полосы для рисунка под словами песни. */
+  share = false;
 
   constructor(private readonly strip: TabStrip) {
     this.canvas.className = 'viz';
@@ -69,11 +75,13 @@ export class Visualizer {
     const root = this.strip.tab(tab);
     root?.querySelector('.aura')?.after(this.canvas);
     root?.classList.add('playing');
+    if (root) this.watch.observe(root, { attributes: true, attributeFilter: ['class', 'aria-selected'] });
     this.fit();
   }
 
   private stop(): void {
     this.run++;
+    this.watch.disconnect();
     cancelAnimationFrame(this.raf);
     this.sound?.close();
     this.sound = null;
@@ -104,6 +112,10 @@ export class Visualizer {
     const moving = loud || levels.some((v) => v > 0.01);
     if (moving || this.moving) this.contour.draw(levels, dt);
     this.moving = moving;
+    if (this.share && moving && now - this.sharedAt > 32) {
+      this.sharedAt = now;
+      void call('levels', Uint8Array.from(levels, (v) => v * 255));
+    }
     this.next();
   }
 

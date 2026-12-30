@@ -6,6 +6,7 @@ import { pauseWhenHidden } from './motion';
 interface PageApi {
   call(method: string, ...args: unknown[]): Promise<unknown>;
   on(listener: (topic: string) => void): void;
+  onLevels(listener: (levels: Uint8Array) => void): void;
 }
 
 const api = (window as unknown as { nova: PageApi }).nova;
@@ -13,6 +14,8 @@ const api = (window as unknown as { nova: PageApi }).nova;
 export const call = <T = void>(method: string, ...args: unknown[]): Promise<T> =>
   api.call(method, ...args) as Promise<T>;
 export const onChange = (listener: (topic: string) => void): void => api.on(listener);
+/** Полосы спектра музыки, 0–255, примерно тридцать раз в секунду. */
+export const onLevels = (listener: (levels: Uint8Array) => void): void => api.onLevels(listener);
 
 let underlay: { backdrop: Backdrop; sky: HTMLCanvasElement } | null = null;
 

@@ -47,8 +47,12 @@ export function slimIco(b: Buffer): Buffer {
 }
 
 /** Значок в виде data URL или null, если картинки по этому адресу нет. Загружается без cookie. */
-export async function loadIcon(url: string, from: Session): Promise<string | null> {
-  if (url.startsWith('data:')) return /^data:image\/[\w.+-]+[;,]./i.test(url) && url.length < KEEP_LIMIT ? url : null;
+export const loadIcon = (url: string, from: Session): Promise<string | null> => load(url, from, KEEP_LIMIT);
+/** Обложка песни: такая же загрузка, но картинка больше. */
+export const loadPicture = (url: string, from: Session): Promise<string | null> => load(url, from, LOAD_LIMIT);
+
+async function load(url: string, from: Session, keep: number): Promise<string | null> {
+  if (url.startsWith('data:')) return /^data:image\/[\w.+-]+[;,]./i.test(url) && url.length < keep ? url : null;
   try {
     // Та же сессия, что у страницы: значок идёт тем же путём, напрямую или через прокси.
     const res = await from.fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -57,7 +61,7 @@ export async function loadIcon(url: string, from: Session): Promise<string | nul
     const type = body.length <= LOAD_LIMIT ? typeOf(body) : '';
     if (!type) return null;
     const slim = type === 'image/x-icon' ? slimIco(body) : body;
-    return slim.length < KEEP_LIMIT ? `data:${type};base64,${slim.toString('base64')}` : null;
+    return slim.length <= keep ? `data:${type};base64,${slim.toString('base64')}` : null;
   } catch {
     return null;
   }

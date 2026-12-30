@@ -38,6 +38,7 @@ import { SettingsStore } from './settings';
 import { TabManager, addressOf, permissionPromptView, type Tab } from './tabs';
 import { saveForRestart } from './restart';
 import { Updates } from './updates';
+import { NowPlaying } from './now-playing';
 import { Visualizer } from './visualizer';
 import { BrowserWindowShell } from './window';
 
@@ -87,6 +88,7 @@ export class Browser {
   readonly extensions = new Extensions(this.web, this.exits, this.service, this.tabs, () => this.shell.win);
   readonly account = new Account(this.service, this.secrets, this.settings, this.bookmarks, this.history, this.passwords, this.extensions);
   readonly shell: BrowserWindowShell;
+  readonly playing: NowPlaying;
   readonly visualizer: Visualizer;
   private find: { active: number; total: number } | null = null;
   private pending: NodeJS.Timeout | null = null;
@@ -108,6 +110,7 @@ export class Browser {
       introduce(s);
       s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'page.js') });
       s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'volume.js') });
+      s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'media.js') });
       s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'google-answer.js') });
       installRequestFilter(s, this.settings, this.adblock, this.safeBrowsing, this.tabs, this.proxy, this.lost, this.twitch);
       installPermissions(s, this.settings, this.tabs);
@@ -116,6 +119,7 @@ export class Browser {
     this.adblock.attach(...this.sites);
     this.tabs.background = this.appearance.native().bg;
     this.shell = new BrowserWindowShell(this.tabs, this.appearance.native(), this.web);
+    this.playing = new NowPlaying(this);
     this.visualizer = new Visualizer(this);
     if (this.shell.side) attachShortcuts(this, this.shell.side.webContents);
     this.appearance.on('change', () => {
@@ -384,6 +388,7 @@ export class Browser {
       background: data.background,
       title: data.title,
       tiles: data.tiles,
+      homeMusic: data.homeMusic,
       splash: this.shell.splashing,
       glass: data.style === 'glass',
     };
@@ -436,11 +441,15 @@ export class Browser {
     // Эти запросы идут напрямую. Если поиск из этой вкладки ушёл бы через Tor, VPN или прокси, набранное наружу не отдаём.
     const { active } = this.tabs;
     if (!active) return [];
-    const url = searchUrl(text, this.settings.data);
-    // uses() знает про режим «Всегда», а выбранный выход мог ещё не подключиться.
-    const chosen = active.route !== 'auto' && active.route !== 'off';
-    if (chosen || this.proxy.uses(active, url) || this.tabs.routes(active, url, '')) return [];
+    if (!this.direct(active, searchUrl(text, this.settings.data))) return [];
     return this.googleHints.ask(text);
+  }
+
+  /** Адрес из этой вкладки открылся бы напрямую, без Tor, VPN и прокси. */
+  direct(tab: Tab, url: string): boolean {
+    // uses() знает про режим «Всегда», а выбранный выход мог ещё не подключиться.
+    const chosen = tab.route !== 'auto' && tab.route !== 'off';
+    return !chosen && !tab.exit && !this.proxy.uses(tab, url) && !this.tabs.routes(tab, url, '');
   }
 
   /** Список suggest() вместе с подсказками запросов. Пусто: добавить нечего. */

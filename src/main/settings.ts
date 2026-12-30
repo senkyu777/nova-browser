@@ -52,6 +52,8 @@ const DEFAULTS: Settings = {
   spareEngine: 'google',
   searchHints: true,
   googleHints: false,
+  homeMusic: true,
+  lyrics: false,
   saveSearches: true,
   theme: 'dark',
   customThemes: [],
@@ -100,6 +102,7 @@ export const SYNCED_SETTINGS = [
   'splash',
   'visualizer',
   'tiles',
+  'homeMusic',
   'askDownloadPath',
   'sleepAfter',
   'savePasswords',
@@ -254,7 +257,7 @@ function revive(raw: unknown, defaults: Settings): Settings {
   for (const k of ['searchEngine', 'spareEngine', 'homeUrl', 'theme', 'novaSearch'] as const) {
     if (typeof raw[k] === 'string') out[k] = raw[k];
   }
-  for (const k of ['animations', 'splash', 'ownMotion', 'ownGlass', 'restoreTabs', 'tiles', 'askDownloadPath', 'searchHints', 'googleHints', 'saveSearches', 'savePasswords', 'fillPasswords', 'darkenSites', 'levelsTold'] as const) {
+  for (const k of ['animations', 'splash', 'ownMotion', 'ownGlass', 'restoreTabs', 'tiles', 'askDownloadPath', 'searchHints', 'googleHints', 'homeMusic', 'lyrics', 'saveSearches', 'savePasswords', 'fillPasswords', 'darkenSites', 'levelsTold'] as const) {
     if (typeof raw[k] === 'boolean') out[k] = raw[k];
   }
   return out;

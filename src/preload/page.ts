@@ -9,6 +9,9 @@ if (location.protocol === 'nova:' && location.hostname !== 'chrome') {
     on: (listener: (topic: string) => void) => {
       ipcRenderer.on('nova:page', (_e, topic: string) => listener(topic));
     },
+    onLevels: (listener: (levels: Uint8Array) => void) => {
+      ipcRenderer.on('nova:levels', (_e, levels: Uint8Array) => listener(levels));
+    },
   });
 } else {
   watchForms();

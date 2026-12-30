@@ -216,6 +216,7 @@ function render(s: UiState): void {
   setLook(s.look);
   strip.update(s);
   visualizer.setup(s.visualizer);
+  visualizer.share = s.url === '';
   $('#panel').classList.toggle('focus', s.focus);
   $('#focus-bar').hidden = !s.focus;
   $('#focus-title').textContent = s.tabs.find((t) => t.id === s.activeId)?.title ?? '';

@@ -66,6 +66,23 @@ class Preview {
 }
 let preview: Preview | null = null;
 
+/** Песня, которая играет в другой вкладке, на главной странице. */
+function homeMusic(page: Page): HTMLElement {
+  const { homeMusic: on, lyrics } = page.view.settings;
+  const flag = (key: 'homeMusic' | 'lyrics', value: boolean, title: string, hint: string): HTMLElement =>
+    row(title, hint, toggle(value, title, (next) => void call('update', { [key]: next })));
+  return section(
+    'Музыка на главной',
+    h('p', {}, 'Пока в другой вкладке играет музыка, на главной странице вместо надписи видны обложка, название и слова песни.'),
+    h(
+      'div',
+      { class: 'group' },
+      flag('homeMusic', on, 'Показывать песню на главной', 'Видео, звонки и короткие звуки не считаются музыкой.'),
+      on && flag('lyrics', lyrics, 'Искать слова песен', 'Название, исполнитель, альбом и длительность уходят в открытый сервис lrclib.net, без cookie и адреса страницы. Для вкладок с Tor, VPN и прокси слова не ищутся.'),
+    ),
+  );
+}
+
 /** Рисунок в ритм музыки на звучащей вкладке. */
 function visualizer(page: Page): HTMLElement {
   const { visualizer: v, animations } = page.view.settings;
@@ -79,7 +96,7 @@ function visualizer(page: Page): HTMLElement {
   sample.setup(v);
   return section(
     'Визуализер',
-    h('p', {}, 'Контур вкладки, где играет музыка, движется в ритм. Если звук идёт из другой вкладки, рисунок появится вокруг неё.'),
+    h('p', {}, 'Контур вкладки, где играет музыка, движется в ритм. У плееров с видео его нет. Если звук идёт из другой вкладки, рисунок появится вокруг неё.'),
     h('div', { class: 'group' }, row('Показывать визуализер', 'Работает, только пока что-то звучит и окно не свёрнуто.', toggle(v.on, 'Показывать визуализер', (on) => save({ on })))),
     v.on && !animations ? note('В разделе «Внешний вид» выключены анимации, поэтому сейчас его не видно.', true) : null,
     ...(v.on
@@ -126,4 +143,4 @@ function drm(page: Page): HTMLElement {
   );
 }
 
-export const media = (page: Page): Child[] => [visualizer(page), drm(page)];
+export const media = (page: Page): Child[] => [visualizer(page), homeMusic(page), drm(page)];
