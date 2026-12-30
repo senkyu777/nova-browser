@@ -15,8 +15,11 @@ const TOR = '0.4.9.18';
 const SHA256 = 'a604c095282582fb7a466a47c945715f0ea148cbe8bbfe71a070970c702dbbd9';
 const URL = `https://dist.torproject.org/torbrowser/${VERSION}/tor-expert-bundle-windows-x86_64-${VERSION}.tar.gz`;
 
+/** Состав комплекта. Меняется вместе со списком файлов ниже, чтобы старый комплект обновился. */
+const KIT = `${SHA256} geoip2`;
+
 const target = join(dirname(fileURLToPath(import.meta.url)), '../vendor/tor');
-if ((await readFile(join(target, 'version.txt'), 'utf8').catch(() => '')) === SHA256) process.exit(0);
+if ((await readFile(join(target, 'version.txt'), 'utf8').catch(() => '')) === KIT) process.exit(0);
 
 console.log(`Скачиваю ${URL}`);
 const answer = await fetch(URL);
@@ -35,6 +38,9 @@ try {
   await take('tor/tor.exe');
   await take('tor/pluggable_transports/lyrebird.exe');
   await take('tor/pluggable_transports/pt_config.json');
+  // По этим таблицам Tor узнаёт страну узла: без них страну выхода не выбрать.
+  await take('data/geoip');
+  await take('data/geoip6');
   for (const name of ['tor', 'lyrebird', 'libevent', 'openssl', 'zlib']) await take(`docs/${name}.txt`, `licenses/${name}.txt`);
   await writeFile(
     join(target, 'licenses', 'README.txt'),
@@ -43,12 +49,13 @@ try {
       'Tor распространяется по лицензии BSD (tor.txt), эта сборка целиком подпадает под GNU GPL версии 3: https://www.gnu.org/licenses/gpl-3.0.html',
       `Исходный код Tor: https://dist.torproject.org/tor-${TOR}.tar.gz`,
       'Исходный код lyrebird: https://gitlab.torproject.org/tpo/anti-censorship/pluggable-transports/lyrebird',
+      'Таблицы стран geoip и geoip6 из того же комплекта: данные IPFire Location Database, лицензия CC BY-SA 4.0, https://www.ipfire.org/location',
       `Архив: ${URL}`,
       `SHA-256: ${SHA256}`,
       'Nova не связана с Tor Project. Tor является товарным знаком The Tor Project, Inc.',
     ].join('\r\n'),
   );
-  await writeFile(join(target, 'version.txt'), SHA256);
+  await writeFile(join(target, 'version.txt'), KIT);
 } finally {
   await rm(temp, { recursive: true, force: true });
 }

@@ -1,6 +1,7 @@
 import { protocol, type Session } from 'electron';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize, sep } from 'node:path';
+import { TWITCH_SCHEME } from './twitch';
 
 const ROOT = join(__dirname, '..', 'renderer');
 const HOSTS = new Set(['chrome', 'home', 'settings', 'history', 'bookmarks', 'downloads', 'error', 'reader', 'side', 'search']);
@@ -24,6 +25,8 @@ const CSP = [
 export function registerNovaScheme(): void {
   protocol.registerSchemesAsPrivileged([
     { scheme: 'nova', privileges: { standard: true, secure: true } },
+    // Сюда плеер Twitch приходит за списком качеств, см. twitch.ts.
+    { scheme: TWITCH_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
   ]);
 }
 

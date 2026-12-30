@@ -8,6 +8,7 @@ import type { TabManager } from '../tabs';
 import type { Adblock } from './adblock';
 import type { LostRequests } from './broken-loads';
 import type { SafeBrowsing } from './safe-browsing';
+import type { TwitchQuality } from '../twitch';
 
 /** Что странице с диска можно загружать с диска. */
 const FILE_PARTS = new Set(['mainFrame', 'stylesheet', 'script', 'image', 'font', 'media']);
@@ -45,6 +46,7 @@ export function installRequestFilter(
   tabs: TabManager,
   proxy: ProxyManager,
   lost: LostRequests,
+  twitch: TwitchQuality,
 ): void {
   const { webRequest } = session;
 
@@ -75,7 +77,15 @@ export function installRequestFilter(
       }
     }
 
-    if (resourceType === 'mainFrame' && tab) proxy.watch(tab, url, details.method);
+    if (resourceType === 'mainFrame' && tab) {
+      proxy.watch(tab, url, details.method);
+      twitch.prepare(url);
+    }
+    // Вкладка, которая сама идёт через другую страну, и так получает всё, что там разрешено.
+    if (tab && details.method === 'GET' && twitch.wants(url) && !proxy.uses(tab)) {
+      void twitch.better(url).then((redirectURL) => callback(redirectURL ? { redirectURL } : {}));
+      return;
+    }
 
     const isFrame = resourceType === 'mainFrame' || resourceType === 'subFrame';
     const rest = (): void => {

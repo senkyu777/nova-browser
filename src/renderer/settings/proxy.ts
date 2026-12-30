@@ -2,6 +2,7 @@ import { EXIT_LABELS, PROXY_LABELS, TOR_WARNING, WARP_WARNING, countryName } fro
 import { EXITS, PROXY_MODES, type ProxyServer } from '../../shared/types';
 import { h, toggle } from '../shared/dom';
 import { call } from '../shared/page';
+import { twitch } from './twitch';
 import { blocks, button, choice, group, note, row, section, trash, type Child, type Page } from './ui';
 
 type Result = { ok: boolean; text: string };
@@ -84,7 +85,7 @@ export function proxy(page: Page): Child[] {
     note(modeNote, true),
     note('Такая вкладка светится, а в адресной строке видно, через что она идёт. Cookie и входы на сайты у неё свои, отдельно от обычных.'),
   );
-  return blocks([modes, vpn(page), tor(page)], [connection(page, servers[kind])], [straight(page), sites(page)]);
+  return blocks([modes, vpn(page), tor(page)], [connection(page, servers[kind]), twitch(page)], [straight(page), sites(page)]);
 }
 
 function vpn(page: Page): HTMLElement {

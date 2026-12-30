@@ -3,6 +3,8 @@ import { h, icon, toggle } from '../shared/dom';
 import { call } from '../shared/page';
 import { blocks, button, group, note, section, trash, type Child, type Page } from './ui';
 
+const SPONSORBLOCK = 'mnjggcdmjocbbbhaepdhchncahnbgone';
+
 let message = '';
 let bad = false;
 let busy = false;
@@ -64,7 +66,26 @@ export function extensions(page: Page): Child[] {
         ),
       )
     : null;
-  return blocks(main, [elsewhere]);
+  const skipper = list.some((e) => e.id === SPONSORBLOCK)
+    ? null
+    : section(
+        'Полезное',
+        group(
+          h(
+            'div',
+            { class: 'item' },
+            icon('puzzle'),
+            h(
+              'div',
+              { class: 'grow' },
+              h('div', {}, 'SponsorBlock для YouTube'),
+              h('div', { class: 'hint' }, 'Сам пропускает рекламу, которую автор вставил в ролик. Работает на роликах, где зрители отметили такие места. Проверено в Nova.'),
+            ),
+            button('Установить', () => void run(page, 'extensionInstall', '', SPONSORBLOCK)),
+          ),
+        ),
+      );
+  return blocks([...main, skipper], [elsewhere]);
 }
 
 function card(e: ExtensionInfo): HTMLElement {

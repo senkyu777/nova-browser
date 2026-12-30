@@ -93,6 +93,16 @@ export interface Settings {
   volume: number;
   /** Сайт без поддоменов -> громкость, которую для него запомнили. */
   siteVolumes: Record<string, SiteSound>;
+  twitch: TwitchSettings;
+}
+
+/** Через что Nova узнаёт у Twitch список качеств. address: отдельный прокси только для этого. */
+export const TWITCH_WAYS = ['address', 'custom', 'vpn', 'tor'] as const;
+export interface TwitchSettings {
+  on: boolean;
+  via: (typeof TWITCH_WAYS)[number];
+  /** socks5://1.2.3.4:1080. Пусто: не задан. */
+  address: string;
 }
 
 export interface SiteSound {

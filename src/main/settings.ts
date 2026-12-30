@@ -8,6 +8,7 @@ import {
   SITE_FEATURES,
   SITE_THEMES,
   SLEEP_MINUTES,
+  TWITCH_WAYS,
   type AiProvider,
   type Exit,
   type Feature,
@@ -22,6 +23,7 @@ import {
   type SiteFeature,
   type SiteSound,
   type SiteTheme,
+  type TwitchSettings,
 } from '../shared/types';
 import { SKY, cleanBackground } from '../shared/background';
 import { GLASS, cleanGlass } from '../shared/glass';
@@ -63,6 +65,7 @@ const DEFAULTS: Settings = {
   askDownloadPath: false,
   sleepAfter: 30,
   sleepExcept: [],
+  twitch: { on: false, via: 'address', address: '' },
   savePasswords: true,
   fillPasswords: true,
   aiProvider: 'gemini',
@@ -187,6 +190,14 @@ function revive(raw: unknown, defaults: Settings): Settings {
     out.siteVolumes = Object.fromEntries(Object.entries(raw.siteVolumes).flatMap(([site, v]) => (site && isObject(v) ? [[site, cleanSound(v)]] : [])));
   }
   out.proxy = reviveProxy(raw.proxy);
+  if (isObject(raw.twitch)) {
+    const { on, via, address } = raw.twitch;
+    out.twitch = {
+      on: on === true,
+      via: TWITCH_WAYS.includes(via as TwitchSettings['via']) ? (via as TwitchSettings['via']) : 'address',
+      address: typeof address === 'string' ? address.slice(0, 300) : '',
+    };
+  }
   out.glass = cleanGlass(raw.glass);
   out.visualizer = cleanVisualizer(raw.visualizer);
   out.background = cleanBackground(raw.background);

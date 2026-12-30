@@ -1,7 +1,8 @@
 import { app, clipboard, dialog, ipcMain, shell } from 'electron';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import type { Background } from '../shared/background';
-import type { AiMessage, AiProvider, Exit, ProxyRoute, ProxyServer, SearchKind, SyncKind } from '../shared/types';
+import type { AiMessage, AiProvider, Exit, ProxyRoute, ProxyServer, SearchKind, SyncKind, TwitchSettings } from '../shared/types';
+import { proxyRule } from './twitch';
 import { themeFromFile, themeToFile } from './appearance';
 import {
   AI_PROVIDERS,
@@ -411,6 +412,14 @@ export function installIpc(b: Browser): void {
         b.settings.update({ sleepExcept: on ? rest : [...rest, name] });
         return null;
       },
+      twitch: (_t, patch: Partial<TwitchSettings>) => {
+        const next = { ...b.settings.data.twitch, ...patch };
+        next.address = str(next.address).trim();
+        if (next.address && !proxyRule(next.address)) return 'Адрес прокси выглядит так: socks5://203.0.113.5:1080 или http://proxy.example.com:8080';
+        b.settings.update({ twitch: next });
+        return null;
+      },
+      twitchTest: () => b.twitch.check(),
       resetLook: () => b.appearance.reset(),
       aiKey: (_t, provider: AiProvider, key: string) => (AI_PROVIDERS.includes(provider) ? b.ai.setKey(provider, str(key)) : null),
       aiTheme: (_t, messages: AiMessage[]) =>

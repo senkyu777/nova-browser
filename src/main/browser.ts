@@ -25,6 +25,7 @@ import { Adblock } from './security/adblock';
 import { installPermissions } from './security/permissions';
 import { LostRequests } from './security/broken-loads';
 import { installRequestFilter } from './security/requests';
+import { TwitchQuality } from './twitch';
 import { SafeBrowsing } from './security/safe-browsing';
 import { ProxyManager, siteOf } from './proxy';
 import { SiteLogin } from './site-login';
@@ -80,6 +81,7 @@ export class Browser {
   readonly passwords = new Passwords(this.secrets, this.settings, this.tabs);
   readonly importer = new Importer(this.bookmarks, this.history, this.passwords);
   readonly darkSites = new DarkSites(this.settings, this.appearance, this.tabs);
+  readonly twitch = new TwitchQuality(this.settings, this.proxy, this.service);
   readonly extensions = new Extensions(this.web, this.exits, this.service, this.tabs, () => this.shell.win);
   readonly account = new Account(this.service, this.secrets, this.settings, this.bookmarks, this.history, this.passwords, this.extensions);
   readonly shell: BrowserWindowShell;
@@ -95,12 +97,13 @@ export class Browser {
     serveNova(this.web, () => this.appearance.css(), (id) => this.background.read(id), (id) => this.novaSearch.picture(id));
     this.safeBrowsing.init();
     // Защита, пароли и загрузки во всех сессиях одинаковые.
+    this.twitch.serve(this.web);
     for (const s of this.sites) {
       introduce(s);
       s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'page.js') });
       s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'volume.js') });
       s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'google-answer.js') });
-      installRequestFilter(s, this.settings, this.adblock, this.safeBrowsing, this.tabs, this.proxy, this.lost);
+      installRequestFilter(s, this.settings, this.adblock, this.safeBrowsing, this.tabs, this.proxy, this.lost, this.twitch);
       installPermissions(s, this.settings, this.tabs);
       this.downloads.attach(s, this.tabs);
     }
@@ -160,7 +163,7 @@ export class Browser {
       this.sendPages('vpn', 'error');
       this.sendPages('settings', 'settings');
     });
-    this.proxy.busy = () => this.downloads.summary().active > 0;
+    this.proxy.busy = () => this.downloads.summary().active > 0 || this.twitch.active;
     this.tabs.on('activated', () => this.closeFind());
     this.tabs.on('change', () => this.touch());
     this.settings.on('change', () => {

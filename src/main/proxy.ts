@@ -729,6 +729,30 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
     }
   }
 
+  // ---------- Выход для запросов самой Nova ----------
+
+  /** Путь через этот выход, если он уже работает. */
+  doorway(exit: 'custom' | 'vpn' | 'tor'): Electron.ProxyConfig | null {
+    const { custom } = this.data.servers;
+    if (exit === 'custom') return custom && (!needsDoor(custom) || this.doorPort) ? { ...NOWHERE, proxyRules: this.rulesOf(custom) } : null;
+    const port = this[exit].status === 'ready' ? this[exit].port : 0;
+    return port ? { ...NOWHERE, proxyRules: `socks5://127.0.0.1:${port}` } : null;
+  }
+
+  /** Подключает VPN или Tor. Tor без согласия человека не запускается. */
+  async wake(exit: 'custom' | 'vpn' | 'tor'): Promise<void> {
+    if (exit === 'vpn' && !this.waking('vpn')) await this.startVpn();
+    if (exit === 'tor' && !this.waking('tor') && this.data.tor.on && this.data.tor.accepted) this.tor.start(this.data.tor.bridges);
+  }
+
+  waking(exit: 'custom' | 'vpn' | 'tor'): boolean {
+    return exit !== 'custom' && this[exit].status === 'starting';
+  }
+
+  async customLogin(): Promise<[user: string, password: string]> {
+    return [this.data.servers.custom?.user ?? '', await this.secrets.get(PASSWORD)];
+  }
+
   /** Подключается и спрашивает у Cloudflare, какой адрес и страну видят сайты. */
   async testVpn(): Promise<{ ok: boolean; text: string }> {
     if (this.vpn.status !== 'ready') {
