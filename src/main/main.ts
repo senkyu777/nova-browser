@@ -10,6 +10,13 @@ if (!app.isPackaged && process.env.NOVA_PROFILE) app.setPath('userData', process
 
 // Песочница включается для всех процессов до запуска.
 app.enableSandbox();
+
+/*
+ * FedCM: вход через Google, окно которого рисует сам Chrome. В Electron этого окна
+ * нет, но сайтам он объявлен, поэтому вход сразу обрывался (ArtStation отвечала
+ * «Something went wrong»). Без FedCM сайты открывают обычное окно Google.
+ */
+app.commandLine.appendSwitch('disable-features', [app.commandLine.getSwitchValue('disable-features'), 'FedCm'].filter(Boolean).join(','));
 registerNovaScheme();
 
 Menu.setApplicationMenu(null);
