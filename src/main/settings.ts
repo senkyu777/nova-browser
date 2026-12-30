@@ -3,7 +3,6 @@ import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  AI_PROVIDERS,
   EXITS,
   FEATURES,
   LEVELS,
@@ -14,7 +13,6 @@ import {
   SLEEP_MINUTES,
   TOR_BRIDGES,
   TWITCH_WAYS,
-  type AiProvider,
   type Exit,
   type Feature,
   type LevelName,
@@ -78,7 +76,6 @@ const DEFAULTS: Settings = {
   twitch: { on: false, via: 'address', address: '' },
   savePasswords: true,
   fillPasswords: true,
-  aiProvider: 'gemini',
   visualizer: VISUALIZER,
   volume: 100,
   siteVolumes: {},
@@ -244,7 +241,6 @@ function revive(raw: unknown, defaults: Settings): Settings {
   out.glass = cleanGlass(raw.glass);
   out.visualizer = cleanVisualizer(raw.visualizer);
   out.background = cleanBackground(raw.background);
-  if (AI_PROVIDERS.includes(raw.aiProvider as AiProvider)) out.aiProvider = raw.aiProvider as AiProvider;
   if (SITE_THEMES.includes(raw.siteTheme as SiteTheme)) out.siteTheme = raw.siteTheme as SiteTheme;
   for (const k of ['darkenExcept', 'sleepExcept'] as const) {
     const list = raw[k];

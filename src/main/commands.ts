@@ -121,14 +121,6 @@ export function runCommand(b: Browser, name: string, arg?: number): void {
     case 'sound':
       openSound(b, tab.id);
       break;
-    case 'assistant':
-      b.shell.setOverlay(true);
-      b.shell.focusPanel();
-      b.sendPanel('assistant');
-      break;
-    case 'assistant-settings':
-      b.openInternal('settings', 'assistant');
-      break;
     case 'history':
     case 'bookmarks':
     case 'downloads':
@@ -176,7 +168,7 @@ export function openSound(b: Browser, id: number): void {
 }
 
 /** Когда просили усыпить вкладки, а нечего. */
-export const NO_SLEEP = 'Усыплять нечего: вкладки видны, играют или в них набран текст';
+const NO_SLEEP = 'Усыплять нечего: вкладки видны, играют или в них набран текст';
 
 async function sleepOthers(b: Browser): Promise<void> {
   const count = await b.tabs.sleepAll(b.tabs.list);
@@ -223,7 +215,6 @@ function shortcut(i: Electron.Input): [string, number?] | null {
       KeyT: 'restore-tab',
       KeyR: 'hard-reload',
       KeyI: 'devtools',
-      KeyA: 'assistant',
       KeyO: 'bookmarks',
       KeyS: 'screenshot',
       KeyB: 'side',
@@ -252,7 +243,7 @@ function shortcut(i: Electron.Input): [string, number?] | null {
 }
 
 /** Нельзя повторять при удержании клавиши. */
-const ONCE = new Set(['new-tab', 'close-tab', 'restore-tab', 'bookmark', 'fullscreen', 'devtools', 'print', 'palette', 'assistant', 'screenshot', 'side', 'split', 'focus-mode', 'pip', 'reader']);
+const ONCE = new Set(['new-tab', 'close-tab', 'restore-tab', 'bookmark', 'fullscreen', 'devtools', 'print', 'palette', 'screenshot', 'side', 'split', 'focus-mode', 'pip', 'reader']);
 
 export function attachShortcuts(b: Browser, wc: WebContents): void {
   wc.on('before-input-event', (e, input) => {

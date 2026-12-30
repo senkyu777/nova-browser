@@ -17,7 +17,7 @@ interface PageShot {
 /** Столько меню тает, столько же в style.css (.pop). */
 const CLOSE_MS = 150;
 
-export type PopName = 'login-pop' | 'suggest' | 'menu' | 'site' | 'prompt' | 'proxy-pop' | 'keys-pop' | 'ext-pop' | 'ask-pop' | 'cmd-pop' | 'group-pop' | 'sound-pop' | 'ai-pop' | 'account-pop';
+export type PopName = 'login-pop' | 'suggest' | 'menu' | 'site' | 'prompt' | 'proxy-pop' | 'keys-pop' | 'ext-pop' | 'ask-pop' | 'cmd-pop' | 'group-pop' | 'sound-pop' | 'account-pop';
 
 /**
  * Одновременно открыта одна панель. На это время верхний слой растягивается
@@ -170,7 +170,6 @@ export function renderMenu(state: UiState, pops: Popovers): void {
     item('plus', 'Новая вкладка', 'new-tab', 'Ctrl+T'),
     item('window', 'Вернуть закрытую вкладку', 'restore-tab', 'Ctrl+Shift+T', !state.canRestore),
     item('command', 'Командная строка', 'palette', 'Ctrl+K'),
-    item('spark', 'Помощник', 'assistant', 'Ctrl+Shift+A'),
     h(
       'div',
       { class: 'tiles' },

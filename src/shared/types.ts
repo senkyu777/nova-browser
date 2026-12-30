@@ -3,7 +3,7 @@ import type { Background } from './background';
 import type { Glass } from './glass';
 import type { StyleName } from './styles';
 import type { VisualizerSettings } from './visualizer';
-import type { Palette, Theme } from './theme';
+import type { Theme } from './theme';
 
 /** Функции защиты, у каждой свой переключатель в настройках. */
 export type Feature =
@@ -88,8 +88,6 @@ export interface Settings {
   sleepExcept: string[];
   savePasswords: boolean;
   fillPasswords: boolean;
-  /** Кто отвечает за помощника. */
-  aiProvider: AiProvider;
   visualizer: VisualizerSettings;
   /** Общая громкость браузера, 0–100. */
   volume: number;
@@ -478,38 +476,6 @@ export interface TorView {
 /** on: первое, что сработает. Имя выхода: только он. */
 export type ProxyRoute = 'auto' | 'on' | 'off' | Exit;
 
-/** Помощники ИИ. Только те, которыми можно пользоваться бесплатно. */
-export const AI_PROVIDERS = ['gemini', 'openrouter'] as const;
-export type AiProvider = (typeof AI_PROVIDERS)[number];
-
-export interface AiView {
-  provider: AiProvider;
-  /** Сохранён ли ключ. Сами ключи в интерфейс не передаются. */
-  keys: Record<AiProvider, boolean>;
-}
-
-/** Ответ помощника. ask: что он сделает только с согласия. */
-export interface AssistantReply {
-  text: string;
-  bad?: boolean;
-  needKey?: boolean;
-  /** Тему можно вернуть. */
-  undo?: boolean;
-  ask?: { id: number; title: string; list: string[]; note: string; yes: string };
-}
-
-export interface AiMessage {
-  role: 'user' | 'model';
-  text: string;
-}
-
-export interface AiTheme {
-  name: string;
-  /** Короткое пояснение помощника. */
-  reply: string;
-  palette: Palette;
-}
-
 /** Бесплатный список опасных сайтов, который лежит на компьютере. */
 export interface DangerList {
   id: 'phishing' | 'malware';
@@ -553,7 +519,6 @@ export interface SettingsView {
   hiddenSites: number;
   safeBrowsing: SafeBrowsingStatus;
   dangerLists: DangerList[];
-  ai: AiView;
   account: AccountView;
   passwords: { list: LoginInfo[]; never: string[]; lost: boolean };
   extensions: ExtensionInfo[];

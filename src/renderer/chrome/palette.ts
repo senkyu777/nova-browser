@@ -38,8 +38,6 @@ const COMMANDS: Command[] = [
   ['download', 'Загрузки', 'downloads', 'Ctrl+J'],
   ['mute', 'Выключить или включить звук', 'mute'],
   ['sound', 'Громкость вкладок', 'sound', '', 'звук тише громче'],
-  ['spark', 'Помощник', 'assistant', 'Ctrl+Shift+A', 'ии ai попросить'],
-  ['settings', 'Настройки помощника', 'assistant-settings', '', 'ии ai ключ gemini openrouter'],
   ['window', 'На весь экран', 'fullscreen', 'F11'],
   ['file', 'Напечатать', 'print', 'Ctrl+P'],
   ['puzzle', 'Расширения', 'extensions'],
@@ -66,8 +64,6 @@ const ICONS: Record<Suggestion['type'], IconName> = {
 export class Palette {
   private readonly list = h('div', { class: 'rows', role: 'listbox', 'aria-label': 'Результаты' });
   private readonly input = h('input', { type: 'text', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Команда, вкладка или адрес' });
-  /** Передать набранное помощнику. */
-  onAsk: (text: string) => void = () => {};
   private mode: PaletteMode = 'all';
   private rows: Row[] = [];
   private selected = 0;
@@ -153,7 +149,6 @@ export class Palette {
       if (id !== this.request) return;
     }
     this.rows = [...commands.slice(0, text ? 6 : 40), ...tabs, ...sites];
-    if (mode === 'all' && words.length > 1) this.rows.push({ icon: 'spark', title: `Попросить помощника: ${text}`, run: this.act(() => this.onAsk(text)) });
     // Введён адрес: он важнее совпавших команд.
     if (/^\S+\.\S+$/.test(text)) this.rows = [...sites, ...tabs, ...commands.slice(0, 6)];
     this.paint();

@@ -18,7 +18,6 @@ import { call, onChange, watchPrefs } from '../shared/page';
 import { about } from './about';
 import { account, passwords } from './account';
 import { homePage, siteThemes, styles, themes } from './appearance';
-import { assistant } from './assistant';
 import { extensions } from './extensions';
 import { importing } from './import';
 import { media } from './media';
@@ -34,7 +33,7 @@ type Section = [id: string, title: string, content: () => Child[]];
 
 /** Разделы настроек. Открытый раздел хранится в адресе: nova://settings/#tabs */
 const PAGES: Section[] = [
-  ['general', 'Основные', () => [searchEngine(), homeUrl(), downloads(), divider('Дополнительно для поиска'), novaSearch(), ownEngines(), searchHistory(), part('assistant', 'Помощник ИИ'), ...assistant(page), part('import', 'Перенос из другого браузера'), ...importing(page)]],
+  ['general', 'Основные', () => [searchEngine(), homeUrl(), downloads(), divider('Дополнительно для поиска'), novaSearch(), ownEngines(), searchHistory(), part('import', 'Перенос из другого браузера'), ...importing(page)]],
   ['look', 'Внешний вид', () => blocks(themes(page), [...styles(page), siteThemes(page), homePage()], [effects()])],
   ['tabs', 'Вкладки', () => tabs()],
   ['media', 'Звук', () => [...sound(page), ...media(page)]],
@@ -45,7 +44,7 @@ const PAGES: Section[] = [
   ['about', 'О Nova', () => about(page)],
 ];
 /** Прежние разделы теперь части других: их адреса продолжают работать. */
-const PARTS: Record<string, string> = { search: 'general', assistant: 'general', import: 'general', data: 'protection', passwords: 'account' };
+const PARTS: Record<string, string> = { search: 'general', import: 'general', data: 'protection', passwords: 'account' };
 
 /** Подпись части раздела, к которой ведёт свой адрес. */
 function part(id: string, title: string): HTMLElement {

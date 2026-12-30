@@ -1,12 +1,11 @@
 import { app, clipboard, dialog, ipcMain, shell } from 'electron';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import type { Background } from '../shared/background';
-import type { AiMessage, AiProvider, Exit, ProxyRoute, ProxyServer, SearchKind, SyncKind, TwitchSettings } from '../shared/types';
+import type { Exit, ProxyRoute, ProxyServer, SearchKind, SyncKind, TwitchSettings } from '../shared/types';
 import { exitCountries } from './tor-bridges';
 import { proxyRule } from './twitch';
 import { themeFromFile, themeToFile } from './appearance';
 import {
-  AI_PROVIDERS,
   EXITS,
   FEATURES,
   SIDE_SECTIONS,
@@ -31,7 +30,6 @@ import { siteOf } from './proxy';
 import { displayUrl, runCommand } from './commands';
 import { sideItems } from './side';
 import { LISTS } from './security/filter-lists';
-import { suggestTheme } from './theme-ai';
 import { tabAction, tabMenu } from './tab-menu';
 import type { Tab } from './tabs';
 
@@ -107,9 +105,6 @@ export function installIpc(b: Browser): void {
       const tab = b.tabs.byId(num(id));
       if (tab) b.tabs.setVolume(tab, num(percent));
     },
-    assistant: (text) => b.assistant.run(str(text)),
-    assistantAnswer: (id, yes) => b.assistant.confirm(num(id), yes === true),
-    assistantUndo: () => b.assistant.undo(),
     beside: (id) => b.tabs.openBeside(num(id)),
     group: (id, patch) => b.tabs.editGroup(num(id), (patch ?? {}) as Partial<TabGroup>),
     groupAction: (id, action) => {
@@ -251,7 +246,6 @@ export function installIpc(b: Browser): void {
     hiddenSites: b.topSites.hidden,
     safeBrowsing: b.safeBrowsing.status,
     dangerLists: b.safeBrowsing.lists.view,
-    ai: b.ai.view(),
     account: b.account.view(),
     extensions: b.extensions.list(),
     otherExtensions: b.extensions.others(),
@@ -458,14 +452,6 @@ export function installIpc(b: Browser): void {
       },
       twitchTest: () => b.twitch.check(),
       resetLook: () => b.appearance.reset(),
-      aiKey: (_t, provider: AiProvider, key: string) => (AI_PROVIDERS.includes(provider) ? b.ai.setKey(provider, str(key)) : null),
-      aiTheme: (_t, messages: AiMessage[]) =>
-        suggestTheme(
-          b.ai,
-          (Array.isArray(messages) ? messages : [])
-            .slice(-13)
-            .map((m) => ({ role: m?.role === 'model' ? 'model' : 'user', text: str(m?.text) })),
-        ),
       extensionStore: (tab) => b.tabs.load(tab, STORE),
       extensionFolder: async () => {
         const { filePaths } = await dialog.showOpenDialog(b.shell.win, { properties: ['openDirectory'], title: 'Папка расширения' });

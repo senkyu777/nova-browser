@@ -33,8 +33,6 @@ import { ProxyManager, siteOf } from './proxy';
 import { SiteLogin } from './site-login';
 import { SecretStore } from './secrets';
 import { SettingsStore } from './settings';
-import { Ai } from './ai';
-import { Assistant } from './assistant';
 import { TabManager, addressOf, permissionPromptView, type Tab } from './tabs';
 import { saveForRestart } from './restart';
 import { Updates } from './updates';
@@ -62,8 +60,6 @@ export class Browser {
   readonly secrets = new SecretStore();
   readonly appearance = new Appearance(this.settings);
   readonly background = new HomeBackground(this.settings);
-  readonly ai = new Ai(this.service, this.secrets, this.settings);
-  readonly assistant = new Assistant(this);
   readonly history = new HistoryStore();
   readonly bookmarks = new BookmarkStore();
   readonly searches = new SearchStore();
@@ -96,6 +92,8 @@ export class Browser {
   private noticeTimer: NodeJS.Timeout | null = null;
 
   constructor() {
+    // Помощника ИИ больше нет: его ключи на компьютере не нужны.
+    for (const old of ['gemini', 'openrouter']) if (this.secrets.has(old)) void this.secrets.set(old, '');
     serveNova(this.web, () => this.appearance.css(), (id) => this.background.read(id), (id) => this.novaSearch.picture(id));
     this.safeBrowsing.init();
     this.safeBrowsing.lists.start();

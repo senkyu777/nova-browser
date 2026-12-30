@@ -10,7 +10,7 @@ import {
   type Theme,
 } from '../../shared/theme';
 import { STYLES, STYLE_NAMES, type StyleName } from '../../shared/styles';
-import { SITE_THEMES, type AiMessage, type AiTheme } from '../../shared/types';
+import { SITE_THEMES } from '../../shared/types';
 import { confirmDialog } from '../shared/confirm';
 import { GLASS_LIMITS, glassOf } from '../../shared/glass';
 import { SITE_THEME_LABELS } from '../../shared/labels';
@@ -20,9 +20,7 @@ import { button, choice, group, iconButton, note, row, section, trash, type Chil
 
 /** Тема, которую сейчас создают или меняют. Живёт, пока открыта страница настроек. */
 let draft: { id: string | null; name: string; palette: Palette } | null = null;
-let chat: AiMessage[] = [];
-let busy = false;
-const notes = { theme: '', ai: '' };
+const notes = { theme: '' };
 
 /** Маленький макет браузера в цветах темы. */
 function preview(palette: Palette): HTMLElement {
@@ -51,7 +49,6 @@ function themeCard(t: Theme, page: Page, own: boolean): HTMLElement {
       { class: 'own-actions' },
       iconButton('edit', `Изменить тему ${t.name}`, () => {
         draft = { id: t.id, name: t.name, palette: { ...t.palette } };
-        chat = [];
         page.render();
         document.querySelector('#editor')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
       }),
@@ -85,7 +82,6 @@ export function themes(page: Page): Child[] {
         { class: 'form' },
         button('Создать свою тему', () => {
           draft = { id: null, name: '', palette: { ...active.palette } };
-          chat = [];
           page.render();
           document.querySelector('#editor')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
         }),
@@ -236,7 +232,6 @@ function editor(page: Page, d: NonNullable<typeof draft>): HTMLElement {
   const el = section(
     d.id ? 'Изменить тему' : 'Своя тема',
     h('div', { class: 'draft' }, look, h('div', { class: 'draft-side' }, h('div', { class: 'colors' }, ...colors), report)),
-    assistant(page, d),
     h(
       'div',
       { class: 'form', style: 'margin-top:20px' },
@@ -265,67 +260,4 @@ function contrastReport(p: Palette): HTMLElement[] {
       fixed.length ? `Чтобы всё читалось, Nova сама поправит: ${fixed.join(', ')}. Макет показывает итог.` : 'Все цвета читаются без поправок.',
     ),
   ];
-}
-
-// ---------- Помощник ----------
-
-function assistant(page: Page, d: NonNullable<typeof draft>): HTMLElement {
-  const { provider, keys } = page.view.ai;
-  const ready = keys[provider];
-  const input = h('input', {
-    class: 'field',
-    placeholder: chat.length ? 'Что изменить? Например: теплее и темнее' : 'Например: ночной Токио после дождя',
-    'aria-label': 'Описание темы',
-    maxlength: 500,
-  });
-  const ask = async (text: string): Promise<void> => {
-    if (!text.trim() || busy) return;
-    busy = true;
-    notes.ai = '';
-    // Помощник дорабатывает то, что сейчас на экране, с учётом ручных правок.
-    const turn: AiMessage = { role: 'user', text: `${text.trim()}\n\nCurrent palette: ${JSON.stringify(d.palette)}` };
-    page.render();
-    const answer = await call<AiTheme | { error: string }>('aiTheme', [...chat, turn]);
-    busy = false;
-    if ('error' in answer) {
-      notes.ai = answer.error;
-      page.render();
-      return;
-    }
-    chat = [...chat, turn, { role: 'model' as const, text: JSON.stringify(answer) }].slice(-12);
-    if (draft === d) {
-      d.palette = answer.palette;
-      if (!d.id) d.name = answer.name;
-    }
-    page.render();
-  };
-  const last = chat.at(-1);
-  const reply = last ? (JSON.parse(last.text) as AiTheme).reply : '';
-  return h(
-    'div',
-    {},
-    h('h3', {}, 'Помощник ИИ'),
-    ready
-      ? h(
-          'form',
-          {
-            class: 'form',
-            onsubmit: (e: Event) => {
-              e.preventDefault();
-              const text = input.value;
-              input.value = input.defaultValue;
-              void ask(text).catch(() => (busy = false));
-            },
-          },
-          input,
-          h('button', { class: 'btn', disabled: busy }, busy ? 'Подбираю цвета…' : chat.length ? 'Доработать' : 'Предложить'),
-        )
-      : null,
-    note(reply),
-    note(notes.ai, true),
-    ready
-      ? h('p', { class: 'note' }, 'Описание уходит бесплатному сервису ИИ, он может его сохранить, поэтому не пишите личного.')
-      : h('p', {}, 'Опишите тему словами, и ИИ предложит палитру. Нужен бесплатный ключ, он вводится в настройках, «Основные», «Помощник ИИ».'),
-    h('a', { class: 'btn', href: '#assistant' }, ready ? 'Настройки помощника' : 'Ввести ключ'),
-  );
 }

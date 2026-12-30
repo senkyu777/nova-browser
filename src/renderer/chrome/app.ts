@@ -6,7 +6,6 @@ import { pauseWhenHidden, still } from '../shared/motion';
 import { drawAccount, openAccount } from './account';
 import { AddressBar } from './address';
 import { call, command, listen } from './api';
-import { AssistantPop } from './assistant';
 import { openTab, updateSound } from './sound';
 import { Palette, type PaletteMode } from './palette';
 import { Popovers, renderActions, renderAsk, renderExtensions, renderGroup, renderKeys, renderMenu, renderPrompt, renderProxy, renderSite, renderSiteLogin } from './popovers';
@@ -23,8 +22,6 @@ const strip = new TabStrip();
 const visualizer = new Visualizer(strip);
 const address = new AddressBar(pops);
 const palette = new Palette(pops, () => state);
-const assistant = new AssistantPop(pops);
-palette.onAsk = (text) => assistant.open(text);
 const tabWindow = (id: number): void => void openTab(() => state, id, strip.tab(id), pops);
 strip.onMenu = tabWindow;
 const shield = $('#shield');
@@ -101,7 +98,6 @@ keys.addEventListener('click', () => {
   pops.open('keys-pop');
   renderKeys(state, keys, pops);
 });
-$('#assistant').addEventListener('click', () => assistant.open());
 $('#menu').addEventListener('keydown', (e) => {
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
   e.preventDefault();
@@ -323,7 +319,6 @@ listen((channel, data) => {
   else if (channel === 'focus-address') address.focus();
   else if (channel === 'palette') palette.open(data as PaletteMode);
   else if (channel === 'sound') tabWindow(data as number);
-  else if (channel === 'assistant') assistant.open();
   // Название новой группы приходит вместе с ближайшим состоянием.
   else if (channel === 'edit-group') setTimeout(() => editGroup(data as number), 40);
   else if (channel === 'focus-find') {
