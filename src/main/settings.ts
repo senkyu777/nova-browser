@@ -1,10 +1,14 @@
+import { app } from 'electron';
 import { EventEmitter } from 'node:events';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   AI_PROVIDERS,
   EXITS,
   FEATURES,
   LEVELS,
   PROXY_MODES,
+  SITE_ALL,
   SITE_FEATURES,
   SITE_THEMES,
   SLEEP_MINUTES,
@@ -40,7 +44,7 @@ import { JsonStore } from './store';
 const DIRECT = ['kinopoisk.ru', 'yandex.ru', 'ya.ru', 'yandex.com', 'yandex.net', 'yastatic.net'];
 
 const DEFAULTS: Settings = {
-  protection: { ...LEVELS.strict },
+  protection: { ...LEVELS.normal },
   exceptions: {},
   permissions: {},
   searchEngine: 'google',
@@ -68,6 +72,9 @@ const DEFAULTS: Settings = {
   askDownloadPath: false,
   sleepAfter: 30,
   sleepExcept: [],
+  dangerLists: ['phishing', 'malware'],
+  oldLevel: '',
+  levelsTold: false,
   twitch: { on: false, via: 'address', address: '' },
   savePasswords: true,
   fillPasswords: true,
@@ -167,6 +174,21 @@ function reviveProxy(raw: unknown): ProxySettings {
   return out;
 }
 
+/** Как этот набор назывался до версии 1.8. */
+const oldLevelOf = (p: Settings['protection']): Settings['oldLevel'] =>
+  !p.https || !p.safeBrowsing || !p.permissions
+    ? 'custom'
+    : p.adblock && p.popups && p.cookies && p.httpsOnly
+      ? 'strict'
+      : p.adblock && p.popups && !p.cookies && !p.httpsOnly
+        ? 'normal'
+        : !p.adblock && !p.popups && !p.cookies && !p.httpsOnly
+          ? 'minimal'
+          : 'custom';
+
+/** Набор до версии 1.8: трекеры и реклама были одним переключателем, а защиты от отпечатка не было. */
+const isOldSet = (protection: unknown): boolean => isObject(protection) && typeof protection.trackers !== 'boolean';
+
 /** Настройки с диска: неизвестное отбрасываем, недостающее берём из значений по умолчанию. */
 function revive(raw: unknown, defaults: Settings): Settings {
   const out = structuredClone(defaults);
@@ -175,10 +197,19 @@ function revive(raw: unknown, defaults: Settings): Settings {
     for (const f of FEATURES) {
       if (typeof raw.protection[f] === 'boolean') out.protection[f] = raw.protection[f];
     }
+    // Набор человека остаётся прежним, о новых уровнях Nova только рассказывает.
+    if (isOldSet(raw.protection)) {
+      out.protection.trackers = out.protection.adblock;
+      out.protection.fingerprint = false;
+      out.oldLevel = oldLevelOf(out.protection);
+    }
   }
   if (isObject(raw.exceptions)) {
     for (const [host, list] of Object.entries(raw.exceptions)) {
-      if (Array.isArray(list)) out.exceptions[host] = SITE_FEATURES.filter((f) => list.includes(f));
+      if (!Array.isArray(list)) continue;
+      // Кто раньше отключил на сайте рекламу, отключил и трекеры.
+      const off = isOldSet(raw.protection) && list.includes('adblock') ? [...list, 'trackers'] : list;
+      out.exceptions[host] = SITE_FEATURES.filter((f) => off.includes(f));
     }
   }
   if (isObject(raw.permissions)) out.permissions = raw.permissions as Settings['permissions'];
@@ -200,6 +231,8 @@ function revive(raw: unknown, defaults: Settings): Settings {
     out.siteVolumes = Object.fromEntries(Object.entries(raw.siteVolumes).flatMap(([site, v]) => (site && isObject(v) ? [[site, cleanSound(v)]] : [])));
   }
   out.proxy = reviveProxy(raw.proxy);
+  if (Array.isArray(raw.dangerLists)) out.dangerLists = defaults.dangerLists.filter((id) => (raw.dangerLists as unknown[]).includes(id));
+  if (['strict', 'normal', 'minimal', 'custom', ''].includes(raw.oldLevel as string)) out.oldLevel = raw.oldLevel as Settings['oldLevel'];
   if (isObject(raw.twitch)) {
     const { on, via, address } = raw.twitch;
     out.twitch = {
@@ -221,7 +254,7 @@ function revive(raw: unknown, defaults: Settings): Settings {
   for (const k of ['searchEngine', 'spareEngine', 'homeUrl', 'theme', 'novaSearch'] as const) {
     if (typeof raw[k] === 'string') out[k] = raw[k];
   }
-  for (const k of ['animations', 'splash', 'ownMotion', 'ownGlass', 'restoreTabs', 'tiles', 'askDownloadPath', 'searchHints', 'saveSearches', 'savePasswords', 'fillPasswords', 'darkenSites'] as const) {
+  for (const k of ['animations', 'splash', 'ownMotion', 'ownGlass', 'restoreTabs', 'tiles', 'askDownloadPath', 'searchHints', 'saveSearches', 'savePasswords', 'fillPasswords', 'darkenSites', 'levelsTold'] as const) {
     if (typeof raw[k] === 'boolean') out[k] = raw[k];
   }
   return out;
@@ -233,6 +266,23 @@ export const siteKey = (host: string): string => host.toLowerCase().replace(/^ww
 export class SettingsStore extends EventEmitter<{ change: [] }> {
   private readonly store = new JsonStore('settings', DEFAULTS, revive);
   readonly intact = this.store.intact;
+  /** Первый запуск после появления новых уровней защиты: об этом надо рассказать. */
+  readonly levelsChanged: boolean;
+
+  constructor() {
+    super();
+    // Настройки могли ни разу не меняться, тогда файла нет, а защита была строгой.
+    const known = this.store.intact || existsSync(join(app.getPath('userData'), 'nova', 'filters'));
+    if (known && !this.store.intact) {
+      this.data.protection = { ...LEVELS.strict, fingerprint: false };
+      this.data.oldLevel = 'strict';
+    }
+    this.levelsChanged = this.data.oldLevel !== '' && !this.data.levelsTold;
+    if (this.levelsChanged) {
+      this.data.levelsTold = true;
+      this.store.save();
+    }
+  }
 
   get data(): Settings {
     return this.store.data;
@@ -276,8 +326,16 @@ export class SettingsStore extends EventEmitter<{ change: [] }> {
 
   setLevel(level: LevelName): void {
     if (!Object.hasOwn(LEVELS, level)) return;
-    this.data.protection = { ...LEVELS[level] };
+    const { adblock } = this.data.protection;
+    // В обычном уровне рекламой управляет свой переключатель, его положение сохраняем.
+    this.data.protection = { ...LEVELS[level], ...(level === 'normal' ? { adblock } : {}) };
+    this.data.oldLevel = '';
     this.changed();
+  }
+
+  /** Общий выключатель защиты для сайта. */
+  setSite(host: string, on: boolean): void {
+    for (const f of SITE_ALL) this.setException(host, f, !on);
   }
 
   setException(host: string, feature: SiteFeature, disabled: boolean): void {
@@ -325,8 +383,11 @@ export class SettingsStore extends EventEmitter<{ change: [] }> {
 
   /** Настройки с другого компьютера. */
   merge(patch: Record<string, unknown>): void {
-    const { proxy, permissions } = this.data;
-    this.store.data = { ...revive({ ...this.data, ...patch }, DEFAULTS), proxy, permissions };
+    const { proxy, permissions, oldLevel } = this.data;
+    // Набор от старой версии Nova не знает о новых функциях: их оставляем как здесь.
+    const { protection } = patch;
+    const known = isObject(protection) ? { protection: { ...this.data.protection, ...protection } } : {};
+    this.store.data = { ...revive({ ...this.data, ...patch, ...known }, DEFAULTS), proxy, permissions, oldLevel };
     this.changed();
   }
 
@@ -337,6 +398,7 @@ export class SettingsStore extends EventEmitter<{ change: [] }> {
     next.protection = this.data.protection;
     next.exceptions = this.data.exceptions;
     next.permissions = this.data.permissions;
+    next.oldLevel = patch.oldLevel === '' ? '' : this.data.oldLevel;
     this.store.data = next;
     this.changed();
   }

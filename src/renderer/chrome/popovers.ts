@@ -1,6 +1,6 @@
 import { FEATURE_LABELS, LEVEL_LABELS, PERMISSION_LABELS, SITE_FEATURE_LABELS } from '../../shared/labels';
 import { EXIT_LABELS, PROXY_LABELS, WARP_WARNING, countryName } from '../../shared/labels';
-import { GROUP_HUES, SITE_FEATURES, type ActionInfo, type AskInfo, type SiteFeature, type SiteLoginPrompt, type TabGroup, type UiState } from '../../shared/types';
+import { GROUP_HUES, SITE_ALL, SITE_FEATURES, type ActionInfo, type AskInfo, type SiteFeature, type SiteLoginPrompt, type TabGroup, type UiState } from '../../shared/types';
 import { $, h, icon, toggle, type IconName } from '../shared/dom';
 import { still } from '../shared/motion';
 import { call, command, listen } from './api';
@@ -255,8 +255,9 @@ export function renderSite(state: UiState, anchor: HTMLElement, pops: Popovers, 
       if (next) void call('exception', f, false);
       else again(f);
     });
-    sw.disabled = !allowed;
-    if (!allowed) sw.title = 'Выключено в настройках для всех сайтов';
+    // Чего нет в уровне, того в списке не показываем. AdBlock включается отсюда для всех сайтов.
+    if (!allowed && f !== 'adblock') return [];
+    if (!allowed) return [h('div', { class: 'row' }, h('span', { class: 'grow' }, 'AdBlock на всех сайтах'), toggle(false, 'AdBlock на всех сайтах', () => void call('adblock', true)))];
     const row = h('div', { class: 'row' }, h('span', { class: 'grow' }, SITE_FEATURE_LABELS[f]), sw);
     if (confirming !== f) return [row];
     return [
@@ -276,6 +277,7 @@ export function renderSite(state: UiState, anchor: HTMLElement, pops: Popovers, 
   });
 
   const web = state.kind === 'web';
+  const guarded = SITE_ALL.some((f) => state.protection[f] && !state.siteExceptions.includes(f));
   el.replaceChildren(
     h('h2', {}, web ? state.host : 'Защита Nova'),
     h(
@@ -286,7 +288,14 @@ export function renderSite(state: UiState, anchor: HTMLElement, pops: Popovers, 
         : `${state.secure ? 'Соединение защищено.' : 'Соединение не защищено, данные могут перехватить.'} ` +
             `Заблокировано: ${state.blocked}.`,
     ),
-    ...(web ? rows : []),
+    ...(web
+      ? [
+          h('div', { class: 'row main' }, h('span', { class: 'grow' }, 'Защита на этом сайте'), toggle(guarded, 'Защита на этом сайте', (on) => void call('protect', on))),
+          ...(guarded ? [] : [h('p', {}, 'Выключена только здесь. О поддельных сайтах Nova всё равно предупредит.')]),
+          h('hr'),
+          ...rows,
+        ]
+      : []),
     ...(web && state.darken
       ? [
           h('hr'),
@@ -300,7 +309,7 @@ export function renderSite(state: UiState, anchor: HTMLElement, pops: Popovers, 
       : []),
     ...(state.safeBrowsingReady
       ? []
-      : [h('p', {}, 'Проверка опасных сайтов не работает: нужен бесплатный ключ Google. Его можно ввести в настройках.')]),
+      : [h('p', {}, 'Проверка опасных сайтов не работает: списки ещё не загрузились. Их и ключ Google можно посмотреть в настройках.')]),
     h('hr'),
     ...(web ? siteEraser(state, pops, confirming === 'erase', (asking) => again(asking ? 'erase' : null)) : []),
     h(

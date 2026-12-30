@@ -66,6 +66,7 @@ results.push(await build({
     guard: join(src, 'preload/guard.ts'),
     volume: join(src, 'preload/volume.ts'),
     'google-answer': join(src, 'preload/google-answer.ts'),
+    fingerprint: join(src, 'preload/fingerprint.ts'),
   },
   outdir: join(dist, 'preload'),
   platform: 'node',

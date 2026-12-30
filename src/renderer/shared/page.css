@@ -477,6 +477,15 @@ main.with-nav {
   resize: vertical;
   font: 12px/1.5 Consolas, monospace;
 }
+.news {
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border-radius: calc(12px * var(--round));
+  background: var(--accent-soft);
+}
+.news p {
+  margin: 6px 0 10px;
+}
 .with-nav .item.hit {
   border-radius: calc(12px * var(--round));
   background: var(--accent-soft);

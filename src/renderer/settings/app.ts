@@ -4,6 +4,7 @@ import {
   LEVELS,
   SITE_FEATURES,
   SLEEP_MINUTES,
+  type DangerList,
   type Feature,
   type LevelName,
   type PermissionKind,
@@ -24,7 +25,7 @@ import { media } from './media';
 import { proxy } from './proxy';
 import { smoothly } from './smooth';
 import { sound } from './sound';
-import { blocks, choice, divider, keyForm, note, row, section, siteList, trash, type Child, type Page } from './ui';
+import { blocks, button, choice, divider, group, keyForm, note, row, section, siteList, trash, type Child, type Page } from './ui';
 
 const root = $('#root');
 let view: SettingsView;
@@ -96,14 +97,46 @@ async function setFeature(f: Feature, on: boolean): Promise<void> {
   await call('feature', f, on);
 }
 
+/** AdBlock сам блокирует и трекеры, поэтому при нём их отдельно не выключить. */
+function featureToggle(f: Feature): HTMLElement {
+  const { protection: p } = view.settings;
+  const held = f === 'trackers' && p.adblock;
+  const el = toggle(p[f] || held, FEATURE_LABELS[f].title, (on) => void setFeature(f, on));
+  el.disabled = held;
+  if (held) el.title = 'Трекеры блокирует AdBlock';
+  return el;
+}
+
+/** Рассказ о новых уровнях тем, кто пользовался прежними. Пока человек не решит, у него всё по-старому. */
+function levelNews(): HTMLElement | null {
+  const { oldLevel } = view.settings;
+  if (!oldLevel) return null;
+  const was = { strict: 'Строгий', normal: 'Обычный', minimal: 'Минимальный', custom: 'Свой набор' }[oldLevel];
+  const extra = oldLevel === 'strict' ? 'Новая «Строгая» ещё и мешает узнавать вас по отпечатку, у вас эта защита пока выключена. ' : '';
+  return h(
+    'div',
+    { class: 'news', role: 'status' },
+    h('b', {}, 'Уровни защиты изменились, ваш набор остался прежним'),
+    h('p', {}, `У вас был уровень «${was}». ${extra}В новой «Обычной» AdBlock включается отдельным переключателем.`),
+    h(
+      'div',
+      { class: 'form' },
+      button('Оставить как есть', () => void call('levelSeen'), 'primary'),
+      ...(oldLevel === 'strict' ? [button('Включить новую «Строгую»', () => void call('level', 'strict'))] : []),
+    ),
+  );
+}
+
 function protection(): HTMLElement {
-  const { settings, level } = view;
+  const { level } = view;
   return section(
     'Защита',
+    levelNews(),
     h(
       'div',
       { class: 'levels', role: 'radiogroup', 'aria-label': 'Уровень защиты' },
-      ...(['strict', 'normal', 'minimal'] as const).map((l) =>
+      // Минимальная осталась только у тех, кто выбрал её раньше.
+      ...(['normal', 'strict', 'minimal'] as const).filter((l) => l !== 'minimal' || level === l).map((l) =>
         choice(level === l, () => void chooseLevel(l), [h('b', {}, LEVEL_LABELS[l].title), h('span', {}, LEVEL_LABELS[l].hint)]),
       ),
     ),
@@ -115,7 +148,7 @@ function protection(): HTMLElement {
         row(
           FEATURE_LABELS[f].title,
           FEATURE_LABELS[f].hint,
-          toggle(settings.protection[f], FEATURE_LABELS[f].title, (on) => void setFeature(f, on)),
+          featureToggle(f),
         ),
       ),
     ),
@@ -157,23 +190,32 @@ function safeBrowsing(): HTMLElement {
     notes.key = problem ?? (key ? 'Ключ работает и сохранён.' : 'Ключ удалён.');
     await refresh();
   };
-  const status = error ?? (hasKey ? '' : 'Без ключа Nova не предупреждает об опасных сайтах.');
+  const named = {
+    phishing: ['Поддельные сайты', 'Список malware-filter из данных OpenPhish, PhishTank и IPThreat. Только для личного пользования.'],
+    malware: ['Вредоносные сайты', 'Список malware-filter из данных URLhaus: сайты, с которых сейчас раздают вирусы.'],
+  } as const;
+  const state = (l: DangerList): string =>
+    l.count
+      ? `Сайтов: ${l.count.toLocaleString('ru')}, обновлён ${new Date(l.updatedAt).toLocaleString('ru', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}.`
+      : l.failed
+        ? 'Не скачался, Nova попробует снова через десять минут.'
+        : 'Загружается.';
   return section(
     'Предупреждения об опасных сайтах',
+    h('p', {}, 'Списки лежат на этом компьютере, поэтому адреса, которые вы открываете, никуда не отправляются.'),
+    group(...view.dangerLists.map((l) => row(named[l.id][0], `${named[l.id][1]}${l.on ? ` ${state(l)}` : ''}`, toggle(l.on, named[l.id][0], (on) => void call('dangerList', l.id, on))))),
+    h('p', { class: 'note' }, 'Списки обновляются дважды в сутки, поэтому совсем новую подделку могут пропустить. Блокируется весь сайт, а не одна страница, иногда по ошибке: тогда на предупреждении можно открыть его всё равно.'),
+    h('h3', {}, 'Проверка по базе Google'),
     h(
       'p',
       {},
-      'Для них нужен ключ Google Safe Browsing. Он бесплатный для некоммерческого использования. Создайте проект на console.cloud.google.com, ' +
+      'Она находит больше и свежее. Нужен ключ Google Safe Browsing, бесплатный для некоммерческого использования: создайте проект на console.cloud.google.com, ' +
         'включите в нём Safe Browsing API и скопируйте ключ из раздела «Credentials». ' +
-        'Nova хранит его зашифрованным на этом компьютере.',
+        'Nova хранит его зашифрованным, а в Google отправляет только короткую часть хеша адреса.',
     ),
     keyForm({ label: 'Ключ Google Safe Browsing', saved: hasKey, busy: keyBusy, save: (key) => void save(key) }),
-    notes.key ? note(notes.key) : note(status, true),
-    h(
-      'p',
-      { class: 'note' },
-      'Google старается давать точные и свежие сведения об опасных сайтах, но не гарантирует, что они полные и без ошибок.',
-    ),
+    notes.key ? note(notes.key) : note(error ?? '', true),
+    h('p', { class: 'note' }, 'Google старается давать точные и свежие сведения об опасных сайтах, но не гарантирует, что они полные и без ошибок.'),
   );
 }
 

@@ -25,14 +25,24 @@ export const TOR_WARNING =
   'Nova с Tor не так анонимна, как Tor Browser: сайты по-прежнему могут узнать ваш браузер. В некоторых странах Tor запрещён.';
 
 export const FEATURE_LABELS: Record<Feature, { title: string; hint: string; risk: string }> = {
+  trackers: {
+    title: 'Блокировка трекеров',
+    hint: 'Не загружает известные счётчики и скрипты слежки. На вид сайты не меняются.',
+    risk: 'Известные трекеры смогут следить за вами на разных сайтах.',
+  },
   adblock: {
-    title: 'Блокировка рекламы и трекеров',
-    hint: 'Скрывает рекламу и не даёт следить за вами между сайтами.',
-    risk: 'Сайты смогут показывать рекламу и загружать трекеры.',
+    title: 'AdBlock',
+    hint: 'Убирает рекламу на страницах и в видео, а вместе с ней и трекеры.',
+    risk: 'Сайты смогут показывать рекламу.',
+  },
+  fingerprint: {
+    title: 'Защита от отпечатка',
+    hint: 'Немного меняет рисунки и звук, по которым сайты узнают компьютер без cookie. Редкие сайты могут просить лишние проверки.',
+    risk: 'Сайты смогут узнавать ваш компьютер по его особенностям даже без cookie.',
   },
   safeBrowsing: {
     title: 'Предупреждения об опасных сайтах',
-    hint: 'Проверяет адреса по базе Google Safe Browsing. В Google уходит только короткая часть хеша, а не сам адрес.',
+    hint: 'Останавливает переход на поддельные и вредоносные сайты из бесплатных списков, а с ключом Google ещё и по его базе.',
     risk: 'Nova не предупредит о фишинге и вредоносных сайтах.',
   },
   https: {
@@ -63,7 +73,9 @@ export const FEATURE_LABELS: Record<Feature, { title: string; hint: string; risk
 };
 
 export const SITE_FEATURE_LABELS: Record<SiteFeature, string> = {
-  adblock: 'Реклама и трекеры',
+  trackers: 'Трекеры',
+  adblock: 'Реклама',
+  fingerprint: 'Отпечаток браузера',
   cookies: 'Сторонние cookie',
   popups: 'Всплывающие окна',
   https: 'Переход на HTTPS',
@@ -77,9 +89,9 @@ export const SITE_THEME_LABELS: Record<SiteTheme, { title: string; hint: string 
 };
 
 export const LEVEL_LABELS: Record<LevelName, { title: string; hint: string }> = {
-  strict: { title: 'Строгий', hint: 'Вся защита включена. Редкие сайты могут работать не полностью.' },
-  normal: { title: 'Обычный', hint: 'Сторонние cookie разрешены, сайты без HTTPS открываются без вопроса.' },
-  minimal: { title: 'Минимальный', hint: 'Только опасные сайты, HTTPS и запрос доступа. Реклама видна.' },
+  normal: { title: 'Обычная', hint: 'Останавливает опасные сайты, всплывающие окна и известные трекеры. Вход на сайты работает как обычно.' },
+  strict: { title: 'Строгая', hint: 'Ещё убирает рекламу и сторонние cookie, мешает узнать вас по отпечатку. Некоторым сайтам это мешает.' },
+  minimal: { title: 'Минимальная', hint: 'Только опасные сайты, HTTPS и запрос доступа. Реклама видна.' },
 };
 
 export const PERMISSION_LABELS: Record<PermissionKind, string> = {

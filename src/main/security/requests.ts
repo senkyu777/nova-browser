@@ -150,7 +150,7 @@ export function installRequestFilter(
     }
     const pageHost = hostOf(mainFrame ? details.url : top);
     if (pageHost && adblock.covers(mainFrame ? details.url : top)) {
-      const filtered = adblock.headers({ ...details, responseHeaders: headers });
+      const filtered = adblock.headers({ ...details, responseHeaders: headers }, mainFrame ? details.url : top);
       if (filtered) {
         headers = filtered;
         changed = true;

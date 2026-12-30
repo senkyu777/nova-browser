@@ -73,6 +73,7 @@ export function installIpc(b: Browser): void {
       b.visualizer.reset();
       b.shell.setOverlay(false);
       b.shell.focusPage();
+      b.tellLevels();
     },
     overlay: (on, ms) => b.shell.setOverlay(on === true, num(ms)),
     command: (name, arg) => runCommand(b, str(name), typeof arg === 'number' ? arg : undefined),
@@ -129,7 +130,19 @@ export function installIpc(b: Browser): void {
       const host = hostOf(tab.wc.getURL());
       if (!/^https?:/.test(tab.wc.getURL())) return;
       b.settings.setException(host, str(feature) as SiteFeature, disabled === true);
-      b.tabs.reload(tab);
+      b.tabs.reload(tab, true);
+    },
+    /** Общий выключатель защиты для открытого сайта. Без кэша: иначе уже загруженная реклама осталась бы. */
+    protect: (on) => {
+      const tab = b.tabs.active;
+      if (!tab || !/^https?:/.test(tab.wc.getURL())) return;
+      b.settings.setSite(hostOf(tab.wc.getURL()), on === true);
+      b.tabs.reload(tab, true);
+    },
+    /** AdBlock для всех сайтов прямо из окна щита. */
+    adblock: (on) => {
+      b.settings.setFeature('adblock', on === true);
+      if (b.tabs.active && /^https?:/.test(b.tabs.active.wc.getURL())) b.tabs.reload(b.tabs.active, true);
     },
     popup: (action) => {
       const tab = b.tabs.active;
@@ -223,6 +236,7 @@ export function installIpc(b: Browser): void {
     searches: b.searches.list(),
     hiddenSites: b.topSites.hidden,
     safeBrowsing: b.safeBrowsing.status,
+    dangerLists: b.safeBrowsing.lists.view,
     ai: b.ai.view(),
     account: b.account.view(),
     extensions: b.extensions.list(),
@@ -517,6 +531,12 @@ export function installIpc(b: Browser): void {
           str(kind) as PermissionKind,
           decision === 'allow' || decision === 'block' ? decision : null,
         ),
+      dangerList: (_t, id: string, on: boolean) => {
+        const rest = b.settings.data.dangerLists.filter((x) => x !== id);
+        b.settings.update({ dangerLists: on === true && (id === 'phishing' || id === 'malware') ? [...rest, id] : rest });
+        void b.safeBrowsing.lists.refresh();
+      },
+      levelSeen: () => b.settings.update({ oldLevel: '' }),
       safeBrowsingKey: (_t, key: string) => b.safeBrowsing.setKey(str(key)),
       updateFilters: () => b.adblock.load(),
       restoreSites: () => b.topSites.restore(),

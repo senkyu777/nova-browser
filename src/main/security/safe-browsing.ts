@@ -2,6 +2,7 @@ import { safeStorage, type Session } from 'electron';
 import { EventEmitter } from 'node:events';
 import type { SafeBrowsingStatus } from '../../shared/types';
 import { JsonStore } from '../store';
+import type { DangerLists } from './danger-lists';
 import { expressions, sha256 } from './url-hash';
 
 const ENDPOINT = 'https://safebrowsing.googleapis.com/v5/hashes:search';
@@ -46,8 +47,12 @@ export class SafeBrowsing extends EventEmitter<{ change: [] }> {
   /** Первая страница ждёт, пока ключ расшифруется, иначе она останется без проверки. */
   private loaded: Promise<void> = Promise.resolve();
 
-  constructor(private readonly service: Session) {
+  constructor(
+    private readonly service: Session,
+    readonly lists: DangerLists,
+  ) {
     super();
+    lists.on('change', () => this.emit('change'));
   }
 
   /** Ключ на диске зашифрован средствами Windows, читаем его после app.ready. */
@@ -92,6 +97,9 @@ export class SafeBrowsing extends EventEmitter<{ change: [] }> {
 
   /** Тип угрозы или null. При сбое сети страницу не блокируем, но ошибку показываем в настройках. */
   async check(url: string, isFrame: boolean): Promise<string | null> {
+    // Списки на этом компьютере отвечают сразу и без сети.
+    const known = this.lists.check(url);
+    if (known) return known;
     await this.loaded;
     if (!this.key) return null;
     const hashes = expressions(url).map(sha256);

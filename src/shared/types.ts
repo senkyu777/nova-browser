@@ -7,7 +7,9 @@ import type { Palette, Theme } from './theme';
 
 /** Функции защиты, у каждой свой переключатель в настройках. */
 export type Feature =
+  | 'trackers'
   | 'adblock'
+  | 'fingerprint'
   | 'safeBrowsing'
   | 'https'
   | 'httpsOnly'
@@ -19,7 +21,7 @@ export type Protection = Record<Feature, boolean>;
 export type LevelName = 'strict' | 'normal' | 'minimal';
 
 /** Функции, которые можно отключить для отдельного сайта. */
-export type SiteFeature = 'adblock' | 'cookies' | 'popups' | 'https' | 'safeBrowsing';
+export type SiteFeature = 'trackers' | 'adblock' | 'cookies' | 'fingerprint' | 'popups' | 'https' | 'safeBrowsing';
 
 export type PermissionKind =
   | 'camera'
@@ -94,6 +96,12 @@ export interface Settings {
   /** Сайт без поддоменов -> громкость, которую для него запомнили. */
   siteVolumes: Record<string, SiteSound>;
   twitch: TwitchSettings;
+  /** Включённые списки опасных сайтов. */
+  dangerLists: DangerList['id'][];
+  /** Прежний уровень защиты, пока человек не решил, что делать с новыми уровнями. */
+  oldLevel: LevelName | 'custom' | '';
+  /** Сообщение о новых уровнях уже показано. */
+  levelsTold: boolean;
 }
 
 /** Через что Nova узнаёт у Twitch список качеств. address: отдельный прокси только для этого. */
@@ -464,6 +472,16 @@ export interface AiTheme {
   palette: Palette;
 }
 
+/** Бесплатный список опасных сайтов, который лежит на компьютере. */
+export interface DangerList {
+  id: 'phishing' | 'malware';
+  on: boolean;
+  /** Сколько в нём сайтов, 0: ещё не скачан. */
+  count: number;
+  updatedAt: number;
+  failed: boolean;
+}
+
 export interface SafeBrowsingStatus {
   hasKey: boolean;
   /** Заполнено, если последняя проверка не удалась. */
@@ -496,6 +514,7 @@ export interface SettingsView {
   /** Сколько плиток убрано с главной страницы. */
   hiddenSites: number;
   safeBrowsing: SafeBrowsingStatus;
+  dangerLists: DangerList[];
   ai: AiView;
   account: AccountView;
   passwords: { list: LoginInfo[]; never: string[]; lost: boolean };
@@ -706,20 +725,26 @@ export interface PagePrefs {
 }
 
 export const FEATURES: Feature[] = [
-  'adblock',
   'safeBrowsing',
+  'trackers',
+  'adblock',
+  'popups',
+  'cookies',
+  'fingerprint',
   'https',
   'httpsOnly',
-  'cookies',
-  'popups',
   'permissions',
 ];
 
-export const SITE_FEATURES: SiteFeature[] = ['adblock', 'cookies', 'popups', 'https', 'safeBrowsing'];
+export const SITE_FEATURES: SiteFeature[] = ['trackers', 'adblock', 'cookies', 'fingerprint', 'popups', 'https', 'safeBrowsing'];
+/** Что выключает общий выключатель сайта. Предупреждения о подделках остаются: их снимают отдельно. */
+export const SITE_ALL: SiteFeature[] = SITE_FEATURES.filter((f) => f !== 'safeBrowsing');
 
 export const LEVELS: Record<LevelName, Protection> = {
   strict: {
+    trackers: true,
     adblock: true,
+    fingerprint: true,
     safeBrowsing: true,
     https: true,
     httpsOnly: true,
@@ -728,7 +753,10 @@ export const LEVELS: Record<LevelName, Protection> = {
     permissions: true,
   },
   normal: {
-    adblock: true,
+    trackers: true,
+    // Реклама в обычном уровне включается своим переключателем.
+    adblock: false,
+    fingerprint: false,
     safeBrowsing: true,
     https: true,
     httpsOnly: false,
@@ -737,7 +765,9 @@ export const LEVELS: Record<LevelName, Protection> = {
     permissions: true,
   },
   minimal: {
+    trackers: false,
     adblock: false,
+    fingerprint: false,
     safeBrowsing: true,
     https: true,
     httpsOnly: false,
@@ -749,7 +779,7 @@ export const LEVELS: Record<LevelName, Protection> = {
 
 export function levelOf(p: Protection): LevelName | 'custom' {
   for (const name of ['strict', 'normal', 'minimal'] as const) {
-    if (FEATURES.every((f) => LEVELS[name][f] === p[f])) return name;
+    if (FEATURES.every((f) => LEVELS[name][f] === p[f] || (name === 'normal' && f === 'adblock'))) return name;
   }
   return 'custom';
 }

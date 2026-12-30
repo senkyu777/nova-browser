@@ -24,6 +24,8 @@ import { serveNova } from './protocol';
 import { Adblock } from './security/adblock';
 import { installPermissions } from './security/permissions';
 import { LostRequests } from './security/broken-loads';
+import { DangerLists } from './security/danger-lists';
+import { installFingerprintGuard } from './security/fingerprint';
 import { installRequestFilter } from './security/requests';
 import { TwitchQuality } from './twitch';
 import { SafeBrowsing } from './security/safe-browsing';
@@ -66,7 +68,7 @@ export class Browser {
   readonly bookmarks = new BookmarkStore();
   readonly searches = new SearchStore();
   readonly topSites = new TopSites(this.history);
-  readonly safeBrowsing = new SafeBrowsing(this.service);
+  readonly safeBrowsing = new SafeBrowsing(this.service, new DangerLists(this.settings, this.service));
   readonly adblock = new Adblock(this.settings, this.service);
   readonly drm = new Drm();
   readonly novaSearch = new NovaSearch(this.service, this.settings);
@@ -96,6 +98,8 @@ export class Browser {
   constructor() {
     serveNova(this.web, () => this.appearance.css(), (id) => this.background.read(id), (id) => this.novaSearch.picture(id));
     this.safeBrowsing.init();
+    this.safeBrowsing.lists.start();
+    installFingerprintGuard(this.sites, this.settings);
     // Защита, пароли и загрузки во всех сессиях одинаковые.
     this.twitch.serve(this.web);
     for (const s of this.sites) {
@@ -245,6 +249,15 @@ export class Browser {
     this.touch();
   }
 
+  private levelsTold = false;
+
+  /** Один раз после обновления: уровни защиты стали другими, а набор человека остался прежним. */
+  tellLevels(): void {
+    if (this.levelsTold || !this.settings.levelsChanged) return;
+    this.levelsTold = true;
+    this.say('Уровни защиты стали другими, ваш набор остался прежним. Подробности: Настройки, раздел «Приватность»');
+  }
+
   hush(): void {
     this.notice = null;
     this.touch();
@@ -336,7 +349,7 @@ export class Browser {
       protection,
       level: levelOf(protection),
       siteExceptions: web ? this.settings.exceptionsFor(host) : [],
-      safeBrowsingReady: this.safeBrowsing.status.hasKey,
+      safeBrowsingReady: this.safeBrowsing.status.hasKey || this.safeBrowsing.lists.ready,
       prompt: permissionPromptView(tab),
       siteLogin: this.siteLogin.view(tab),
       popup: tab.popup,
