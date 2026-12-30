@@ -66,7 +66,8 @@ export class LaunchCheck {
   }
 
   private draw(): void {
-    const box = $('#launch');
+    // Заставка уже ушла или выключена: о новой версии напомнит точка на меню.
+    const box = document.querySelector<HTMLElement>('#launch');
     const { view } = this;
     if (!view || view.status === 'off' || !box) return;
     const { status, version, progress, error } = view;
