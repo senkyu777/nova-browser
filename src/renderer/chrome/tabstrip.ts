@@ -168,13 +168,27 @@ export class TabStrip {
       if (e.button === 1 && !this.pinned.has(id)) command('close-tab', id);
     });
     root.addEventListener('contextmenu', () => this.onMenu(id));
-    root.addEventListener('pointerdown', (e) => {
+    const press = (e: PointerEvent): void => {
       if (e.button !== 0 || (e.target as Element).closest('button')) return;
       void call('activate', id);
       root.setPointerCapture(e.pointerId);
       this.drag = { id, startX: e.clientX, scroll: this.box.scrollLeft, x: e.clientX, offset: this.left.get(id) ?? 0, moved: false };
+    };
+    root.addEventListener('pointerdown', press);
+    // Пока зажата другая кнопка мыши (например, боковая «Назад»), нажатие и отпускание левой
+    // приходят как pointermove: pointerdown бывает только у первой кнопки, pointerup у последней.
+    root.addEventListener('pointermove', (e) => {
+      const held = (e.buttons & 1) !== 0;
+      if (!this.drag) {
+        if (held) press(e);
+        return;
+      }
+      // Нажали вторую кнопку: вкладку сразу отпускаем. Иначе над страницей мышь перейдёт к ней,
+      // и об отпускании левой кнопки панель уже не узнает: вкладка прилипла бы к мыши.
+      if (held && e.button <= 0) return this.onDrag(e, root);
+      if (root.hasPointerCapture(e.pointerId)) root.releasePointerCapture(e.pointerId);
+      this.endDrag(root);
     });
-    root.addEventListener('pointermove', (e) => this.onDrag(e, root));
     root.addEventListener('pointerup', () => this.endDrag(root));
     root.addEventListener('pointercancel', () => this.endDrag(root));
     this.box.append(root);
