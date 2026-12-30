@@ -1,6 +1,6 @@
 import { shell, type Session } from 'electron';
 import { EventEmitter } from 'node:events';
-import { SYNC_KINDS, type AccountView, type Bookmark, type SyncKind } from '../../shared/types';
+import { SYNC_KINDS, type AccountBadge, type AccountDevice, type AccountView, type Bookmark, type SyncKind } from '../../shared/types';
 import { CONFIG } from '../config';
 import type { Extensions } from '../extensions/manager';
 import type { BookmarkStore, HistoryStore } from '../library';
@@ -20,6 +20,9 @@ const NOTE_MS = 400;
 const HISTORY_PAGES = 3000;
 const ICON_LIMIT = 8 * 1024;
 const MIN_PASSWORD = 10;
+const NICK_MAX = 32;
+const PICTURE_MAX = 60 * 1024;
+const LEAVE_MS = 8000;
 
 const LINK_MINUTES = 65;
 const BROWSER_MINUTES = 10;
@@ -36,11 +39,26 @@ interface Saved {
   /** Виды данных, о которых знала версия, сохранившая настройки. */
   seen: SyncKind[];
   lastSync: number;
+  /** Подключён такой же сервер, как у Nova: с профилем и кабинетом на сайте. */
+  nova: boolean;
+  /** Копия профиля: фото видно сразу и без интернета. */
+  profile: Profile | null;
+}
+
+interface Profile {
+  nick: string;
+  /** Картинка строкой data:, пустая, если фото нет. */
+  avatar: string;
+  /** Когда сервер удалит аккаунт, 0: не собирается. */
+  deleteAt: number;
+  /** Есть ли пароль: у вошедших через Google его может не быть. */
+  password: boolean;
 }
 
 /** Вход, который ещё не закончен. */
 type Stage =
   | { name: 'mail' | 'browser'; email: string }
+  | { name: 'code'; email: string; id: string; wrap: Buffer }
   | { name: 'lock'; user: CloudUser; method: Method; fresh: boolean }
   | { name: 'reset'; user: CloudUser; known: boolean };
 
@@ -50,7 +68,7 @@ const SEEN_BEFORE: SyncKind[] = ['bookmark', 'history', 'setting', 'theme', 'pas
 export class Account extends EventEmitter<{ change: []; returned: [] }> {
   private readonly store = new JsonStore<Saved>(
     'account',
-    { project: { url: '', key: '' }, user: null, method: 'password', kinds: [...SYNC_KINDS], seen: [...SYNC_KINDS], lastSync: 0 },
+    { project: { url: '', key: '' }, user: null, method: 'password', kinds: [...SYNC_KINDS], seen: [...SYNC_KINDS], lastSync: 0, nova: false, profile: null },
     (raw, d) => {
       const saved = { ...d, seen: SEEN_BEFORE, ...(raw as Partial<Saved> | null) };
       // Новые виды данных после обновления Nova включены, как и при первом входе.
@@ -68,6 +86,17 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
   private running: Promise<void> | null = null;
   private again = false;
   private error = '';
+  /** Последний запрос не дошёл до сервера. */
+  private offline = false;
+  private external_: Partial<Record<string, boolean>> | null = null;
+  private asking: Promise<void> | null = null;
+  private looking: Promise<void> | null = null;
+  /** Растёт с каждой правкой профиля: ответ, спрошенный до неё, уже устарел. */
+  private edits = 0;
+  /** Номер фото для панели, 0: фото нет. */
+  private photo = 0;
+  /** Удаление аккаунта ждёт код из письма. */
+  private removal = '';
   private timer: NodeJS.Timeout | null = null;
   private noting: NodeJS.Timeout | null = null;
 
@@ -81,7 +110,8 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
     private readonly extensions: Extensions,
   ) {
     super();
-    this.cloud = new Supabase(service, secrets, () => this.project);
+    this.cloud = new Supabase(service, secrets, () => this.project, () => this.emit('change'));
+    if (this.store.data.profile?.avatar) this.photo = 1;
     for (const source of [settings, bookmarks, history, passwords, extensions]) source.on('change', () => this.later());
     history.on('forget', (urls) => {
       if (this.keys && this.has('history')) this.sync?.forgetHistory(this.keys, urls);
@@ -97,6 +127,8 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
     this.sync = new Sync(this.cloud, this.sources(), () => SYNC_KINDS.filter((k) => this.has(k)));
     const root = this.store.data.user ? await this.secrets.get(VAULT) : '';
     if (root) this.keys = new VaultKeys(Buffer.from(root, 'base64'));
+    // Ключ не расшифровался, например профиль перенесли с другого компьютера: просим войти снова, а не молчим.
+    else if (this.store.data.user) await this.cloud.forget();
     setInterval(() => void this.syncNow(), EVERY_MS).unref();
     // Вход, который не закончили до закрытия Nova.
     if (!this.store.data.user && this.cloud.hasSession) await this.cloud.signOut();
@@ -107,6 +139,16 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
   /** Проект, заданный человеком, важнее встроенного. */
   private get project(): Project {
     return this.store.data.project.url ? this.store.data.project : CONFIG.supabase;
+  }
+
+  /** Наш сервер: на нём есть профиль, устройства и кабинет на сайте. */
+  private get nova(): boolean {
+    return this.store.data.project.url ? this.store.data.nova : CONFIG.supabase.url !== '';
+  }
+
+  /** Кабинет на сайте. */
+  get site(): string {
+    return this.nova ? `${this.project.url}/account.html` : '';
   }
 
   private has(kind: SyncKind): boolean {
@@ -123,6 +165,15 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
     const { stage } = this;
     return {
       project: this.project.url,
+      nova: this.nova,
+      site: this.site,
+      nick: this.store.data.profile?.nick ?? '',
+      avatar: this.store.data.profile?.avatar ?? '',
+      deleteAt: this.store.data.profile?.deleteAt ?? 0,
+      hasPassword: this.store.data.profile?.password ?? this.store.data.method === 'password',
+      removing: this.removal !== '',
+      waking: this.cloud.waking,
+      providers: this.external_ && (['google', 'apple', 'azure'] as const).filter((p) => this.external_![p] === true),
       builtIn: !this.store.data.project.url && CONFIG.supabase.url !== '',
       stage: stage?.name ?? '',
       fresh: stage?.name === 'lock' && stage.fresh,
@@ -140,10 +191,118 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
     };
   }
 
+  /** Для кнопки на панели. Почта и сама картинка сюда не входят: состояние рассылается часто. */
+  badge(): AccountBadge | null {
+    if (!this.project.url) return null;
+    const { user, profile, lastSync } = this.store.data;
+    const expired = user !== null && !this.cloud.hasSession;
+    return {
+      signedIn: user !== null,
+      nick: profile?.nick ?? '',
+      photo: this.photo,
+      status: expired ? 'expired' : this.cloud.waking ? 'waking' : this.running ? 'busy' : this.offline ? 'offline' : this.error ? 'error' : 'ok',
+      lastSync,
+      nova: this.nova,
+      deleteAt: profile?.deleteAt ?? 0,
+    };
+  }
+
+  // ---------- Профиль ----------
+
+  /** Спрашивает у сервера способы входа, а для вошедших профиль. Ошибки не мешают: останется копия. */
+  look(): Promise<void> {
+    if (this.store.data.user) return this.lookProfile();
+    if (!this.project.url || this.external_) return Promise.resolve();
+    this.asking ??= this.cloud
+      .ping()
+      .then(
+        (r) => void (this.external_ = r.external),
+        () => undefined,
+      )
+      .finally(() => {
+        this.asking = null;
+        this.emit('change');
+      });
+    return this.asking;
+  }
+
+  private lookProfile(): Promise<void> {
+    const { user } = this.store.data;
+    if (!this.nova || !user || !this.cloud.hasSession) return Promise.resolve();
+    this.looking ??= (async () => {
+      const { edits } = this;
+      try {
+        const r = await this.cloud.mine<{ nick?: unknown; avatar?: unknown; deleteAt?: unknown; password?: unknown }>('GET', '/nova/summary');
+        this.offline = false;
+        if (this.store.data.user?.id !== user.id || edits !== this.edits) return;
+        this.keepProfile({
+          nick: typeof r.nick === 'string' ? r.nick.slice(0, 80) : '',
+          avatar: isPicture(r.avatar) ? r.avatar : '',
+          deleteAt: Number(r.deleteAt) || 0,
+          password: r.password !== false,
+        });
+      } catch (e) {
+        this.offline = lost(e);
+      }
+    })().finally(() => {
+      this.looking = null;
+      this.emit('change');
+    });
+    return this.looking;
+  }
+
+  private keepProfile(profile: Profile): void {
+    const before = this.store.data.profile;
+    if (before?.avatar !== profile.avatar) this.photo = profile.avatar ? this.photo + 1 : 0;
+    this.store.data.profile = profile;
+    this.changed();
+  }
+
+  /** avatar: null удаляет фото. */
+  editProfile(nick: string | undefined, avatar: string | null | undefined): Promise<Result> {
+    return this.attempt(async () => {
+      if (!this.store.data.user) return later;
+      if (nick !== undefined && [...nick.trim()].length > NICK_MAX) return { ok: false, text: `Ник не длиннее ${NICK_MAX} символов` };
+      if (avatar && !isPicture(avatar)) return { ok: false, text: 'Подойдёт картинка PNG, JPEG или WebP не больше 60 КБ' };
+      this.edits++;
+      await this.cloud.mine('PUT', '/nova/profile', { ...(nick === undefined ? {} : { nick: nick.trim() }), ...(avatar === undefined ? {} : { avatar }) });
+      this.edits++;
+      const old = this.store.data.profile ?? { nick: '', avatar: '', deleteAt: 0, password: this.store.data.method === 'password' };
+      this.keepProfile({ ...old, ...(nick === undefined ? {} : { nick: nick.trim() }), ...(avatar === undefined ? {} : { avatar: avatar ?? '' }) });
+      return { ok: true, text: 'Сохранено' };
+    });
+  }
+
+  /** Где открыт аккаунт. Строка: почему список не получен. */
+  async devices(): Promise<AccountDevice[] | string> {
+    try {
+      const list = await this.cloud.mine<Record<string, unknown>[]>('GET', '/nova/sessions');
+      return list.map((d) => ({
+        id: String(d.id),
+        current: d.current === true,
+        device: String(d.device ?? 'Неизвестное устройство'),
+        country: String(d.country ?? ''),
+        seen: Number(d.seen) || 0,
+      }));
+    } catch (e) {
+      return message(e);
+    }
+  }
+
+  async endDevice(id: string): Promise<string | null> {
+    try {
+      await this.cloud.mine('DELETE', `/nova/sessions?id=${encodeURIComponent(id)}`);
+      return null;
+    } catch (e) {
+      return message(e);
+    }
+  }
+
   // ---------- Проект и вход ----------
 
   async setProject(url: string, key: string): Promise<string | null> {
     if (this.store.data.user) return 'Сначала выйдите из аккаунта';
+    this.external_ = null;
     if (!url) {
       this.store.data.project = { url: '', key: '' };
       this.changed();
@@ -154,7 +313,9 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
     const before = this.store.data.project;
     this.store.data.project = project;
     try {
-      await this.cloud.ping();
+      const { external, nova } = await this.cloud.ping();
+      this.external_ = external;
+      this.store.data.nova = nova;
     } catch (e) {
       this.store.data.project = before;
       return message(e);
@@ -190,17 +351,28 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
 
   async signIn(email: string, password: string): Promise<Result> {
     return this.attempt(async () => {
-      const { auth, wrap } = await passwordKeys(email, password);
-      return this.enter(await this.cloud.signIn(email.trim().toLowerCase(), auth), wrap);
+      const address = email.trim().toLowerCase();
+      const { auth, wrap } = await passwordKeys(address, password);
+      const user = await this.cloud.signIn(address, auth);
+      if (typeof user !== 'string') return this.enter(user, wrap);
+      this.stage = { name: 'code', email: address, id: user, wrap };
+      return done;
     });
   }
 
-  /** Вход через Google или Microsoft в системном браузере. */
+  /** Код из письма: второй шаг входа по паролю. */
+  enterCode(code: string): Promise<Result> {
+    return this.attempt(async () => {
+      const { stage } = this;
+      if (stage?.name !== 'code') return later;
+      return this.enter(await this.cloud.enterCode(stage.id, code.replace(/\s/g, '')), stage.wrap);
+    });
+  }
+
+  /** Вход через Google, Apple или Microsoft в системном браузере. */
   external(provider: Provider): Promise<Result> {
     return this.attempt(async () => {
-      if (!(await this.cloud.ping())[provider]) {
-        return { ok: false, text: `Вход через ${provider === 'google' ? 'Google' : 'Microsoft'} не включён в проекте Supabase. Как это сделать, написано в README` };
-      }
+      if (!(await this.cloud.ping()).external[provider]) return { ok: false, text: `Вход через ${PROVIDERS[provider]} на сервере не включён` };
       let verifier = '';
       const redirect = await this.loopback.open(BROWSER_MINUTES, (reply) =>
         this.back(reply, async () => {
@@ -372,16 +544,26 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
     this.keys = keys;
     this.stage = null;
     this.error = '';
+    // Профиль другого человека показывать нельзя даже мгновение.
+    if (this.store.data.user?.id !== user.id) this.dropProfile();
     this.store.data = { ...this.store.data, user, method };
     this.changed();
+    void this.lookProfile();
     void this.syncNow();
     return done;
   }
 
   async signOut(): Promise<void> {
-    await this.syncNow();
-    await this.cloud.signOut();
+    // Последние правки успевают уйти, но спящий сервер выход не задерживает.
+    await Promise.race([this.syncNow(), new Promise((r) => setTimeout(r, LEAVE_MS))]);
     await this.leave();
+    await this.cloud.signOut();
+  }
+
+  private dropProfile(): void {
+    this.edits++;
+    this.photo = 0;
+    this.store.data.profile = null;
   }
 
   /** Забывает аккаунт на этом компьютере. Закладки, история и пароли остаются. */
@@ -393,6 +575,9 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
     this.message = null;
     this.sync?.reset();
     this.error = '';
+    this.offline = false;
+    this.removal = '';
+    this.dropProfile();
     this.store.data = { ...this.store.data, user: null, method: 'password', lastSync: 0 };
     this.changed();
   }
@@ -405,7 +590,7 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
       if (next.length < MIN_PASSWORD) return tooShort;
       const old = await passwordKeys(user.email, current);
       const fresh = await passwordKeys(user.email, next);
-      if (method === 'password') await this.cloud.signIn(user.email, old.auth);
+      if (method === 'password' && typeof (await this.cloud.signIn(user.email, old.auth)) === 'string') return onSite;
       const vault = await this.vault();
       const recovery = VaultKeys.byRecovery(vault);
       if (method !== 'password') {
@@ -464,13 +649,20 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
     return null;
   }
 
-  /** Удаляет сам аккаунт. На компьютере данные остаются. */
+  /** Удаляет сам аккаунт. На компьютере данные остаются. Наш сервер ждёт неделю и сначала присылает код. */
   remove(password: string): Promise<Result> {
     return this.attempt(async () => {
-      const { user, method } = this.store.data;
+      const { user, method, profile } = this.store.data;
       if (!user) return later;
+      if (this.nova) {
+        const auth = profile?.password === false ? '' : (await passwordKeys(user.email, password)).auth;
+        const r = await this.cloud.mine<{ id?: string; at?: number }>('POST', '/nova/delete', { password: auth });
+        if (!r.id) return this.planned(r.at);
+        this.removal = r.id;
+        return { ok: true, text: 'Мы отправили код на почту аккаунта. Введите его, чтобы подтвердить удаление' };
+      }
       await this.running;
-      if (method === 'password') await this.cloud.signIn(user.email, (await passwordKeys(user.email, password)).auth);
+      if (method === 'password' && typeof (await this.cloud.signIn(user.email, (await passwordKeys(user.email, password)).auth)) === 'string') return onSite;
       this.keys = null;
       try {
         await this.cloud.deleteUser();
@@ -482,6 +674,28 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
       await this.leave();
       return { ok: true, text: 'Аккаунт удалён. Данные на этом компьютере остались' };
     });
+  }
+
+  /** Код из письма для удаления. Пустой: человек передумал. */
+  confirmRemoval(code: string): Promise<Result> {
+    return this.attempt(async () => {
+      const id = this.removal;
+      if (!code.trim()) {
+        this.removal = '';
+        return done;
+      }
+      if (!id) return later;
+      const r = await this.cloud.mine<{ at?: number }>('PUT', '/nova/delete', { id, code: code.replace(/\s/g, '') });
+      return this.planned(r.at);
+    });
+  }
+
+  private planned(at = 0): Result {
+    this.removal = '';
+    const { profile } = this.store.data;
+    if (profile) this.keepProfile({ ...profile, deleteAt: at });
+    void this.lookProfile();
+    return { ok: true, text: `Аккаунт удалится ${new Date(at).toLocaleDateString('ru', { day: 'numeric', month: 'long' })}. До этого дня удаление можно отменить на сайте` };
   }
 
   setKind(kind: SyncKind, on: boolean): void {
@@ -520,8 +734,12 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
         const bad = await sync.run(keys, user.id);
         this.error = bad ? `Не удалось расшифровать записей: ${bad}` : '';
         this.store.data.lastSync = Date.now();
+        this.offline = false;
+        void this.lookProfile();
       } catch (e) {
-        this.error = message(e);
+        // Без связи это не ошибка: данные на месте, попробуем позже.
+        this.offline = lost(e);
+        this.error = this.offline ? '' : message(e);
       }
     })().finally(() => {
       this.running = null;
@@ -537,6 +755,7 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
     return {
       setting: {
         deletes: false,
+        joint: true,
         intact: settings.intact,
         read: () => new Map(SYNCED_SETTINGS.map((k) => [k, { value: settings.data[k], time: 0 }])),
         write: (items) => settings.merge(Object.fromEntries(items.filter((i) => i.value !== null).map((i) => [i.key, i.value]))),
@@ -593,7 +812,15 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
   }
 }
 
+const PROVIDERS: Record<Provider, string> = { google: 'Google', apple: 'Apple', azure: 'Microsoft' };
+/** Не дошло до сервера: нет сети или он ещё спит. */
+const lost = (e: unknown): boolean => e instanceof CloudError && ['network', 'asleep'].includes(e.code);
+/** Только картинка и ничего больше: строка пришла с сервера и попадёт на страницы Nova. */
+const isPicture = (v: unknown): v is string =>
+  typeof v === 'string' && v.length <= PICTURE_MAX * 1.4 && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(v);
+
 const done: Result = { ok: true, text: '' };
+const onSite: Result = { ok: false, text: 'У аккаунта включён двухэтапный вход. Сделайте это в кабинете на сайте' };
 const later: Result = { ok: false, text: 'Сначала войдите в аккаунт' };
 const tooShort: Result = { ok: false, text: `Пароль должен быть не короче ${MIN_PASSWORD} символов` };
 

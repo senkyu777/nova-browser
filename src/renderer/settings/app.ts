@@ -632,6 +632,8 @@ const ALSO: [title: RegExp, words: string][] = [
   [/^Защита/, 'безопасность вирусы фишинг трекеры cookie куки реклама adblock щит'],
   [/^Блокировка рекламы/, 'adblock адблок реклама фильтры'],
   [/^VPN/, 'впн wireguard proton протон страна'],
+  [/^Профиль/, 'ник аватар аватарка фото имя картинка'],
+  [/^Где открыт/, 'устройства сеансы выйти везде'],
   [/^Tor/, 'тор мосты анонимность луковый'],
   [/^Качество на Twitch/, 'твич 1080 1440 стрим разрешение'],
   [/^(Прокси|Свой прокси|WARP)/, 'proxy socks сервер warp'],
@@ -703,7 +705,7 @@ function render(): void {
   const focused = document.activeElement;
   const label = focused === lookFor ? null : focused?.getAttribute('aria-label');
   const drafts = new Map(
-    [...root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].map((i) => [i.getAttribute('aria-label'), [i.value, i.defaultValue] as const]),
+    [...root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input:not([type=file]), textarea')].map((i) => [i.getAttribute('aria-label'), [i.value, i.defaultValue] as const]),
   );
   const open = PAGES.find(([id]) => id === current())!;
   const nav = h(
@@ -716,7 +718,7 @@ function render(): void {
   root.className = 'with-nav';
   const content = h('div', { class: 'content' }, ...(query ? found() : contents(open[2]())).filter((x) => x !== null));
   smoothly(root, () => root.replaceChildren(nav, content));
-  for (const i of root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')) {
+  for (const i of root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input:not([type=file]), textarea')) {
     if (i === lookFor) continue;
     const [value, initial] = drafts.get(i.getAttribute('aria-label')) ?? ['', ''];
     // Ключи после отправки в поле не возвращаем, цвета хранит сам редактор темы.

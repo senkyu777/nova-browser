@@ -1,4 +1,4 @@
 {
-  "supabase": { "url": "", "key": "" },
+  "supabase": { "url": "https://nova-browser-api.onrender.com", "key": "nova-self-hosted-server" },
   "updates": { "owner": "senkyu777", "repo": "nova-browser" }
 }

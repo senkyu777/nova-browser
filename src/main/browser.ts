@@ -203,7 +203,10 @@ export class Browser {
       if (active && this.siteLogin.view(active)) this.shell.focusPanel();
       this.touch();
     });
-    this.account.on('change', () => this.sendPages('settings', 'settings'));
+    this.account.on('change', () => {
+      this.touch();
+      this.sendPages('settings', 'settings');
+    });
     this.updates.on('change', () => {
       if (this.shell.splashing) this.sendPanel('update', this.updates.view());
       this.touch();
@@ -366,6 +369,7 @@ export class Browser {
       ask: this.extensions.ask,
       darken: this.darkSites.active && web && !error ? { site: siteOf(host), on: !this.darkSites.excepted(url) } : null,
       update: this.updates.news,
+      account: this.account.badge(),
     };
   }
 

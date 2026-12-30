@@ -123,15 +123,32 @@ export const SYNC_KINDS = ['bookmark', 'history', 'setting', 'theme', 'password'
 export type SyncKind = (typeof SYNC_KINDS)[number];
 
 export interface AccountView {
-  /** Адрес проекта Supabase, пустой, если он не подключён. */
+  /** Адрес сервера, пустой, если он не подключён. */
   project: string;
+  /** Сервер Nova: есть профиль, устройства и кабинет на сайте. */
+  nova: boolean;
+  /** Адрес кабинета на сайте. */
+  site: string;
+  nick: string;
+  avatar: string;
+  /** Когда сервер удалит аккаунт, 0: не собирается. */
+  deleteAt: number;
+  /** false: вход только через Google или Apple. */
+  hasPassword: boolean;
+  /** Удаление ждёт код из письма. */
+  removing: boolean;
+  /** Сервер долго не отвечает: бесплатный хостинг его усыпляет. */
+  waking: boolean;
+  /** Включённые на сервере способы входа, null: ещё не известно. */
+  providers: ('google' | 'apple' | 'azure')[] | null;
   /** Проект задан при сборке Nova, настраивать его не нужно. */
   builtIn: boolean;
   /**
    * mail: ждём нажатия на ссылку в письме. browser: ждём входа в системном браузере.
+   * code: нужен код из письма.
    * lock: вход выполнен, нужен пароль шифрования. reset: нужен новый пароль.
    */
-  stage: '' | 'mail' | 'browser' | 'lock' | 'reset';
+  stage: '' | 'mail' | 'browser' | 'code' | 'lock' | 'reset';
   /** lock: данных в облаке ещё нет, пароль шифрования нужно придумать. */
   fresh: boolean;
   /** reset: ключ данных есть на этом компьютере, ключ восстановления не нужен. */
@@ -150,6 +167,27 @@ export interface AccountView {
   error: string;
   lastSync: number;
   kinds: SyncKind[];
+}
+
+/** Аккаунт на панели браузера. */
+export interface AccountBadge {
+  signedIn: boolean;
+  nick: string;
+  /** Номер фото, меняется вместе с ним. 0: фото нет. */
+  photo: number;
+  status: 'ok' | 'busy' | 'waking' | 'offline' | 'error' | 'expired';
+  lastSync: number;
+  nova: boolean;
+  deleteAt: number;
+}
+
+/** Где открыт аккаунт. */
+export interface AccountDevice {
+  id: string;
+  current: boolean;
+  device: string;
+  country: string;
+  seen: number;
 }
 
 /** Сохранённый вход без самого пароля. */
@@ -641,6 +679,8 @@ export interface SiteLoginPrompt {
 
 /** Состояние, по которому рисуется верхняя панель. */
 export interface UiState {
+  /** null: сервер для аккаунтов не задан. */
+  account: AccountBadge | null;
   tabs: TabInfo[];
   activeId: number;
   groups: TabGroup[];

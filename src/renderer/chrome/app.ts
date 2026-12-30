@@ -3,6 +3,7 @@ import { $, h, icon, mountIcons } from '../shared/dom';
 import { EXIT_LABELS, countryName } from '../../shared/labels';
 import { setLook } from '../shared/look';
 import { pauseWhenHidden, still } from '../shared/motion';
+import { drawAccount, openAccount } from './account';
 import { AddressBar } from './address';
 import { call, command, listen } from './api';
 import { AssistantPop } from './assistant';
@@ -62,6 +63,11 @@ const editGroup = (id: number): void => {
 };
 strip.onEditGroup = editGroup;
 reload.addEventListener('click', () => command(state?.loading ? 'stop' : 'reload'));
+$('#account').addEventListener('click', () => {
+  if (!state) return;
+  if (pops.current === 'account-pop') pops.close();
+  else openAccount(state, pops);
+});
 $('#menu-button').addEventListener('click', () => {
   if (!state) return;
   renderMenu(state, pops);
@@ -272,6 +278,7 @@ function render(s: UiState): void {
   downloads.style.setProperty('--done', String(Math.max(6, s.downloads.progress * 100)));
 
   renderBar(s);
+  drawAccount(s, pops);
   if (pops.current === 'menu' && (previous?.zoom !== s.zoom || previous.update !== s.update)) renderMenu(s, pops);
   if (pops.current === 'site') {
     if (previous?.activeId !== s.activeId) pops.close();

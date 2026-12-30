@@ -46,6 +46,11 @@ type Handler = (tab: Tab, ...args: never[]) => unknown;
  * собственные методы. Обычные сайты не могут вызвать ничего, от них приходит
  * только отметка «здесь что-то ввели».
  */
+/** Кабинет на сайте в новой вкладке. */
+function openSite(b: Browser): void {
+  if (b.account.site) b.tabs.create({ url: b.account.site });
+}
+
 export function installIpc(b: Browser): void {
   // Предел Chromium для адреса. При меньшем длинные ссылки открывались бы обрезанными.
   const str = (v: unknown): string => (typeof v === 'string' ? v.slice(0, 2 * 1024 * 1024) : '');
@@ -63,6 +68,12 @@ export function installIpc(b: Browser): void {
   const panel: Record<string, (...a: unknown[]) => unknown> = {
     // Без анимаций заставка была бы просто пустым экраном.
     ready: () => ({ splash: b.settings.data.splash && b.settings.data.animations, started: b.shell.started, state: b.state() }),
+    accountPhoto: () => b.account.view().avatar,
+    accountEmail: () => b.account.view().email,
+    accountLook: () => b.account.look(),
+    accountSync: () => b.account.syncNow(),
+    accountLeave: () => b.account.signOut(),
+    accountSite: () => openSite(b),
     updateNow: () => b.updates.now(),
     updateAsk: () => b.shell.focusPanel(),
     splashLeave: (ms) => {
@@ -482,9 +493,17 @@ export function installIpc(b: Browser): void {
         if (/^https:/i.test(str(url))) b.tabs.create({ url });
       },
       accountProject: (_t, url: string, key: string) => b.account.setProject(str(url), str(key)),
+      accountLook: () => b.account.look(),
+      accountCode: (_t, code: string) => b.account.enterCode(str(code)),
+      accountProfile: (_t, nick: unknown, avatar: unknown) =>
+        b.account.editProfile(typeof nick === 'string' ? nick : undefined, avatar === null ? null : typeof avatar === 'string' && avatar ? avatar : undefined),
+      accountDevices: () => b.account.devices(),
+      accountDeviceEnd: (_t, id: string) => b.account.endDevice(str(id)),
+      accountDeleteCode: (_t, code: string) => b.account.confirmRemoval(str(code)),
+      accountSite: () => openSite(b),
       accountCreate: (_t, email: string, password: string) => b.account.signUp(str(email), str(password)),
       accountEnter: (_t, email: string, password: string) => b.account.signIn(str(email), str(password)),
-      accountExternal: (_t, provider: string) => b.account.external(provider === 'azure' ? 'azure' : 'google'),
+      accountExternal: (_t, provider: string) => b.account.external(provider === 'azure' || provider === 'apple' ? provider : 'google'),
       accountRecover: (_t, email: string) => b.account.recover(str(email)),
       accountUnlock: (_t, password: string) => b.account.unlock(str(password)),
       accountReset: (_t, password: string, key: string, erase: boolean) => b.account.reset(str(password), str(key), erase === true),

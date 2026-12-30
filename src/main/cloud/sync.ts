@@ -1,6 +1,7 @@
 import type { SyncKind } from '../../shared/types';
 import { JsonStore } from '../store';
 import type { VaultKeys } from './crypto';
+import { merge3 } from './merge';
 import type { Supabase } from './supabase';
 
 const PAGE = 500;
@@ -20,6 +21,8 @@ export interface Source {
   write(items: { key: string; value: unknown; time: number }[]): void;
   /** Пропала ли запись потому, что её удалил человек. */
   deletes: boolean;
+  /** Одна запись хранит много разных правок: одновременные нужно объединять, а не выбирать одну. */
+  joint?: boolean;
   /** false: файл с данными не прочитался, сравнивать с ним нельзя. */
   intact: boolean;
 }
@@ -37,6 +40,8 @@ interface State {
   /** Виды данных, у которых первое объединение с облаком уже прошло. */
   merged: SyncKind[];
   known: Record<string, Known>;
+  /** Значения из облака, с которых начались здешние правки. Только для объединяемых записей. */
+  base: Record<string, string>;
   /** Историю очистили в это время, облако об этом ещё не знает. */
   cleared: number;
 }
@@ -49,7 +54,7 @@ interface Row {
   rev: number;
 }
 
-const EMPTY = (): State => ({ cursor: 0, merged: [], known: {}, cleared: 0 });
+const EMPTY = (): State => ({ cursor: 0, merged: [], known: {}, base: {}, cleared: 0 });
 const aad = (r: { id: string; kind: string; time: number }): string => `${r.kind}|${r.id}|${r.time}`;
 
 /**
@@ -82,7 +87,11 @@ export class Sync {
   /** Вид данных снова объединяется с облаком, как при первом входе. */
   restart(kind: SyncKind): void {
     const { known } = this.state;
-    for (const id of Object.keys(known)) if (known[id]!.kind === kind) delete known[id];
+    for (const id of Object.keys(known)) {
+      if (known[id]!.kind !== kind) continue;
+      delete known[id];
+      delete this.state.base[id];
+    }
     this.state.merged = this.state.merged.filter((k) => k !== kind);
     this.state.cursor = 0;
     this.store.save();
@@ -170,17 +179,20 @@ export class Sync {
 
   private apply(keys: VaultKeys, rows: Row[]): number {
     const { known } = this.state;
-    const batches = new Map<SyncKind, { id: string; key: string; value: unknown; time: number }[]>();
+    /** ours: значение из облака, к которому добавились здешние правки. */
+    const batches = new Map<SyncKind, { id: string; key: string; value: unknown; time: number; ours?: string }[]>();
     let bad = 0;
     for (const row of rows) {
       const mine = known[row.id];
-      if (mine && (row.time < mine.time || (row.time === mine.time && !mine.dirty))) continue;
+      const joint = this.sources[row.kind].joint === true && mine?.dirty === true && !mine.deleted && row.id in this.state.base;
+      if (mine && !joint && (row.time < mine.time || (row.time === mine.time && !mine.dirty))) continue;
       const text = keys.unseal(row.data, aad(row));
       if (text === null) {
         bad++;
         continue;
       }
-      const { k, v: value } = JSON.parse(text) as { k: string; v: unknown };
+      const { k, v } = JSON.parse(text) as { k: string; v: unknown };
+      let value = v;
       // У удалённых записей ключа нет: находим его среди своих данных.
       const key = value === null ? this.keyOf(keys, row) : k;
       if (key === null) {
@@ -192,8 +204,14 @@ export class Sync {
           for (const [id, h] of Object.entries(known)) if (h.kind === 'history' && h.time < row.time) delete known[id];
         } else if (row.time < this.state.cleared) continue;
       }
+      let ours: string | undefined;
+      if (joint && value !== null) {
+        value = merge3(JSON.parse(this.state.base[row.id]!), this.sources[row.kind].read().get(key)?.value, value, mine!.time > row.time);
+        // Здешние правки в облако ещё не попали: запись останется в очереди на отправку.
+        if (JSON.stringify(value) !== JSON.stringify(v)) ours = JSON.stringify(v);
+      } else if (mine && (row.time < mine.time || (row.time === mine.time && !mine.dirty))) continue;
       if (!batches.has(row.kind)) batches.set(row.kind, []);
-      batches.get(row.kind)!.push({ id: row.id, key, value, time: row.time });
+      batches.get(row.kind)!.push({ id: row.id, key, value, time: row.time, ...(ours === undefined ? {} : { ours }) });
     }
     // Темы раньше настроек: настройка может ссылаться на новую тему.
     for (const kind of ['theme', 'setting', 'bookmark', 'password', 'history', 'extension'] as const) {
@@ -202,9 +220,11 @@ export class Sync {
       this.sources[kind].write(items);
       // Хеш считаем по тому, что получилось: иначе устройства бесконечно поправляли бы друг друга.
       const now = this.sources[kind].read();
-      for (const { id, key, value, time } of items) {
+      for (const { id, key, value, time, ours } of items) {
         const saved = now.get(key);
-        if (saved) known[id] = { kind, time, hash: keys.hash(JSON.stringify(saved.value)) };
+        if (saved && this.sources[kind].joint) this.state.base[id] = ours ?? JSON.stringify(saved.value);
+        if (saved && ours !== undefined) known[id] = { kind, time: Math.max(Date.now(), time + 1), hash: keys.hash(JSON.stringify(saved.value)), dirty: true };
+        else if (saved) known[id] = { kind, time, hash: keys.hash(JSON.stringify(saved.value)) };
         else if (value === null) known[id] = { kind, time, hash: '', deleted: true };
         else delete known[id];
       }
@@ -241,19 +261,22 @@ export class Sync {
     for (const kind of this.kinds()) {
       for (const [key, { value }] of this.sources[kind].read()) local.set(keys.id(kind, key), { key, value });
     }
-    const rows: { entry: Known; id: string; row: object }[] = [];
+    const rows: { entry: Known; id: string; row: object; value?: unknown }[] = [];
     for (const [id, entry] of Object.entries(known)) {
       if (!entry.dirty || !this.kinds().includes(entry.kind)) continue;
       const item = local.get(id);
       if (entry.deleted) rows.push({ entry, id, row: pack(id, entry.kind, entry.time, '', null) });
-      else if (item) rows.push({ entry, id, row: pack(id, entry.kind, entry.time, item.key, item.value) });
+      else if (item) rows.push({ entry, id, row: pack(id, entry.kind, entry.time, item.key, item.value), value: item.value });
       else delete known[id];
     }
     for (let i = 0; i < rows.length; i += BATCH) {
       const part = rows.slice(i, i + BATCH);
       await upsert(part.map((r) => r.row));
       // Если запись успела измениться ещё раз, в known уже другой объект.
-      for (const { entry } of part) delete entry.dirty;
+      for (const { entry, id, value } of part) {
+        delete entry.dirty;
+        if (this.sources[entry.kind].joint) this.state.base[id] = JSON.stringify(value);
+      }
       this.store.save();
     }
   }

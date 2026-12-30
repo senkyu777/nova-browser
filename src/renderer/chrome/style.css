@@ -1109,6 +1109,7 @@ body {
 }
 
 #site,
+#account-pop,
 #proxy-pop,
 #keys-pop,
 #ext-pop,
@@ -1472,6 +1473,67 @@ body {
     opacity: 1;
     transform: none;
   }
+}
+
+/* Аккаунт */
+.face {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font: 600 12px/1 var(--font-display);
+}
+#account.expired .face {
+  opacity: 0.45;
+}
+#account-pop {
+  width: 316px;
+}
+#account-pop .who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 4px;
+}
+#account-pop .who .face {
+  width: 52px;
+  height: 52px;
+  font-size: 22px;
+}
+#account-pop .who .grow {
+  min-width: 0;
+}
+#account-pop h2 {
+  margin: 0;
+  font: 600 16px/1.35 var(--font-display);
+  overflow-wrap: anywhere;
+}
+#account-pop .mail {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+#account-pop .mail span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#account-pop .mail .ib {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+#account-pop .state {
+  margin: 4px 12px 10px;
+  font-size: 13px;
+  color: var(--text-2);
 }
 
 /* Удаление запроса из подсказок */
