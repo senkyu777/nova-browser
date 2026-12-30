@@ -4,6 +4,15 @@ import type { Browser } from './browser';
 import type { Tab } from './tabs';
 import { pictureInPicture, screenshot, toggleReader } from './tools';
 
+/** Новая вкладка: курсор сразу в адресной строке. */
+export function newTab(b: Browser, options: Parameters<Browser['tabs']['create']>[0] = {}): void {
+  b.tabs.create(options);
+  // В режиме фокуса адресной строки нет: курсор остаётся в поиске на странице.
+  if (b.shell.focusMode) return;
+  b.shell.focusPanel();
+  b.sendPanel('focus-address', 'new');
+}
+
 /** Все действия браузера в одном месте: их вызывают клавиши, меню и панель. */
 export function runCommand(b: Browser, name: string, arg?: number): void {
   const tab = b.tabs.active;
@@ -11,7 +20,7 @@ export function runCommand(b: Browser, name: string, arg?: number): void {
   const nav = tab.wc.navigationHistory;
   switch (name) {
     case 'new-tab':
-      b.tabs.create();
+      newTab(b);
       break;
     case 'close-tab':
       b.tabs.close(arg ?? tab.id);

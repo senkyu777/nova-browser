@@ -703,6 +703,10 @@ export interface Suggestion {
   title: string;
   /** Строка, которую нужно открыть. */
   value: string;
+  /** Набранное, дописанное до адреса: «s» и «spotify.com». */
+  fill?: string;
+  /** Значок сайта. */
+  icon?: string;
 }
 
 /** Плитка на главной странице. */

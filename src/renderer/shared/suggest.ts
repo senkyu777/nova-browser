@@ -1,5 +1,5 @@
 import type { Suggestion } from '../../shared/types';
-import { $, h, icon, type IconName } from './dom';
+import { $, h, icon, siteIcon, type IconName } from './dom';
 import { call } from './page';
 
 const ICONS: Record<Suggestion['type'], IconName> = {
@@ -10,7 +10,10 @@ const ICONS: Record<Suggestion['type'], IconName> = {
   bookmark: 'star',
 };
 
-/** Подсказки под строкой поиска. Появляются только после ввода или нажатия на строку. */
+/**
+ * Подсказки под строкой поиска. Появляются только после ввода или нажатия на строку.
+ * complete: дописывать набранное до привычного адреса.
+ */
 export class Suggest {
   private readonly box = $('#recent');
   private items: Suggestion[] = [];
@@ -20,8 +23,15 @@ export class Suggest {
   constructor(
     private readonly input: HTMLInputElement,
     private readonly open = (value: string): void => void call('navigate', value),
+    private readonly complete = false,
   ) {
-    input.addEventListener('input', () => void this.load());
+    input.addEventListener('input', (e) => {
+      const { inputType, isComposing } = e as InputEvent;
+      // Прежний выбор относится к прежнему тексту.
+      this.index = -1;
+      const atEnd = input.selectionStart === input.value.length;
+      void this.load(this.complete && atEnd && !isComposing && !inputType?.startsWith('delete'));
+    });
     input.addEventListener('pointerdown', () => void this.load());
     input.addEventListener('blur', () => this.hide());
     input.addEventListener('keydown', (e) => {
@@ -52,17 +62,27 @@ export class Suggest {
     [...this.box.children].forEach((el, i) => el.setAttribute('aria-selected', String(i === index)));
   }
 
-  private async load(): Promise<void> {
+  private async load(complete = false): Promise<void> {
     const id = ++this.request;
-    const items = await call<Suggestion[]>('suggest', this.input.value);
+    const text = this.input.value;
+    const items = await call<Suggestion[]>('suggest', text, complete);
     if (id !== this.request) return;
     this.hide();
     if (!items.length) return;
     const mine = this.request;
     this.draw(items);
-    const more = await call<Suggestion[]>('hints', this.input.value);
+    const fill = items[0]?.fill;
+    if (fill && this.input.value === text) {
+      this.input.value = fill;
+      this.input.setSelectionRange(text.length, fill.length);
+      this.select(0);
+    }
+    const first = this.index;
+    const more = await call<Suggestion[]>('hints', text, complete);
     // Пока сервер думал, человек мог уже выбрать строку или набрать дальше.
-    if (mine === this.request && more.length && this.index < 0) this.draw(more);
+    if (mine !== this.request || !more.length || this.index !== first) return;
+    this.draw(more);
+    this.select(first);
   }
 
   private draw(items: Suggestion[]): void {
@@ -83,8 +103,10 @@ export class Suggest {
         onpointerdown: (e: Event) => e.preventDefault(),
         onclick: () => this.open(s.value),
       },
-      icon(ICONS[s.type]),
+      s.icon ? siteIcon(s.icon, '') : icon(ICONS[s.type]),
       h('span', { class: 'text' }, s.title),
+      (s.type === 'history' || s.type === 'bookmark') &&
+        h('span', { class: 'where' }, s.value.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')),
       s.type === 'recent' &&
         h(
           'button',

@@ -15,7 +15,8 @@ import { serveStorePage } from './extensions/store-page';
 import { introduce } from './identity';
 import { Importer } from './import';
 import { installIpc } from './ipc';
-import { BookmarkStore, HistoryStore, SearchStore, TopSites, localSuggestions } from './library';
+import { BookmarkStore, HistoryStore, SearchStore, TopSites } from './library';
+import { Links, bare } from './links';
 import { join } from 'node:path';
 import { domainToUnicode } from 'node:url';
 import { NovaSearch } from './nova-search';
@@ -64,6 +65,7 @@ export class Browser {
   readonly bookmarks = new BookmarkStore();
   readonly searches = new SearchStore();
   readonly topSites = new TopSites(this.history);
+  readonly links = new Links(this.history, this.bookmarks, this.topSites);
   readonly safeBrowsing = new SafeBrowsing(this.service, new DangerLists(this.settings, this.service));
   readonly adblock = new Adblock(this.settings, this.service);
   readonly drm = new Drm();
@@ -400,7 +402,8 @@ export class Browser {
     return searchUrl(query.trim(), this.settings.data);
   }
 
-  suggest(query: string): Suggestion[] {
+  /** Первой стоит та строка, которую откроет Enter. complete: можно дописать набранное до привычного адреса. */
+  suggest(query: string, complete = false): Suggestion[] {
     const text = query.trim();
     const recent = this.searches
       .list(text, text ? 4 : 8)
@@ -413,19 +416,24 @@ export class Browser {
       value: `?${text}`,
     };
     const url = toUrl(text);
-    const first: Suggestion[] = url ? [{ type: 'url', title: text, value: url }, search] : [search];
-    return [...first, ...recent.slice(0, 3), ...localSuggestions(text, this.history, this.bookmarks)].slice(0, 9);
+    const usual = complete ? this.links.complete(text) : null;
+    const first: Suggestion[] = usual ? [usual] : [];
+    if (url && (!usual || bare(usual.value) !== bare(url))) first.push({ type: 'url', title: text, value: url });
+    const known = new Set(first.map((s) => bare(s.value)));
+    const links = this.links.find(text, 6).filter((s) => !known.has(bare(s.value))).slice(0, 5);
+    // Набирают адрес: сначала ссылки, поиск после них.
+    return [...(first.length ? [...first, ...links, search] : [search, ...links]), ...recent.slice(0, 3)].slice(0, 9);
   }
 
   /** Список suggest() вместе с подсказками сервера SearXNG. Пусто: добавить нечего. */
-  async hints(query: string): Promise<Suggestion[]> {
+  async hints(query: string, complete = false): Promise<Suggestion[]> {
     const text = query.trim();
     const { searchEngine, searchHints } = this.settings.data;
     // Адреса серверу не отправляем: в них бывает личное.
     if (text.length < 2 || !searchHints || searchEngine !== NOVA_SEARCH || toUrl(text)) return [];
     const phrases = await this.novaSearch.hints(text);
     if (!phrases.length) return [];
-    const base = this.suggest(text);
+    const base = this.suggest(text, complete);
     const known = new Set(base.map((s) => s.title.toLowerCase()).concat(text.toLowerCase()));
     const fresh = phrases
       .filter((p) => !known.has(p.toLowerCase()))

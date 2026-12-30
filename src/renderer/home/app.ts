@@ -12,7 +12,7 @@ mountIcons();
 const query = $<HTMLInputElement>('#query');
 const backdrop = new Backdrop();
 const sky = new Sky();
-const suggest = new Suggest(query);
+const suggest = new Suggest(query, undefined, true);
 let shown: Background | null = null;
 let measuring = 0;
 

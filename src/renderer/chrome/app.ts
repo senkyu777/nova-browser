@@ -316,7 +316,7 @@ function render(s: UiState): void {
 
 listen((channel, data) => {
   if (channel === 'state') render(data as UiState);
-  else if (channel === 'focus-address') address.focus();
+  else if (channel === 'focus-address') address.focus(data === 'new');
   else if (channel === 'palette') palette.open(data as PaletteMode);
   else if (channel === 'sound') tabWindow(data as number);
   // Название новой группы приходит вместе с ближайшим состоянием.

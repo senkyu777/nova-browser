@@ -27,7 +27,7 @@ import { letterOf, type Browser } from './browser';
 import { saveSearchFiles } from './nova-search';
 import { STORE } from './extensions/store-page';
 import { siteOf } from './proxy';
-import { displayUrl, runCommand } from './commands';
+import { displayUrl, newTab, runCommand } from './commands';
 import { sideItems } from './side';
 import { LISTS } from './security/filter-lists';
 import { tabAction, tabMenu } from './tab-menu';
@@ -110,7 +110,7 @@ export function installIpc(b: Browser): void {
     groupAction: (id, action) => {
       const last = b.tabs.list.findLastIndex((t) => t.group === num(id));
       if (last < 0) return;
-      if (action === 'new-tab') b.tabs.create({ index: last + 1, group: num(id) });
+      if (action === 'new-tab') newTab(b, { index: last + 1, group: num(id) });
       if (action === 'ungroup') b.tabs.ungroup(num(id));
       if (action === 'close') b.tabs.closeGroup(num(id));
     },
@@ -123,8 +123,8 @@ export function installIpc(b: Browser): void {
       if (!tab) return;
       b.navigate(tab, str(input));
     },
-    suggest: (q) => b.suggest(str(q)),
-    hints: (q) => b.hints(str(q).slice(0, 200)),
+    suggest: (q, complete) => b.suggest(str(q), complete === true),
+    hints: (q, complete) => b.hints(str(q).slice(0, 200), complete === true),
     forgetSearch: (q) => b.searches.remove(str(q)),
     focusPage: () => b.shell.focusPage(),
     answer: (id, allow, remember) => b.tabs.answer(num(id), allow === true, remember === true),
@@ -272,8 +272,8 @@ export function installIpc(b: Browser): void {
   };
 
   const typing: Record<string, Handler> = {
-    suggest: (_t, text: string) => b.suggest(str(text)),
-    hints: (_t, text: string) => b.hints(str(text).slice(0, 200)),
+    suggest: (_t, text: string, complete: boolean) => b.suggest(str(text), complete === true),
+    hints: (_t, text: string, complete: boolean) => b.hints(str(text).slice(0, 200), complete === true),
     forgetSearch: (_t, q: string) => b.searches.remove(str(q)),
   };
 

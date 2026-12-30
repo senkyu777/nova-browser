@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import type { Bookmark, HistoryEntry, SearchRecord, Suggestion, TopSite } from '../shared/types';
+import type { Bookmark, HistoryEntry, SearchRecord, TopSite } from '../shared/types';
 import { JsonStore, reviveArray } from './store';
 
 const HISTORY_LIMIT = 10_000;
@@ -294,34 +294,4 @@ export class BookmarkStore extends EventEmitter<{ change: [] }> {
     this.store.save();
     this.emit('change');
   }
-}
-
-/** Подсказки адресной строки: только локальные данные, ввод никуда не отправляется. */
-export function localSuggestions(
-  query: string,
-  history: HistoryStore,
-  bookmarks: BookmarkStore,
-): Suggestion[] {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return [];
-  const match = (title: string, url: string): boolean => {
-    const text = `${title} ${url}`.toLowerCase();
-    return words.every((w) => text.includes(w));
-  };
-  const seen = new Set<string>();
-  const out: Suggestion[] = [];
-  const push = (type: Suggestion['type'], title: string, url: string): void => {
-    if (seen.has(url)) return;
-    seen.add(url);
-    out.push({ type, title: title || url, value: url });
-  };
-  for (const b of bookmarks.list()) {
-    if (out.length >= 3) break;
-    if (match(b.title, b.url)) push('bookmark', b.title, b.url);
-  }
-  for (const h of history.list(query, 60)) {
-    if (out.length >= 6) break;
-    push('history', h.title, h.url);
-  }
-  return out;
 }

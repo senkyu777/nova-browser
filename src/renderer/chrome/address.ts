@@ -1,5 +1,5 @@
 import type { Suggestion, UiState } from '../../shared/types';
-import { $, h, icon, type IconName } from '../shared/dom';
+import { $, h, icon, siteIcon, type IconName } from '../shared/dom';
 import { call } from './api';
 import type { Popovers } from './popovers';
 
@@ -21,26 +21,41 @@ export class AddressBar {
   private selected = 0;
   private request = 0;
   private typed = false;
+  /** Что набрал сам человек, без дописанного. */
+  private text = '';
+  /** Для какого текста показан список: он приходит чуть позже ввода. */
+  private shownFor = '';
+  /** Новая вкладка: курсор уже здесь, а список ждёт первой буквы. */
+  private quiet = false;
   private state: UiState | null = null;
 
   constructor(private readonly pops: Popovers) {
     this.input.addEventListener('focus', () => {
-      this.input.value = this.state?.url ?? '';
+      this.input.value = this.quiet ? '' : (this.state?.url ?? '');
       this.input.select();
+      this.text = '';
       // Пустая строка сразу предлагает недавние запросы.
-      if (!this.input.value) void this.suggest();
+      if (!this.input.value && !this.quiet) void this.suggest();
+      this.quiet = false;
     });
     // Первое нажатие выделяет адрес целиком, а не ставит курсор.
     this.input.addEventListener('pointerdown', (e) => {
-      if (document.activeElement === this.input) return;
+      if (document.activeElement === this.input) {
+        if (!this.input.value && !this.items.length) void this.suggest();
+        return;
+      }
       e.preventDefault();
       this.input.focus();
     });
     this.input.addEventListener('blur', () => this.reset());
     addEventListener('blur', () => this.input.blur());
-    this.input.addEventListener('input', () => {
+    this.input.addEventListener('input', (e) => {
+      const { inputType, isComposing } = e as InputEvent;
       this.typed = true;
-      void this.suggest();
+      this.text = this.input.value;
+      // Стирают или правят середину: дописывать нельзя, иначе лишнее не убрать.
+      const atEnd = this.input.selectionStart === this.text.length;
+      void this.suggest(atEnd && !isComposing && !inputType?.startsWith('delete'));
     });
     this.input.addEventListener('keydown', (e) => this.onKey(e));
   }
@@ -48,10 +63,19 @@ export class AddressBar {
   update(state: UiState): void {
     const moved = this.state?.activeId !== state.activeId || this.state?.url !== state.url;
     this.state = state;
-    if (moved && !(this.typed && document.activeElement === this.input)) this.paint();
+    const here = document.activeElement === this.input;
+    if (!moved || (this.typed && here)) return;
+    this.paint();
+    if (here) this.input.select();
   }
 
-  focus(): void {
+  /** fresh: открыта новая вкладка, прежний адрес не нужен. */
+  focus(fresh = false): void {
+    if (fresh) {
+      this.reset();
+      this.quiet = true;
+      this.input.blur();
+    }
     if (document.activeElement === this.input) this.input.select();
     else this.input.focus();
   }
@@ -94,14 +118,21 @@ export class AddressBar {
     if (this.pops.current === 'suggest') this.pops.close();
   }
 
-  private async suggest(): Promise<void> {
+  private async suggest(complete = false): Promise<void> {
     const id = ++this.request;
-    const items = await call<Suggestion[]>('suggest', this.input.value);
+    const { text } = this;
+    const items = await call<Suggestion[]>('suggest', text, complete);
     if (id !== this.request) return;
+    this.shownFor = text;
     if (!items.length) return this.closeList();
-    this.selected = this.input.value ? 0 : -1;
+    this.selected = text ? 0 : -1;
     this.draw(items);
-    const more = await call<Suggestion[]>('hints', this.input.value);
+    const fill = items[0]?.fill;
+    if (fill && this.input.value === text) {
+      this.input.value = fill;
+      this.input.setSelectionRange(text.length, fill.length);
+    }
+    const more = await call<Suggestion[]>('hints', text, complete);
     // Пока сервер думал, человек мог уже выбрать строку стрелками.
     if (id === this.request && more.length && this.selected <= 0) this.draw(more);
   }
@@ -122,7 +153,7 @@ export class AddressBar {
             onclick: () => this.go(s.value),
             onpointermove: () => this.select(i, false),
           },
-          icon(SUGGEST_ICONS[s.type]),
+          s.icon ? siteIcon(s.icon, '') : icon(SUGGEST_ICONS[s.type]),
           h('span', { class: 'grow' }, s.title),
           s.type === 'history' || s.type === 'bookmark'
             ? h('span', { class: 'side' }, s.value.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''))
@@ -157,8 +188,9 @@ export class AddressBar {
   private onKey(e: KeyboardEvent): void {
     if (e.key === 'Enter' && !this.input.value.trim()) return;
     if (e.key === 'Enter') {
-      const picked = this.items[this.selected];
-      this.go(picked && this.typed && this.selected > 0 ? picked.value : this.input.value);
+      // Список ещё не успел за вводом: открываем то, что набрано.
+      const picked = this.typed && this.shownFor === this.text ? this.items[this.selected] : undefined;
+      this.go(picked?.value ?? this.input.value);
     } else if (e.key === 'Escape') {
       if (this.typed) {
         this.reset();

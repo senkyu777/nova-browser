@@ -31,6 +31,8 @@ const HAS_ARTICLE =
 
 /** Изоляция включена всегда и настройками не отключается. */
 const WEB_PREFERENCES: Electron.WebPreferences = {
+  // Курсор в адресной строке новой вкладки не должен уходить на страницу, когда она загрузится.
+  focusOnNavigation: false,
   sandbox: true,
   contextIsolation: true,
   nodeIntegration: false,
