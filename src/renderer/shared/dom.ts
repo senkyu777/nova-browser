@@ -115,7 +115,7 @@ export function siteIcon(image: string | null, letter: string): Element {
     return el;
   };
   if (!image) return spare();
-  const img = h('img', { src: image, alt: '', draggable: 'false' });
+  const img = h('img', { class: 'site-icon', src: image, alt: '', draggable: 'false' });
   img.addEventListener('error', () => img.replaceWith(spare()));
   return img;
 }

@@ -140,6 +140,14 @@ svg.i {
   stroke-linejoin: round;
   flex: none;
 }
+/* Сайты отдают значки любого размера. :where уступает правилам, где место другое. */
+:where(img.site-icon) {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 4px;
+  object-fit: contain;
+}
 
 .btn {
   position: relative;
