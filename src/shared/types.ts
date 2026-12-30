@@ -153,6 +153,8 @@ export interface ExtensionInfo {
   warnings: string[];
   /** Чего Nova для него не умеет. */
   limits: string[];
+  /** Почему расширение не сделает главного. Пусто: таких пробелов нет. */
+  useless: string;
   options: boolean;
   error: string;
   /** Обновление, которое просит новые разрешения. */
@@ -178,7 +180,10 @@ export interface AskInfo {
   text: string;
   list: string[];
   note: string;
+  /** Пусто: согласия не нужно, это сообщение. */
   yes: string;
+  /** По умолчанию «Отмена». */
+  no?: string;
 }
 
 /** Прежний браузер на этом компьютере. */

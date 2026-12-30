@@ -49,7 +49,10 @@ export function serveStorePage(extensions: Extensions, tabs: TabManager): void {
     if (!isExtensionId(id)) return { result: 'invalid_id' };
     const problem = await extensions.installFromStore(id);
     if (problem === 'cancelled') return { result: 'user_cancelled' };
-    if (problem) return { result: 'install_error', message: problem };
+    if (problem) {
+      void extensions.failed(problem);
+      return { result: 'install_error', message: problem };
+    }
     setTimeout(() => {
       const frame = event.senderFrame;
       if (frame && !frame.isDestroyed()) frame.send('chrome.management.onInstalled', info(id));

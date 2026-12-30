@@ -9,11 +9,12 @@ import { JsonStore } from '../store';
 import { addressOf, type Tab, type TabManager } from '../tabs';
 import { isExtensionId, openCrx, unpack } from './crx';
 import { guardRouter, type Router } from './guard';
-import { iconOf, limitsOf, localize, optionsOf, readManifest, warningsOf, type Manifest } from './manifest';
+import { iconOf, limitsOf, localize, optionsOf, readManifest, uselessOf, warningsOf, type Manifest } from './manifest';
 
 const UPDATE_URL = 'https://clients2.google.com/service/update2/crx';
 const UPDATE_EVERY_MS = 5 * 60 * 60_000;
 const FIRST_UPDATE_MS = 60_000;
+const START_WAIT_MS = 1500;
 const MAX_FILE = 200 * 1024 * 1024;
 
 interface Saved extends ExtensionInfo {
@@ -160,8 +161,9 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
 
   /** Загружает установленное. Вызывается один раз при запуске. */
   async start(): Promise<void> {
-    for (const e of Object.values(this.store.data)) if (e.enabled) await this.load(e);
-    this.changed();
+    const all = Promise.all(Object.values(this.store.data).map((e) => (e.enabled ? this.load(e) : null))).then(() => this.changed());
+    // Сломанное расширение не должно задерживать запуск браузера.
+    await Promise.race([all, new Promise((done) => setTimeout(done, START_WAIT_MS))]);
     setTimeout(() => void this.update(), FIRST_UPDATE_MS).unref();
     setInterval(() => void this.update(), UPDATE_EVERY_MS).unref();
   }
@@ -220,22 +222,45 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
     return Object.hasOwn(this.store.data, id) ? this.store.data[id] : undefined;
   }
 
-  private async loadIn({ session }: Realm, e: Saved): Promise<void> {
+  /** Ответ: почему не запустился фоновый скрипт, или пустая строка. */
+  private async loadIn({ session }: Realm, e: Saved): Promise<string> {
     const loaded = await session.extensions.loadExtension(e.path);
-    const m = loaded.manifest as Manifest;
-    if (m.background?.service_worker) await session.serviceWorkers.startWorkerForScope(loaded.url).catch(() => {});
+    if (!(loaded.manifest as Manifest).background?.service_worker) return '';
+    const { serviceWorkers } = session;
+    let reason = '';
+    const listen = (_e: unknown, d: Electron.MessageDetails): void => {
+      if (d.level === 3 && d.sourceUrl.startsWith(loaded.url) && /^Uncaught (?!\(in promise\))/.test(d.message)) reason ||= d.message.slice(0, 200);
+    };
+    serviceWorkers.on('console-message', listen);
+    try {
+      // Сразу после установки скрипт бывает ещё не готов, поэтому попыток несколько.
+      for (const pause of [0, 500, 1500, 3000]) {
+        await new Promise((done) => setTimeout(done, pause));
+        if (!session.extensions.getExtension(loaded.id)) return '';
+        const started = await serviceWorkers.startWorkerForScope(loaded.url).then(() => true, () => false);
+        if (started || Object.values(serviceWorkers.getAllRunning()).some((w) => w.scope === loaded.url)) return '';
+      }
+      return reason || 'фоновый скрипт не ответил';
+    } finally {
+      serviceWorkers.off('console-message', listen);
+    }
   }
 
   private async load(e: Saved): Promise<string> {
+    // Список того, что Nova не умеет, мог измениться с её обновлением.
+    const known = await readManifest(e.path);
+    if (known) Object.assign(e, { limits: limitsOf(known), useless: uselessOf(known) });
     try {
-      await this.loadIn(this.main, e);
-      e.error = '';
+      const reason = await this.loadIn(this.main, e);
+      if (reason) console.error('Расширение без фонового скрипта:', e.name, reason);
+      e.error = reason ? `Расширение не работает: ему нужны возможности Chrome, которых в Nova нет. Ошибка: ${reason}` : '';
       for (const realm of this.realms.values()) await this.loadIn(realm, e).catch(() => {});
     } catch (error) {
       console.error('Расширение не загрузилось:', text(error));
-      e.error = (await readManifest(e.path)) ? 'Расширение не запустилось: Nova его не поддерживает или в нём ошибка' : 'Папка расширения не найдена или повреждена';
+      e.error = known ? 'Расширение не запустилось: Nova его не поддерживает или в нём ошибка' : 'Папка расширения не найдена или повреждена';
+      return e.error;
     }
-    return e.error;
+    return '';
   }
 
   private unload(id: string): void {
@@ -300,9 +325,20 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
       icon: e.icon,
       text: e.warnings.length ? `${from} Расширение сможет:` : `${from} Особых разрешений оно не просит.`,
       list: e.warnings,
-      note: e.limits.length ? `В Nova не будут работать: ${e.limits.join(', ')}.` : '',
+      note: [e.useless, e.limits.length ? `В Nova не будут работать: ${e.limits.join(', ')}.` : ''].filter(Boolean).join(' '),
       yes: 'Установить',
     });
+  }
+
+  /** Расширение установлено, но не заработало: молчать об этом нельзя. */
+  private async tell(e: Saved): Promise<void> {
+    const remove = await this.question({ title: `«${e.name}» не работает в Nova`, icon: e.icon, text: e.error, list: [], note: 'Оно останется в списке, но пользы от него не будет.', yes: 'Удалить', no: 'Оставить' });
+    if (remove) await this.remove(e.id);
+  }
+
+  /** Магазин о причине неудачи не пишет. */
+  async failed(problem: string): Promise<void> {
+    await this.question({ title: 'Расширение не установлено', icon: '', text: problem.endsWith('.') ? problem : `${problem}.`, list: [], note: '', yes: '', no: 'Понятно' });
   }
 
   private async askMore(extension: Extension, extra: Pick<Manifest, 'permissions' | 'host_permissions'>): Promise<boolean> {
@@ -339,6 +375,7 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
       icon: await iconOf(dir, m),
       warnings: warningsOf(m),
       limits: limitsOf(m),
+      useless: uselessOf(m),
       options: optionsOf(m) !== '',
       enabled: true,
       pinned: true,
@@ -405,6 +442,7 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
       this.store.data[id] = e;
       this.share(id, e.name);
       this.changed();
+      if (e.error) void this.tell(e);
       return null;
     } catch (e) {
       return text(e);
@@ -435,6 +473,7 @@ export class Extensions extends EventEmitter<{ change: []; action: [] }> {
       if (problem) return problem;
       this.store.data[e.id] = e;
       this.changed();
+      if (e.error) void this.tell(e);
       return null;
     } catch (error) {
       return `Расширение не загрузилось: ${text(error)}`;

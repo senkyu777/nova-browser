@@ -113,7 +113,8 @@ export class Browser {
       this.sendPages('settings');
     });
     installIpc(this);
-    this.web.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'webstore.js') });
+    // И во вкладках с прокси, VPN и Tor: иначе кнопка «Установить» там не работает.
+    for (const s of this.sites) s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'webstore.js') });
     serveStorePage(this.extensions, this.tabs);
     this.extensions.on('action', () => this.touch());
     this.extensions.on('change', () => {

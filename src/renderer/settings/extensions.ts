@@ -83,6 +83,7 @@ function card(e: ExtensionInfo): HTMLElement {
         h('div', { class: 'hint' }, `Версия ${e.version}. ${e.source === 'store' ? 'Из Chrome Web Store.' : `Из папки ${e.path}`}`),
         e.description ? h('div', { class: 'hint' }, e.description) : null,
         e.error ? note(e.error, true) : null,
+        !e.error && e.useless ? note(e.useless, true) : null,
       ),
       toggle(e.enabled, `Включить ${e.name}`, (on) => void call('extensionEnable', e.id, on)),
       trash(`Удалить ${e.name}`, act('extensionRemove')),

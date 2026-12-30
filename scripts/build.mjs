@@ -74,7 +74,22 @@ results.push(await build({
 }));
 
 const modules = join(root, 'node_modules');
-await cp(join(modules, 'electron-chrome-extensions/dist/chrome-extension-api.preload.js'), join(dist, 'preload/extensions.js'));
+{
+  const source = await readFile(join(modules, 'electron-chrome-extensions/dist/chrome-extension-api.preload.js'), 'utf8');
+  const extras = await readFile(join(src, 'preload/extension-extras.js'), 'utf8');
+  const swap = (text, from, to) => {
+    if (text.split(from).length !== 2) throw new Error('electron-chrome-extensions изменился, проверьте scripts/build.mjs');
+    return text.replace(from, () => to);
+  };
+  let fixed = swap(source, 'Object.keys(apiDefinitions).forEach((key) => {', 'const natives = {};\n      Object.keys(apiDefinitions).forEach((key) => {');
+  fixed = swap(fixed, 'const baseApi = chrome[apiName];', 'const baseApi = (natives[apiName] = chrome[apiName]);');
+  // Событие библиотеки ни разу не срабатывает, а родное работает.
+  fixed = swap(fixed, 'onHeadersReceived: new ExtensionEvent("webRequest.onHeadersReceived")', '');
+  fixed = swap(fixed, 'delete globalThis.electron;', `${extras}\n      delete globalThis.electron;`);
+  // В Chrome объект не заморожен, и часть расширений дописывает в него своё.
+  fixed = swap(fixed, 'Object.freeze(chrome);', '');
+  await writeFile(join(dist, 'preload/extensions.js'), fixed);
+}
 {
   // Точное сравнение вместо начала адреса: иначе подходит и сайт с похожим именем.
   const source = await readFile(join(modules, 'electron-chrome-web-store/dist/chrome-web-store.preload.js'), 'utf8');
@@ -82,8 +97,10 @@ await cp(join(modules, 'electron-chrome-extensions/dist/chrome-extension-api.pre
     .replace('location.href.startsWith("https://chromewebstore.google.com")', 'location.origin === "https://chromewebstore.google.com"')
     .replace('var DEBUG = true;', 'var DEBUG = false;')
     // Иначе кнопка скачивания Chrome на странице магазина называется «Установить Nova».
-    .replace('function updateBranding(appName) {', 'function updateBranding() { return;');
-  if (!fixed.includes('location.origin === "https://chromewebstore') || !fixed.includes('function updateBranding() { return;')) throw new Error('electron-chrome-web-store изменился, проверьте scripts/build.mjs');
+    .replace('function updateBranding(appName) {', 'function updateBranding() { return;')
+    // Пакет выдаёт браузер за Chrome на Mac. Магазин работает и с настоящим User-Agent.
+    .replace('function overrideUserAgent() {', 'function overrideUserAgent() { return;');
+  if (!fixed.includes('location.origin === "https://chromewebstore') || !fixed.includes('function updateBranding() { return;') || !fixed.includes('function overrideUserAgent() { return;')) throw new Error('electron-chrome-web-store изменился, проверьте scripts/build.mjs');
   await writeFile(join(dist, 'preload/webstore.js'), fixed);
 }
 

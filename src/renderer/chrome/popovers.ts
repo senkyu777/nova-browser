@@ -564,7 +564,7 @@ export function renderAsk(a: AskInfo): void {
     h('p', {}, a.text),
     ...(a.list.length ? [h('ul', {}, ...a.list.map((t) => h('li', {}, t)))] : []),
     ...(a.note ? [h('p', { class: 'warn' }, a.note)] : []),
-    h('div', { class: 'actions' }, yes, h('button', { class: 'btn primary', onclick: () => void call('ask', a.id, false) }, 'Отмена')),
+    h('div', { class: 'actions' }, a.yes ? yes : null, h('button', { class: 'btn primary', onclick: () => void call('ask', a.id, false) }, a.no ?? 'Отмена')),
   );
 }
 

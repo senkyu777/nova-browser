@@ -91,6 +91,12 @@ export function warningsOf(m: Manifest): string[] {
 
 /** Проверено на Electron 45: этих возможностей Chrome в нём нет. */
 const MISSING: Record<string, string> = {
+  declarativeNetRequest: 'сетевые правила (блокировка запросов)',
+  declarativeNetRequestWithHostAccess: 'сетевые правила (блокировка запросов)',
+  userScripts: 'пользовательские скрипты',
+  proxy: 'смена прокси',
+  offscreen: 'скрытые страницы',
+  declarativeContent: 'значок по условию',
   webRequest: 'перехват запросов (webRequest)',
   webRequestBlocking: 'перехват запросов (webRequest)',
   debugger: 'отладчик',
@@ -109,6 +115,19 @@ const MISSING: Record<string, string> = {
   sessions: 'закрытые вкладки',
   tts: 'чтение вслух',
 };
+
+/** Главное, ради чего такое расширение ставят, в Nova не заработает. Пустая строка: таких пробелов нет. */
+export function uselessOf(m: Manifest): string {
+  const all = strings(m.permissions);
+  const has = (...names: string[]): boolean => names.some((n) => all.includes(n));
+  const wide = hostsOf(m).some(everywhere) || (m.content_scripts ?? []).some((s) => strings(s?.matches).some(everywhere));
+  if (has('proxy')) return 'VPN и прокси из расширения в Nova не включатся: Electron не даёт расширениям менять подключение. В Nova есть свои: кнопка «VPN» и раздел «Прокси».';
+  if (has('declarativeNetRequest', 'declarativeNetRequestWithHostAccess', 'webRequestBlocking') && wide) {
+    return 'Рекламу и слежку на уровне сети расширение в Nova не заблокирует: Electron не выполняет его правила. Рекламу блокирует встроенный AdBlock, от расширений он не зависит.';
+  }
+  if (has('userScripts')) return 'Пользовательские скрипты выполняться не будут: в Electron нет нужной возможности Chrome.';
+  return '';
+}
 
 /** О чём предупредить до установки: часть функций не заработает. */
 export function limitsOf(m: Manifest): string[] {
