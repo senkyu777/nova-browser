@@ -327,7 +327,6 @@ export class Browser {
         pinned: t.pinned,
         exit: t.wc.isDestroyed() ? '' : this.proxy.uses(t),
         country: this.proxy.placeOf(t)?.country ?? '',
-        direct: !t.wc.isDestroyed() && this.proxy.straight(t),
       })),
       activeId: tab.id,
       groups: [...this.tabs.groups.values()],

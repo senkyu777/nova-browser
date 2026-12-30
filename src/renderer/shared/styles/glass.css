@@ -1,5 +1,5 @@
 /*
- * Glass: стекло в духе iOS. Краску, размытие и цвета текста считает
+ * Glass: матовое стекло в духе iOS, без рамок, теней и бликов. Краску, размытие и цвета текста считает
  * src/shared/glass.ts, чтобы текст читался на любом фоне. Подложку для случая,
  * когда Windows не показывает рабочий стол, добавляет src/main/appearance.ts.
  */
@@ -7,21 +7,15 @@
   --round: 1.7;
   /* Пружина: небольшой перелёт и мягкая остановка. Её же берёт tabstrip.ts. */
   --spring: linear(0, 0.052, 0.176, 0.333, 0.495, 0.644, 0.772, 0.873, 0.948, 0.999, 1.031, 1.048, 1.054, 1.052, 1.046, 1.038, 1.029, 1.021, 1.014, 1.008, 1.004, 1.001, 0.999, 0.998, 0.997, 0.997, 1);
-  /* Блик: свет падает сверху слева. Не ярче SHINE в glass.ts. */
-  --shine: linear-gradient(
-    165deg,
-    color-mix(in srgb, #fff 11%, transparent),
-    color-mix(in srgb, #fff 4%, transparent) 34%,
-    transparent 62%
-  );
-  /* Свет ловит верхний левый край, нижний правый отвечает слабее, на скруглениях он тает. */
-  --rim:
-    inset 1px 1.5px 1px -1px color-mix(in srgb, #fff 62%, transparent),
-    inset -1px -1.5px 1px -1px color-mix(in srgb, #fff 30%, transparent),
-    inset 0 0 0 0.5px color-mix(in srgb, #fff 22%, transparent),
-    0 0 0 0.5px color-mix(in srgb, var(--text) 9%, transparent);
-  --lift: 0 2px 6px -1px color-mix(in srgb, var(--shadow) 60%, transparent), 0 16px 44px -8px var(--shadow);
+  /* Стекло одного тона. */
+  --pane: linear-gradient(var(--sheen), var(--sheen)), var(--glass-tint);
   --veil-layer: color-mix(in srgb, var(--text) 7%, transparent);
+  /* Отметка выбора: заливка вместо рамки и свечения. */
+  --ring: 0 0 #0000;
+  --halo: 0 0 #0000;
+  --halo-small: 0 0 #0000;
+  --glow: 0 0 #0000;
+  --hover-glow: none;
   --track: color-mix(in srgb, var(--text) 22%, transparent);
 }
 
@@ -33,9 +27,9 @@ dialog,
 #customize-panel,
 #customize,
 #recent {
-  background: var(--shine), var(--glass-tint);
+  background: var(--pane);
   backdrop-filter: var(--glass-filter);
-  box-shadow: var(--rim), var(--lift);
+  box-shadow: none;
 }
 /* У строки поиска стекло лежит в отдельном слое: иначе список под ней не увидел бы фон. */
 #search {
@@ -52,11 +46,15 @@ dialog,
   z-index: -1;
   inset: 0;
   border-radius: inherit;
-  background: var(--shine), var(--glass-tint);
+  background: var(--pane);
   backdrop-filter: var(--glass-filter);
-  box-shadow: var(--rim), var(--lift);
 }
-
+/* Поле с курсором чуть светлеет. */
+#search::after,
+#address::after {
+  background: var(--veil-layer);
+  box-shadow: none;
+}
 
 /* Полупрозрачный родитель отключает размытие внутри, поэтому строка только сдвигается, а проступает её содержимое. */
 #search {
@@ -81,8 +79,12 @@ dialog,
 }
 
 .site .face {
-  background: var(--shine), var(--glass-tint);
-  box-shadow: var(--rim), 0 6px 18px -4px var(--shadow);
+  background: var(--pane);
+  box-shadow: none;
+}
+.site .face::after,
+.level::after {
+  background: var(--accent-soft);
 }
 
 /* Слои на стекле: лёгкая прозрачная краска без второго размытия. */
@@ -93,16 +95,27 @@ dialog,
 .btn:not(.primary):not(.quiet),
 .field {
   background: var(--veil-layer);
-  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 20%, transparent), inset 0 0 0 1px color-mix(in srgb, #fff 7%, transparent);
+  box-shadow: none;
 }
-.field {
+.field,
+.field:focus {
   border-color: transparent;
+}
+.field:focus {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+.with-nav nav a::after {
+  box-shadow: none;
+}
+/* Обои и темы выбирают по картинке, заливка бы её закрыла: здесь остаётся тонкое кольцо. */
+.tile .thumb {
+  box-shadow: none;
+}
+.tile[aria-checked='true'] .thumb::after {
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 .switch {
   background: var(--track);
-}
-.btn.primary {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 86%, #fff), var(--accent));
 }
 select.field option {
   background: var(--pop);
@@ -125,14 +138,12 @@ body:has(#backdrop) {
   padding: 5px 15px;
   border-radius: 20px;
   color: var(--text);
-  background: var(--shine), var(--glass-tint);
+  background: var(--pane);
   backdrop-filter: var(--glass-filter);
-  box-shadow: var(--rim);
 }
 .content > .divider::before,
 .content > .divider::after {
-  background: linear-gradient(90deg, transparent, var(--accent));
-  opacity: 0.6;
+  background: none;
 }
 /* История, закладки и загрузки бывают очень длинными: здесь стеклом становится весь фон. */
 #backdrop.sheet::after {
@@ -152,17 +163,11 @@ body:has(> #top > #sections) {
 }
 #address,
 .tab .active {
-  background: var(--shine), var(--lens);
-  box-shadow: var(--rim);
-}
-.tab .active {
-  box-shadow: var(--rim), 0 3px 10px -3px var(--shadow);
+  background: var(--lens);
+  box-shadow: none;
 }
 .tab .active::after {
-  left: 40%;
-  right: 40%;
-  bottom: 1px;
-  height: 3px;
+  display: none;
 }
 /* Вкладка стала капсулой: линия группы не заходит на её края. */
 .tab.grouped .body::after {
@@ -182,8 +187,8 @@ body:has(> #top > #sections) {
  * Поэтому Nova подкладывает под меню снимок страницы. Пока его нет, меню непрозрачно.
  */
 .pop {
-  background: var(--shine), var(--pop);
-  box-shadow: var(--rim), var(--lift);
+  background: linear-gradient(var(--sheen-pop), var(--sheen-pop)), var(--pop);
+  box-shadow: none;
   animation:
     appear 0.14s ease-out,
     grow 0.46s var(--spring);
@@ -199,19 +204,19 @@ body:has(> #top > #sections) {
   margin: 22px 0;
 }
 .lit .pop {
-  background: var(--shine), var(--glass-tint);
+  background: linear-gradient(var(--sheen-pop), var(--sheen-pop)), var(--glass-tint);
   backdrop-filter: var(--glass-filter);
 }
 
 /* Страница Nova Search: весь фон стеклянный, поэтому карточки и шапка лежат слоями поверх него. */
 body:has(#kinds) > #top {
-  background: var(--shine), var(--glass-tint);
+  background: var(--pane);
   backdrop-filter: var(--glass-filter);
-  box-shadow: var(--rim);
+  box-shadow: none;
 }
 body:has(#kinds) .card {
   background: var(--veil-layer);
-  box-shadow: var(--rim);
+  box-shadow: none;
 }
 
 /* ---------- Пружины ---------- */
@@ -285,7 +290,7 @@ dialog[open] {
   width: 46px;
   height: 27px;
   border-radius: 14px;
-  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, #fff 18%, transparent);
+  box-shadow: none;
 }
 .switch::after,
 .switch[aria-checked='true']::after {
@@ -294,7 +299,7 @@ dialog[open] {
   width: 23px;
   height: 23px;
   background: #fff;
-  box-shadow: 0 2px 6px rgb(0 0 0 / 0.3), 0 0 0 0.5px rgb(0 0 0 / 0.14);
+  box-shadow: none;
   transition: transform 0.42s var(--spring);
 }
 .switch[aria-checked='true']::after {
@@ -306,5 +311,6 @@ dialog[open] {
   margin-top: -8px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 2px 7px rgb(0 0 0 / 0.32), 0 0 0 0.5px rgb(0 0 0 / 0.14);
+  /* Белая ручка в светлой теме без этой тени потерялась бы на белой карточке. */
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.28);
 }

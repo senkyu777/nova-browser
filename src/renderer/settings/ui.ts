@@ -39,10 +39,12 @@ export const choice = (on: boolean, pick: () => void, children: Child[], kind = 
     h('span', { class: 'tick', 'aria-hidden': 'true' }, icon('check')),
   );
 
-export const row = (title: string, hint: string, control: HTMLElement | null): HTMLElement =>
+/** mark: значок в цветной плашке слева. */
+export const row = (title: string, hint: string, control: HTMLElement | null, mark?: IconName): HTMLElement =>
   h(
     'div',
     { class: 'item' },
+    mark ? h('span', { class: 'mark' }, icon(mark)) : null,
     h('div', { class: 'grow' }, h('div', {}, title), hint ? h('div', { class: 'hint' }, hint) : null),
     control,
   );

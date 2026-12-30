@@ -477,26 +477,227 @@ main.with-nav {
   resize: vertical;
   font: 12px/1.5 Consolas, monospace;
 }
-.profile {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  margin-bottom: 12px;
-}
-.profile .grow {
-  min-width: 0;
-}
-.profile .face {
+.mark {
   display: grid;
   place-items: center;
   flex: none;
-  width: 84px;
-  height: 84px;
+  width: 34px;
+  height: 34px;
+  border-radius: calc(10px * var(--round));
+  background: var(--accent-soft);
+}
+.item .mark svg.i {
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
+}
+.badge {
+  flex: none;
+  padding: 4px 11px;
+  border-radius: 20px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 13px;
+}
+
+/* Карточка профиля. Заголовок нужен поиску и чтению с экрана, глазу хватает ника. */
+.with-nav section.me > h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.hero {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding: 6px 0 4px;
+}
+.hero .grow {
+  flex: 1;
+  min-width: 220px;
+}
+.hero > .btn {
+  height: 40px;
+}
+.hero .photo {
+  position: relative;
+  flex: none;
+}
+.hero .face {
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
   border-radius: 50%;
   object-fit: cover;
   background: var(--accent-soft);
   color: var(--accent);
-  font: 600 34px/1 var(--font-display);
+  font: 600 38px/1 var(--font-display);
+}
+.hero .photo .ib {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.hero .photo .ib svg.i {
+  width: 17px;
+  height: 17px;
+}
+.hero .nick,
+.hero .mail {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.hero .nick b {
+  min-width: 0;
+  font: 600 24px/1.25 var(--font-display);
+  overflow-wrap: anywhere;
+}
+.hero .nick .ib,
+.hero .mail .ib {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: calc(9px * var(--round));
+  color: var(--text-2);
+}
+.hero .nick .ib svg.i,
+.hero .mail .ib svg.i {
+  width: 16px;
+  height: 16px;
+}
+.hero .mail {
+  min-height: 30px;
+  color: var(--text-2);
+}
+.hero .mail span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.hero .state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.hero .state::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.hero .state.off::before {
+  background: var(--text-3);
+}
+.hero .state.bad {
+  color: var(--text);
+}
+.hero .state.bad::before {
+  content: '⚠';
+  width: auto;
+  height: auto;
+  background: none;
+}
+.hero .state.busy::before {
+  animation: beat 1.1s ease-in-out infinite alternate;
+}
+@keyframes beat {
+  to {
+    opacity: 0.25;
+  }
+}
+.hero + .form {
+  margin-top: 14px;
+}
+.me .group {
+  margin-top: 14px;
+}
+
+/* Вход: узкий столбик по центру. */
+.with-nav section.entry {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 34px 22px 30px;
+  text-align: center;
+}
+.entry > * {
+  width: min(360px, 100%);
+}
+.entry > .badge-big {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 14px;
+  border-radius: calc(18px * var(--round));
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.badge-big svg {
+  width: 32px;
+  height: 32px;
+}
+.badge-big .nova-star {
+  fill: currentcolor;
+}
+.with-nav section.entry h2 {
+  margin-bottom: 6px;
+  font-size: 22px;
+}
+.entry .lead {
+  margin: 0 0 18px;
+  color: var(--text-2);
+}
+.entry .form {
+  flex-direction: column;
+}
+.entry .form .field {
+  flex: none;
+  width: 100%;
+  height: 44px;
+}
+.entry .form .btn {
+  width: 100%;
+  height: 44px;
+}
+.entry .links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin-top: 10px;
+}
+.entry .or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0;
+  font-size: 13px;
+  color: var(--text-3);
+}
+.entry .or::before,
+.entry .or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
 }
 .news {
   margin-bottom: 16px;

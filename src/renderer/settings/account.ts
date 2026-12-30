@@ -1,7 +1,7 @@
 import type { LoginInfo, SyncKind } from '../../shared/types';
 import schema from '../../../supabase/schema.sql';
 import { confirmDialog } from '../shared/confirm';
-import { h, toggle } from '../shared/dom';
+import { h, icon, star, toggle, type IconName } from '../shared/dom';
 import { call, dayLabel, timeLabel } from '../shared/page';
 import { deviceList, forgetDevices, profile } from './profile';
 import { blocks, button, group, iconButton, note, row, section, trash, type Child, type Page } from './ui';
@@ -20,13 +20,13 @@ let emailShown = false;
 /** Открыта форма «Забыли пароль?». */
 let forgot = false;
 
-const KINDS: [SyncKind, string, string][] = [
-  ['bookmark', 'Закладки', ''],
-  ['history', 'История', 'Последние 3000 страниц.'],
-  ['setting', 'Настройки', 'Поиск, защита, исключения и внешний вид. Прокси и доступ к камере остаются на своём компьютере.'],
-  ['theme', 'Свои темы', ''],
-  ['password', 'Пароли', ''],
-  ['extension', 'Список расширений', 'На другом компьютере Nova предложит поставить их из магазина.'],
+const KINDS: [SyncKind, IconName, string, string][] = [
+  ['bookmark', 'star', 'Закладки', ''],
+  ['history', 'history', 'История', 'Последние 3000 страниц.'],
+  ['setting', 'settings', 'Настройки', 'Поиск, защита, исключения и внешний вид. Прокси и доступ к камере остаются на своём компьютере.'],
+  ['theme', 'image', 'Свои темы', ''],
+  ['password', 'key', 'Пароли', ''],
+  ['extension', 'puzzle', 'Список расширений', 'На другом компьютере Nova предложит поставить их из магазина.'],
 ];
 
 /** Поля с data-keep не очищаются, если страница обновилась во время ввода. */
@@ -60,6 +60,12 @@ const form = (submit: () => void, ...children: Child[]): HTMLElement =>
     ...children,
   );
 
+/** Экран входа: значок, заголовок и узкий столбик полей по центру карточки. */
+const entry = (mark: IconName | null, title: string, text: string, ...children: Child[]): HTMLElement =>
+  h('section', { class: 'entry' }, h('div', { class: 'badge-big', 'aria-hidden': 'true' }, mark ? icon(mark) : star()), h('h2', {}, title), text ? h('p', { class: 'lead' }, text) : null, ...children);
+
+const links = (...children: Child[]): HTMLElement => h('div', { class: 'links' }, ...children);
+
 const status = (): HTMLElement | null => (busy ? note('Подождите…') : result?.text ? note(result.text, !result.ok) : null);
 
 /** Ответ после возвращения из системного браузера хранит основной процесс. */
@@ -87,7 +93,7 @@ export function account(page: Page): Child[] {
   if (waits) return [waiting(page)];
   if (a.stage === 'code') return [code(page)];
   if (a.stage === 'lock' || a.stage === 'reset') return [unlocking(page)];
-  if (a.signedIn && !a.expired) return blocks([...key, a.nova ? profile(page) : null, signedIn(page)], [what(page)], [a.nova ? deviceList(page) : null, security(page)]);
+  if (a.signedIn && !a.expired) return blocks([...key, a.nova ? profile(page, mine(page)) : signedIn(page)], [what(page)], [a.nova ? deviceList(page) : null, security(page)]);
   return blocks([signIn(page)], [], [a.builtIn ? null : projectInfo(page)]);
 }
 
@@ -143,9 +149,10 @@ function signIn(page: Page): HTMLElement {
     page.render();
   };
   if (forgot) {
-    return section(
+    return entry(
+      'key',
       'Новый пароль',
-      h('p', {}, 'На почту придёт письмо со ссылкой. Откройте её на этом компьютере, пока Nova запущена. Чтобы не потерять данные в облаке, понадобится ключ восстановления.'),
+      'На почту придёт письмо со ссылкой. Откройте её на этом компьютере, пока Nova запущена. Чтобы не потерять данные в облаке, понадобится ключ восстановления.',
       form(
         () =>
           void run(page, async () => {
@@ -157,7 +164,7 @@ function signIn(page: Page): HTMLElement {
         h('button', { class: 'btn primary', disabled: busy }, 'Отправить письмо'),
       ),
       outcome(page),
-      h('p', { style: 'margin-top:12px' }, button('Вернуться ко входу', () => turn(() => (forgot = false)), 'quiet')),
+      links(button('Вернуться ко входу', () => turn(() => (forgot = false)), 'quiet')),
     );
   }
   const submit = (): void => {
@@ -169,27 +176,26 @@ function signIn(page: Page): HTMLElement {
   };
   const outside = (provider: string, title: string): HTMLElement =>
     button(title, () => void run(page, () => call<Result>('accountExternal', provider)));
-  return section(
+  return entry(
+    null,
     creating ? 'Новый аккаунт' : 'Вход в аккаунт',
+    a.nova ? 'Один аккаунт в Nova и на сайте. Он необязателен: без него браузер работает полностью.' : '',
     a.expired ? note('Сеанс закончился. Войдите снова, данные на этом компьютере на месте.', true) : null,
     form(submit, email, password, creating ? again : null, h('button', { class: 'btn primary', disabled: busy }, creating ? 'Создать аккаунт' : 'Войти')),
     outcome(page),
     creating ? note('Не короче 10 символов. Этим же паролем шифруются данные, на сервер он не отправляется. После регистрации Nova даст ключ восстановления на случай, если вы его забудете.') : null,
-    h(
-      'div',
-      { class: 'form', style: 'margin-top:12px' },
+    links(
       button(creating ? 'У меня уже есть аккаунт' : 'Создать аккаунт', () => turn(() => (creating = !creating)), 'quiet'),
       creating ? null : button('Забыли пароль?', () => turn(() => (forgot = true)), 'quiet'),
     ),
     ...(a.providers?.length
       ? [
-          h('h3', {}, 'Или через другой аккаунт'),
+          h('div', { class: 'or' }, 'или'),
           h('div', { class: 'form' }, ...a.providers.map((p) => outside(p, `Войти через ${PROVIDERS[p]}`))),
           note('Откроется ваш обычный браузер. Пароль от этого сервиса Nova не видит.'),
         ]
       : []),
     a.waking ? waking() : null,
-    a.nova ? note('Аккаунт необязателен: без него браузер работает полностью. Он один и тот же в Nova и на сайте.') : null,
   );
 }
 
@@ -204,13 +210,14 @@ function code(page: Page): HTMLElement {
   digits.inputMode = 'numeric';
   digits.maxLength = 9;
   digits.autofocus = true;
-  return section(
+  return entry(
+    'shield',
     'Введите код',
-    h('p', {}, `У аккаунта включён двухэтапный вход. Мы отправили шесть цифр на ${a.email}, они действуют десять минут. Если письма нет, проверьте спам.`),
+    `У аккаунта включён двухэтапный вход. Мы отправили шесть цифр на ${a.email}, они действуют десять минут. Если письма нет, проверьте спам.`,
     form(() => void run(page, () => call<Result>('accountCode', digits.value)), digits, h('button', { class: 'btn primary', disabled: busy }, 'Войти')),
     outcome(page),
     a.waking ? waking() : null,
-    h('p', { style: 'margin-top:12px' }, button('Вернуться ко входу', () => void run(page, () => call('accountCancel')), 'quiet')),
+    links(button('Вернуться ко входу', () => void run(page, () => call('accountCancel')), 'quiet')),
   );
 }
 
@@ -221,8 +228,8 @@ function waiting(page: Page): HTMLElement {
     void run(page, () => call('accountCancel'));
   });
   return a.stage === 'mail'
-    ? section('Проверьте почту', h('p', {}, `Письмо отправлено на ${a.email}.`), outcome(page), h('p', { style: 'margin-top:12px' }, cancel))
-    : section('Продолжите в браузере', h('p', {}, 'Вход открылся в вашем обычном браузере. Когда закончите, Nova продолжит сама.'), outcome(page), cancel);
+    ? entry('file', 'Проверьте почту', `Письмо отправлено на ${a.email}.`, outcome(page), links(cancel))
+    : entry('globe', 'Продолжите в браузере', 'Вход открылся в вашем обычном браузере. Когда закончите, Nova продолжит сама.', outcome(page), links(cancel));
 }
 
 /** Пароль шифрования после входа через Google или Microsoft и новый пароль по ссылке из письма. */
@@ -254,13 +261,14 @@ function unlocking(page: Page): HTMLElement {
     a.known ? null : note('Ключ восстановления Nova показала при регистрации. Он открывает данные в облаке без старого пароля.'),
     a.known ? null : h('p', { style: 'margin-top:12px' }, button('Ключа нет, начать облако заново', startOver, 'quiet')),
   ];
-  if (a.stage === 'reset') return section('Новый пароль', h('p', {}, `Аккаунт ${a.email}.`), ...renew, outcome(page), cancel);
+  if (a.stage === 'reset') return entry('key', 'Новый пароль', `Аккаунт ${a.email}.`, ...renew, outcome(page), links(cancel));
 
   const password = input('Пароль шифрования', 'password');
   if (a.fresh) {
-    return section(
+    return entry(
+      'key',
       'Придумайте пароль шифрования',
-      h('p', {}, `Вы вошли как ${a.email}. Данные шифруются на этом компьютере, и для этого нужен отдельный пароль. Ни сервер, ни Google его не узнают.`),
+      `Вы вошли как ${a.email}. Данные шифруются на этом компьютере, и для этого нужен отдельный пароль. Ни сервер, ни Google его не узнают.`,
       form(
         () => {
           if (same()) void run(page, () => call<Result>('accountUnlock', next.value));
@@ -271,16 +279,17 @@ function unlocking(page: Page): HTMLElement {
       ),
       note('Не короче 10 символов. Он понадобится на каждом новом компьютере.'),
       outcome(page),
-      cancel,
+      links(cancel),
     );
   }
-  return section(
+  return entry(
+    'key',
     'Введите пароль шифрования',
-    h('p', {}, `Вы вошли как ${a.email}. Чтобы открыть данные из облака, нужен пароль, которым они зашифрованы. Если у аккаунта есть обычный пароль, это он.`),
+    `Вы вошли как ${a.email}. Чтобы открыть данные из облака, нужен пароль, которым они зашифрованы. Если у аккаунта есть обычный пароль, это он.`,
     form(() => void run(page, () => call<Result>('accountUnlock', password.value)), password, h('button', { class: 'btn primary', disabled: busy }, 'Открыть')),
     outcome(page),
     h('details', {}, h('summary', {}, 'Забыли пароль шифрования?'), h('div', {}, ...renew.filter((x) => x !== null))),
-    cancel,
+    links(cancel),
   );
 }
 
@@ -312,6 +321,19 @@ function recoveryKey(page: Page): HTMLElement {
   );
 }
 
+/** Строки под профилем на нашем сервере. */
+const mine = (page: Page): HTMLElement =>
+  h(
+    'div',
+    {},
+    group(
+      row('Кабинет на сайте', 'Пароль, двухэтапный вход и привязка Google.', button('Открыть', () => void call('accountSite')), 'globe'),
+      row('Выйти', 'Закладки, история и пароли останутся на этом компьютере.', button('Выйти', () => void run(page, () => call('accountLeave'))), 'close'),
+    ),
+    outcome(page),
+  );
+
+/** Аккаунт на своём сервере: профиля и кабинета там нет. */
 function signedIn(page: Page): HTMLElement {
   const { account: a } = page.view;
   const last = a.lastSync ? `Последняя синхронизация: ${dayLabel(a.lastSync).toLowerCase()} в ${timeLabel(a.lastSync)}.` : 'Синхронизации ещё не было.';
@@ -334,7 +356,6 @@ function signedIn(page: Page): HTMLElement {
       ),
     ),
     a.error ? note(a.error, true) : null,
-    a.site ? h('div', { class: 'form', style: 'margin-top:12px' }, button('Кабинет на сайте', () => void call('accountSite'))) : null,
     outcome(page),
   );
 }
@@ -343,7 +364,7 @@ function what(page: Page): HTMLElement {
   const { kinds } = page.view.account;
   return section(
     'Что синхронизировать',
-    group(...KINDS.map(([kind, title, hint]) => row(title, hint, toggle(kinds.includes(kind), title, (on) => void call('accountKind', kind, on))))),
+    group(...KINDS.map(([kind, mark, title, hint]) => row(title, hint, toggle(kinds.includes(kind), title, (on) => void call('accountKind', kind, on)), mark))),
     note('Всё шифруется на этом компьютере. Сервер видит вашу почту, число записей, их вид и время изменения, но не содержимое. Правки с двух компьютеров объединяются, а если изменить одно и то же, останется более поздняя.'),
   );
 }
@@ -367,7 +388,7 @@ function security(page: Page): HTMLElement {
   };
   return section(
     external ? 'Пароль шифрования' : 'Пароль и вход',
-    nova ? group(row('Пароль, двухэтапный вход и Google', 'Меняются в кабинете на сайте.', button('Открыть кабинет', () => void call('accountSite')))) : null,
+    nova ? group(row('Пароль, двухэтапный вход и Google', 'Меняются в кабинете на сайте.', button('Открыть кабинет', () => void call('accountSite')), 'shield')) : null,
     nova && external ? h('h3', {}, 'Сменить пароль шифрования') : null,
     nova && !external
       ? null
@@ -379,8 +400,8 @@ function security(page: Page): HTMLElement {
         ),
     h('div', { style: 'height:12px' }),
     group(
-      nova && !hasPassword ? null : row('Забыли пароль?', 'Письмо со ссылкой придёт на почту аккаунта.', button('Отправить письмо', () => void run(page, () => call<Result>('accountRecover', email)))),
-      row('Ключ восстановления', 'Открывает данные в облаке без пароля. Новый ключ отменяет прежний.', button('Создать новый', () => void run(page, () => call<Result>('accountRecoveryKey')))),
+      nova && !hasPassword ? null : row('Забыли пароль?', 'Письмо со ссылкой придёт на почту аккаунта.', button('Отправить письмо', () => void run(page, () => call<Result>('accountRecover', email))), 'key'),
+      row('Ключ восстановления', 'Открывает данные в облаке без пароля. Новый ключ отменяет прежний.', button('Создать новый', () => void run(page, () => call<Result>('accountRecoveryKey'))), 'copy'),
     ),
     h('h3', {}, 'Данные в облаке'),
     group(

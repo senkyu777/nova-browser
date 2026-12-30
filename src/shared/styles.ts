@@ -12,7 +12,7 @@ export interface StyleInfo {
 
 export const STYLES: Record<StyleName, StyleInfo> = {
   standard: { title: 'Стандарт', hint: 'Мягкое свечение и скругления.' },
-  glass: { title: 'Glass', hint: 'Матовое стекло, под ним виден фон.', acrylic: true },
+  glass: { title: 'Glass', hint: 'Матовое стекло без рамок и теней, под ним виден фон.', acrylic: true },
   neon: { title: 'Неон', hint: 'Тонкие светящиеся контуры.' },
   retro: { title: 'Ретро', hint: 'Прямые углы и объёмные кнопки.' },
   paper: { title: 'Бумага', hint: 'Книжный шрифт и тонкие линии.' },

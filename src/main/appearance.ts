@@ -142,7 +142,8 @@ export class Appearance extends EventEmitter<{ change: [] }> {
   }
 
   setStyle(style: string): void {
-    if (Object.hasOwn(STYLES, style)) this.settings.update({ style: style as StyleName });
+    // Glass выбирают ради стекла: рисуем его и тогда, когда в Windows «Эффекты прозрачности» выключены. Отключается там же, в настройках.
+    if (Object.hasOwn(STYLES, style)) this.settings.update({ style: style as StyleName, ...(style === 'glass' ? { ownGlass: true } : {}) });
   }
 
   /** Исходный вид Nova. Свои темы остаются в списке. */

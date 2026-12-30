@@ -2,7 +2,7 @@ import type { AccountDevice } from '../../shared/types';
 import { confirmDialog } from '../shared/confirm';
 import { h } from '../shared/dom';
 import { call, dayLabel, timeLabel } from '../shared/page';
-import { button, group, note, row, section, type Page } from './ui';
+import { button, group, iconButton, note, row, section, type Child, type Page } from './ui';
 
 type Result = { ok: boolean; text: string };
 
@@ -12,6 +12,9 @@ const SIDE = 256;
 
 let said: Result | null = null;
 let busy = false;
+/** Открыто поле ника. */
+let editing = false;
+let emailShown = false;
 let devices: AccountDevice[] | string | null = null;
 let asked = false;
 
@@ -37,8 +40,24 @@ async function square(file: File): Promise<string | null> {
 export const face = (avatar: string, nick: string): HTMLElement =>
   avatar ? h('img', { class: 'face', src: avatar, alt: '' }) : h('span', { class: 'face', 'aria-hidden': 'true' }, [...nick.trim()][0]?.toUpperCase() ?? 'N');
 
-export function profile(page: Page): HTMLElement {
+/** Фото, ник, почта и состояние. rest: строки под ними. */
+export function profile(page: Page, ...rest: Child[]): HTMLElement {
   const { account: a } = page.view;
+  const turn = (on: boolean): void => {
+    editing = on;
+    said = null;
+    page.render();
+    if (on) document.querySelector<HTMLElement>('.hero + .form .field')?.focus();
+  };
+  const [state, when] = a.waking
+    ? ['busy', 'Сервер просыпается, это до минуты']
+    : a.busy
+      ? ['busy', 'Синхронизация…']
+      : a.error
+        ? ['bad', a.error]
+        : a.lastSync
+          ? ['', `Синхронизировано ${dayLabel(a.lastSync).toLowerCase()} в ${timeLabel(a.lastSync)}`]
+          : ['off', 'Синхронизации ещё не было'];
   const save = async (nick: string | null, avatar?: string | null): Promise<void> => {
     if (busy) return;
     busy = true;
@@ -46,6 +65,7 @@ export function profile(page: Page): HTMLElement {
     page.render();
     try {
       said = await call<Result>('accountProfile', nick ?? undefined, avatar === undefined ? '' : avatar);
+      if (said.ok) editing = false;
     } finally {
       busy = false;
     }
@@ -65,7 +85,7 @@ export function profile(page: Page): HTMLElement {
       return undefined;
     });
   });
-  return section(
+  const card = section(
     'Профиль',
     a.deleteAt
       ? h(
@@ -78,12 +98,27 @@ export function profile(page: Page): HTMLElement {
       : null,
     h(
       'div',
-      { class: 'profile' },
-      face(a.avatar, a.nick || a.email),
+      { class: 'hero' },
+      h('div', { class: 'photo' }, face(a.avatar, a.nick || a.email), file, iconButton('camera', a.avatar ? 'Сменить фото' : 'Добавить фото', () => file.click())),
       h(
         'div',
         { class: 'grow' },
+        h('div', { class: 'nick' }, h('b', {}, a.nick || 'Аккаунт Nova'), editing ? null : iconButton('edit', 'Изменить ник', () => turn(true))),
         h(
+          'div',
+          { class: 'mail' },
+          h('span', {}, emailShown ? a.email : '••••••••'),
+          iconButton(emailShown ? 'hide' : 'eye', emailShown ? 'Скрыть почту' : 'Показать почту', () => {
+            emailShown = !emailShown;
+            page.render();
+          }),
+        ),
+        h('div', { class: `state ${state}`, role: 'status' }, when),
+      ),
+      button('Синхронизировать', () => void call('accountSync'), 'primary'),
+    ),
+    editing
+      ? h(
           'form',
           {
             class: 'form',
@@ -94,18 +129,15 @@ export function profile(page: Page): HTMLElement {
           },
           nick,
           h('button', { class: 'btn primary', disabled: busy }, 'Сохранить'),
-        ),
-        h(
-          'div',
-          { class: 'form', style: 'margin-top:8px' },
-          file,
-          button(a.avatar ? 'Другое фото' : 'Выбрать фото', () => file.click()),
-          a.avatar ? button('Убрать фото', () => void save(null, null), 'quiet') : null,
-        ),
-      ),
-    ),
-    said ? note(said.text, !said.ok) : note('Ник до 32 символов. Фото обрежется до квадрата и сожмётся само. Они одинаковые в Nova и на сайте.'),
+          a.avatar ? button('Убрать фото', () => void save(null, null)) : null,
+          button('Отмена', () => turn(false), 'quiet'),
+        )
+      : null,
+    said ? note(said.text, !said.ok) : editing ? note('Ник до 32 символов. Он одинаковый в Nova и на сайте, фото тоже.') : null,
+    ...rest,
   );
+  card.classList.add('me');
+  return card;
 }
 
 export const dayOf = (at: number): string => new Date(at).toLocaleDateString('ru', { day: 'numeric', month: 'long' });
@@ -130,7 +162,6 @@ export function deviceList(page: Page): HTMLElement {
     void load();
   }
   const end = (d: AccountDevice): void => {
-    if (d.current) return void call('accountLeave');
     void confirmDialog({
       title: `Выйти на устройстве «${d.device}»?`,
       text: 'Синхронизация там остановится, пока вы не войдёте снова. Закладки и пароли на том компьютере останутся.',
@@ -154,8 +185,9 @@ export function deviceList(page: Page): HTMLElement {
             ...devices.map((d) =>
               row(
                 d.device,
-                [d.current ? 'Это устройство' : '', country(d.country), d.seen ? `${dayLabel(d.seen)} в ${timeLabel(d.seen)}` : ''].filter(Boolean).join(', '),
-                button('Выйти', () => end(d)),
+                [country(d.country), d.seen ? `${dayLabel(d.seen)} в ${timeLabel(d.seen)}` : ''].filter(Boolean).join(', '),
+                d.current ? h('span', { class: 'badge' }, 'Это устройство') : button('Выйти', () => end(d)),
+                'window',
               ),
             ),
           ),
@@ -169,4 +201,5 @@ export function forgetDevices(): void {
   devices = null;
   asked = false;
   said = null;
+  editing = emailShown = false;
 }

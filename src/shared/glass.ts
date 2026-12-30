@@ -23,8 +23,8 @@ export function cleanGlass(raw: unknown): Glass {
 /** С запасом до 4,5: соседние карточки ещё бросают на стекло тень. */
 const TEXT_MIN = 5.7;
 const SOLID = 0.95;
-/** Блик на стекле и слои поверх него (кнопки, карточки), доли белого и цвета текста, как в glass.css. */
-const SHINE = 0.12;
+/** Тон самого стекла (--sheen, у меню --sheen-pop) и слои поверх него (кнопки, поля): доли цвета текста. Слои заданы в glass.css. */
+const SHEEN = 0.06;
 const LAYER = 0.09;
 /** Краска под выбранным пунктом, --accent-soft. */
 const CHOSEN = 0.16;
@@ -46,7 +46,7 @@ export function glassOf(p: Palette, g: Glass) {
   const under = (a: number): string[] =>
     [lo, hi].flatMap((v) => {
       const glass = mix(v, c.surface, a);
-      return [glass, mix(glass, '#ffffff', SHINE)].flatMap((g) => [g, mix(g, c.text, LAYER), mix(g, c.accent, CHOSEN)]);
+      return [glass, mix(glass, c.text, SHEEN)].flatMap((g) => [g, mix(g, c.text, LAYER), mix(g, c.accent, CHOSEN)]);
     });
   const legible = (a: number): boolean => under(a).every((v) => contrast(c.text, v) >= TEXT_MIN);
   let least = 0.16;
@@ -61,6 +61,9 @@ export function glassOf(p: Palette, g: Glass) {
       '--glass-tint': alpha(c.surface, Math.round(tint * 100) / 100),
       // Насыщенность до сжатия: пределы яркости она не расширяет, поэтому на читаемость не влияет.
       '--glass-filter': `blur(${g.blur}px) saturate(3.2) contrast(${SQUEEZE}) brightness(${light})`,
+      // Рамок и теней у стекла нет: от фона его отделяет только тон. В светлой теме карточки и так белее фона.
+      '--sheen': c.dark ? alpha(c.text, SHEEN) : 'transparent',
+      '--sheen-pop': alpha(c.text, SHEEN),
       // Вкладка и адресная строка: светлое стекло белеет, тёмное лишь слегка светлеет.
       '--lens': c.dark ? alpha(c.text, 0.07) : alpha('#ffffff', 0.62),
       '--text-2': readable(mix(c.text, c.bg, 0.24), on, TEXT_MIN),

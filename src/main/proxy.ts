@@ -248,12 +248,6 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
     return always && /^https?:/.test(url) && !isLocalHost(hostOf(url)) ? always.kind : '';
   }
 
-  /** Открыт сайт, и идёт он напрямую. */
-  straight(tab: Tab): boolean {
-    const url = tab.wc.getURL();
-    return /^https?:/.test(url) && !isLocalHost(hostOf(url)) && this.uses(tab, url) === '';
-  }
-
   /** Сайт из списка «Всегда напрямую» во вкладке с прокси. Сами режим не меняем, а предлагаем. */
   detour(tab: Tab): { site: string; exit: Exit } | null {
     // В режиме «Всегда» обойти прокси нельзя: он стоит у всей обычной сессии.
