@@ -5,6 +5,8 @@ import type { UpdateView } from '../shared/types';
 import { CONFIG } from './config';
 
 const FIRST_MS = 20_000;
+/** Свой адрес обновлений для проверок. Только при запуске из исходников. */
+const TEST_URL = app.isPackaged ? '' : (process.env.NOVA_UPDATES ?? '');
 const EVERY_MS = 4 * 60 * 60_000;
 const FRESH_MS = 10 * 60_000;
 
@@ -18,8 +20,10 @@ export class Updates extends EventEmitter<{ change: [] }> {
   /** beforeRestart запоминает открытые вкладки. */
   constructor(private readonly beforeRestart: () => void) {
     super();
-    const { owner, repo, url } = CONFIG.updates;
-    if (!app.isPackaged || (!url && !(owner && repo))) return;
+    const { owner, repo } = CONFIG.updates;
+    const url = TEST_URL || CONFIG.updates.url;
+    if (!(app.isPackaged || TEST_URL) || (!url && !(owner && repo))) return;
+    if (TEST_URL) autoUpdater.forceDevUpdateConfig = true;
     this.view_.status = 'idle';
     autoUpdater.setFeedURL(url ? { provider: 'generic', url } : { provider: 'github', owner, repo });
     autoUpdater.autoDownload = false;
@@ -30,11 +34,26 @@ export class Updates extends EventEmitter<{ change: [] }> {
       // Скачано по просьбе человека: поставится и при обычном закрытии.
       autoUpdater.autoInstallOnAppQuit = true;
       this.set({ status: 'ready', progress: 100 });
+      if (this.eager) setTimeout(() => this.eager && this.restart(), 900);
     });
     // Ошибки приходят и сюда, и из самих вызовов. Без слушателя Node завершил бы программу.
     autoUpdater.on('error', () => {});
-    setTimeout(() => void this.check(), FIRST_MS).unref();
+    // При запуске с заставкой проверка уже была.
+    setTimeout(() => void this.check(true), FIRST_MS).unref();
     setInterval(() => void this.check(), EVERY_MS).unref();
+  }
+
+  /** На заставке нажали «Обновить сейчас»: новая версия поставится сразу после загрузки. */
+  private eager = false;
+
+  now(): Promise<void> {
+    this.eager = true;
+    return this.download();
+  }
+
+  /** Заставка ушла: перезапускать браузер под руками человека нельзя, дальше только по кнопке. */
+  calm(): void {
+    this.eager = false;
   }
 
   view(): UpdateView {

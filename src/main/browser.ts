@@ -205,6 +205,7 @@ export class Browser {
     });
     this.account.on('change', () => this.sendPages('settings', 'settings'));
     this.updates.on('change', () => {
+      if (this.shell.splashing) this.sendPanel('update', this.updates.view());
       this.touch();
       this.sendPages('settings', 'settings');
     });

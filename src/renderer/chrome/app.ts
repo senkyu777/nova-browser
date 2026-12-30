@@ -1,4 +1,4 @@
-import type { UiState } from '../../shared/types';
+import type { UiState, UpdateView } from '../../shared/types';
 import { $, h, icon, mountIcons } from '../shared/dom';
 import { EXIT_LABELS, countryName } from '../../shared/labels';
 import { setLook } from '../shared/look';
@@ -9,6 +9,7 @@ import { AssistantPop } from './assistant';
 import { openTab, updateSound } from './sound';
 import { Palette, type PaletteMode } from './palette';
 import { Popovers, renderActions, renderAsk, renderExtensions, renderGroup, renderKeys, renderMenu, renderPrompt, renderProxy, renderSite, renderSiteLogin } from './popovers';
+import { LaunchCheck } from './launch-check';
 import { playSplash, prepareSplash, skipSplash } from './splash';
 import { TabStrip } from './tabstrip';
 import { Visualizer } from './visualizer';
@@ -324,10 +325,12 @@ listen((channel, data) => {
     if (input) input.select();
     else setTimeout(() => bar.querySelector('input')?.select(), 40);
   } else if (channel === 'skip') skipSplash();
+  else if (channel === 'update') launch.update(data as UpdateView);
   else if (channel === 'start') void ready.then(({ splash }) => splashThen(splash));
 });
 
-const splashThen = (play: boolean): void => playSplash(play, (ms) => call('splashLeave', ms), () => call('splashDone'));
+const launch = new LaunchCheck(() => skipSplash(true));
+const splashThen = (play: boolean): void => playSplash(play, launch, (ms) => call('splashLeave', ms), () => call('splashDone'));
 const ready = call<{ splash: boolean; started: boolean; state: UiState | null }>('ready');
 void ready.then((r) => {
   prepareSplash(r.splash && !r.started);

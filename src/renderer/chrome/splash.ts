@@ -1,7 +1,8 @@
 import { $ } from '../shared/dom';
 import { calm } from '../shared/motion';
+import type { LaunchCheck } from './launch-check';
 
-/** Вместе с затуханием и ожиданием первого кадра заставка укладывается в две секунды. */
+/** Без проверки обновлений заставка вместе с затуханием укладывается в две секунды. */
 const HOLD_MS = 1500;
 const LATEST_MS = 1540;
 const FADE_MS = 440;
@@ -122,13 +123,13 @@ export function prepareSplash(enabled: boolean): void {
 }
 
 /** Нажатие клавиши, пока клавиатура у страницы под заставкой. */
-export let skipSplash = (): void => {};
+export let skipSplash = (_now?: boolean): void => {};
 
 /**
- * Заставка: не дольше двух секунд, пропускается нажатием мыши или клавиши.
+ * Заставка пропускается нажатием мыши или клавиши. Проверку обновлений ждёт не дольше трёх секунд.
  * Первая страница загружается под ней, поэтому запуск она не задерживает.
  */
-export function playSplash(enabled: boolean, leaving: (ms: number) => unknown, done: () => unknown): void {
+export function playSplash(enabled: boolean, check: LaunchCheck, leaving: (ms: number) => unknown, done: () => unknown): void {
   const splash = document.querySelector<HTMLElement>('#splash');
   let stop = (): void => {};
   const finish = (): void => {
@@ -149,17 +150,23 @@ export function playSplash(enabled: boolean, leaving: (ms: number) => unknown, d
     void leaving(ms);
     setTimeout(finish, ms);
   };
-  const skip = (): void => leave(SKIP_MS);
+  const skip = (e?: Event): void => {
+    // Кнопки на заставке нажимаются, а не пропускают её. Пока есть вопрос, из клавиш её закрывает только Esc.
+    if (e?.type === 'pointerdown' && (e.target as Element).closest('.actions')) return;
+    if (e?.type !== 'pointerdown' && check.asking && (e as KeyboardEvent | undefined)?.key !== 'Escape') return;
+    leave(SKIP_MS);
+  };
   splash.addEventListener('pointerdown', skip);
   addEventListener('keydown', skip);
-  skipSplash = skip;
+  skipSplash = (now) => (now ? leave(SKIP_MS) : skip());
 
+  const end = (): void => void check.settled().then(() => leave(FADE_MS));
   const asked = performance.now();
   const begin = (now: number): void => {
     if (left) return;
     splash.classList.add('play');
     stop = fly($<HTMLCanvasElement>('#splash canvas'), mark, now);
-    setTimeout(() => leave(FADE_MS), Math.min(HOLD_MS, LATEST_MS - (performance.now() - asked)));
+    setTimeout(end, Math.min(HOLD_MS, LATEST_MS - (performance.now() - asked)));
   };
   const mark = $('#splash .mark');
   // В низком окне логотипу над словом меньше места.
@@ -168,5 +175,5 @@ export function playSplash(enabled: boolean, leaving: (ms: number) => unknown, d
   // Первый кадр после появления окна иногда ждёт видеокарту: отсчёт начинается, когда он уже на экране.
   requestAnimationFrame(() => requestAnimationFrame(begin));
   // Окно могли свернуть, и кадров не будет вовсе.
-  setTimeout(() => leave(FADE_MS), LATEST_MS);
+  setTimeout(end, LATEST_MS);
 }

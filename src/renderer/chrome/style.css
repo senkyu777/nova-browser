@@ -1323,6 +1323,99 @@ body {
   opacity: 0;
   transition: opacity calc(var(--fade, 0.44s) * 0.6) ease-out;
 }
+/* Проверка обновлений внизу заставки. */
+#launch {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: clamp(20px, 7vh, 64px);
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  color: var(--star);
+  opacity: 0;
+}
+#launch[hidden] {
+  display: none;
+}
+#splash.play #launch {
+  animation: arrive 0.4s 0.15s var(--ease) both;
+}
+#launch svg {
+  width: 28px;
+  height: 28px;
+  overflow: visible;
+}
+#launch .edge {
+  fill: var(--accent);
+}
+#launch .core {
+  fill: var(--star);
+}
+#launch.busy svg {
+  animation: twinkle 1.8s ease-in-out infinite;
+}
+#launch .status {
+  min-height: 20px;
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 20px;
+  text-align: center;
+}
+#launch .bar {
+  width: 220px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--star) 18%, transparent);
+}
+#launch .bar::after {
+  content: '';
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  transform: scaleX(var(--done, 0));
+  transform-origin: left;
+  transition: transform 0.25s linear;
+}
+#launch .actions {
+  display: flex;
+  gap: 10px;
+}
+#launch .actions:empty {
+  display: none;
+}
+/* Заставка всегда тёмная, поэтому и кнопки не зависят от темы. */
+#launch .btn {
+  color: var(--star);
+  background: color-mix(in srgb, var(--star) 14%, transparent);
+}
+#launch .btn.primary {
+  color: var(--night);
+  background: var(--accent);
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes twinkle {
+  0%,
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+  50% {
+    transform: rotate(90deg) scale(0.72);
+    opacity: 0.65;
+  }
+}
 @keyframes flash {
   0% {
     opacity: 0;

@@ -72,6 +72,9 @@ if (!app.requestSingleInstanceLock()) {
     await shell.panel.webContents.loadURL('nova://chrome/');
     await shell.showWhenPainted();
     shell.started = true;
+    const { splash, animations } = browser.settings.data;
+    // Заставка покажет ответ, а без неё проверка пройдёт позже и незаметно.
+    if (splash && animations) void browser.updates.check();
     browser.sendPanel('start');
     // Не мешаем первым вкладкам загрузиться.
     setTimeout(() => browser?.proxy.warmTor(), 2500).unref();
