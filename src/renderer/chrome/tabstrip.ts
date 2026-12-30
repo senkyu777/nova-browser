@@ -8,6 +8,8 @@ import { call, command } from './api';
 const MAX_WIDTH = 228;
 const MIN_WIDTH = 44;
 const NARROW = 74;
+/** Закреплённая вкладка: один значок. */
+const PIN_WIDTH = 42;
 const LEAVE_MS = 200;
 /** Столько вкладки едут на место, столько же в style.css. */
 const MOVE_MS = 240;
@@ -47,6 +49,9 @@ export class TabStrip {
   /** Левый край каждой вкладки. */
   private readonly left = new Map<number, number>();
   private width = MAX_WIDTH;
+  private pinned = new Set<number>();
+  /** Ширина, с которой вкладку нарисовали в прошлый раз. */
+  private readonly drawn = new Map<number, number>();
   private activeId = 0;
   private drag: { id: number; startX: number; scroll: number; x: number; offset: number; moved: boolean } | null = null;
   /** Следующий крестик остаётся под мышью: вкладки пока не расширяются. */
@@ -75,6 +80,7 @@ export class TabStrip {
     this.groups = new Map(groups.map((g) => [g.id, g]));
     this.groupOf = new Map(tabs.map((t) => [t.id, t.group]));
     this.paintChips(tabs);
+    this.pinned = new Set(tabs.filter((t) => t.pinned).map((t) => t.id));
 
     const fresh: TabView[] = [];
     for (const t of tabs) {
@@ -157,7 +163,8 @@ export class TabStrip {
       { passive: true },
     );
     root.addEventListener('auxclick', (e) => {
-      if (e.button === 1) command('close-tab', id);
+      // Закреплённую средней кнопкой легко закрыть случайно.
+      if (e.button === 1 && !this.pinned.has(id)) command('close-tab', id);
     });
     root.addEventListener('contextmenu', () => this.onMenu(id));
     root.addEventListener('pointerdown', (e) => {
@@ -177,6 +184,7 @@ export class TabStrip {
     v.root.setAttribute('aria-selected', String(active));
     v.root.classList.toggle('loading', t.loading);
     v.root.classList.toggle('asleep', t.asleep);
+    v.root.classList.toggle('pinned', t.pinned);
     v.root.classList.toggle('proxied', t.exit !== '');
     // Прямое соединение подписано только у открытой вкладки: на остальных хватает отсутствия метки.
     const way = t.exit ? `${EXIT_LABELS[t.exit].short} ${t.country}`.trim() : t.direct && active ? 'напрямую' : '';
@@ -208,6 +216,7 @@ export class TabStrip {
   private dismiss(id: number, view: TabView): void {
     this.views.delete(id);
     this.left.delete(id);
+    this.drawn.delete(id);
     if (this.drag?.id === id) this.drag = null;
     view.root.classList.add('leave');
     setTimeout(() => view.root.remove(), LEAVE_MS);
@@ -234,16 +243,19 @@ export class TabStrip {
     return this.groups.get(this.groupOf.get(id) ?? 0)?.collapsed ?? false;
   }
 
+  private widthOf(id: number): number {
+    return this.folded(id) ? 0 : this.pinned.has(id) ? PIN_WIDTH : this.width;
+  }
+
   private layout(animate: boolean, fresh: TabView[] = []): void {
     if (!this.order.length) return;
     const room = this.box.clientWidth;
     const chipWidth = new Map([...this.chips].map(([id, el]) => [id, el.offsetWidth + CHIP_GAP]));
     const chips = [...chipWidth.values()].reduce((a, b) => a + b, 0);
-    const count = Math.max(1, this.order.filter((id) => !this.folded(id)).length);
-    const before = this.width;
-    const fits = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.floor((room - chips) / count)));
-    this.width = this.hold ? Math.min(before, fits) : fits;
-    const resized = animate && before !== this.width && !still();
+    const pins = this.order.filter((id) => this.pinned.has(id)).length;
+    const count = Math.max(1, this.order.filter((id) => !this.folded(id)).length - pins);
+    const fits = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.floor((room - chips - pins * PIN_WIDTH) / count)));
+    this.width = this.hold ? Math.min(this.width, fits) : fits;
 
     const dragged = this.drag?.moved ? this.drag.id : 0;
     const placed = new Set<number>();
@@ -262,9 +274,12 @@ export class TabStrip {
       this.left.set(id, x);
       const { root } = view;
       const folded = this.folded(id);
-      if (resized && !folded && !fresh.includes(view)) this.stretch(root, before);
-      root.style.width = `${this.width}px`;
-      root.classList.toggle('narrow', this.width < NARROW);
+      const width = this.pinned.has(id) ? PIN_WIDTH : this.width;
+      const was = this.drawn.get(id) ?? width;
+      if (animate && was !== width && !folded && !fresh.includes(view) && !still()) this.stretch(root, was, width);
+      this.drawn.set(id, width);
+      root.style.width = `${width}px`;
+      root.classList.toggle('narrow', width < NARROW);
       root.classList.toggle('folded', folded);
       if (id !== dragged) {
         const instant = !animate || fresh.includes(view);
@@ -276,7 +291,7 @@ export class TabStrip {
         }
         if (fresh.includes(view)) requestAnimationFrame(() => root.classList.remove('enter'));
       }
-      if (!folded) x += this.width;
+      x += this.widthOf(id);
     }
     this.plus.style.transform = `translateX(${Math.min(x, room)}px)`;
   }
@@ -285,7 +300,7 @@ export class TabStrip {
    * Ширина меняется сразу, а фон вкладки и крестик доезжают до неё через transform:
    * текст не искажается и вёрстка не пересчитывается на каждом кадре.
    */
-  private stretch(root: HTMLElement, before: number): void {
+  private stretch(root: HTMLElement, before: number, width: number): void {
     // То же движение, что у .tab в CSS: в Glass это пружина.
     const spring = cssColor('--spring');
     const timing = spring ? { duration: SPRING_MS, easing: spring } : { duration: MOVE_MS, easing: 'cubic-bezier(0.22, 0.8, 0.3, 1)' };
@@ -293,10 +308,10 @@ export class TabStrip {
     const seen = new DOMMatrixReadOnly(getComputedStyle(root.querySelector('.active')!).transform).a;
     const from = before * seen;
     for (const el of root.querySelectorAll('.active, .hover, .aura')) {
-      el.animate([{ transform: `scaleX(${from / this.width})` }, { transform: 'none' }], timing);
+      el.animate([{ transform: `scaleX(${from / width})` }, { transform: 'none' }], timing);
     }
     for (const el of root.querySelectorAll('.x, .sound')) {
-      el.animate([{ transform: `translateX(${from - this.width}px)` }, { transform: 'none' }], timing);
+      el.animate([{ transform: `translateX(${from - width}px)` }, { transform: 'none' }], timing);
     }
   }
 
@@ -304,8 +319,8 @@ export class TabStrip {
     const left = this.left.get(id) ?? 0;
     const { scrollLeft, clientWidth } = this.box;
     if (left < scrollLeft) this.box.scrollTo({ left, behavior: 'smooth' });
-    else if (left + this.width > scrollLeft + clientWidth) {
-      this.box.scrollTo({ left: left + this.width - clientWidth, behavior: 'smooth' });
+    else if (left + this.widthOf(id) > scrollLeft + clientWidth) {
+      this.box.scrollTo({ left: left + this.widthOf(id) - clientWidth, behavior: 'smooth' });
     }
   }
 
@@ -337,12 +352,15 @@ export class TabStrip {
     const delta = d.x - d.startX + this.box.scrollLeft - d.scroll;
     const others = this.order.filter((id) => id !== d.id);
     const last = others.at(-1);
-    const end = last === undefined ? 0 : Math.max(this.left.get(last)! + (this.folded(last) ? 0 : this.width), this.left.get(d.id)!);
+    const end = last === undefined ? 0 : Math.max(this.left.get(last)! + this.widthOf(last), this.left.get(d.id)!);
     const x = Math.max(0, Math.min(end, d.offset + delta));
     root.style.transform = `translateX(${x}px)`;
     // Место: сколько вкладок остаётся левее середины той, которую тянут.
-    const middle = (id: number): number => this.left.get(id)! + (this.folded(id) ? 0 : this.width / 2);
-    const target = others.filter((id) => middle(id) < x + (this.left.get(id)! < this.left.get(d.id)! ? 0 : this.width)).length;
+    const middle = (id: number): number => this.left.get(id)! + this.widthOf(id) / 2;
+    const wanted = others.filter((id) => middle(id) < x + (this.left.get(id)! < this.left.get(d.id)! ? 0 : this.widthOf(d.id))).length;
+    // Закреплённые и обычные вкладки не смешиваются.
+    const pins = others.filter((id) => this.pinned.has(id)).length;
+    const target = this.pinned.has(d.id) ? Math.min(wanted, pins) : Math.max(wanted, pins);
     if (target !== this.order.indexOf(d.id)) {
       this.order = [...others.slice(0, target), d.id, ...others.slice(target)];
       this.layout(true);

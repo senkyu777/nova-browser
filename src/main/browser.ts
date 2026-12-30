@@ -32,7 +32,7 @@ import { SettingsStore } from './settings';
 import { Ai } from './ai';
 import { Assistant } from './assistant';
 import { TabManager, permissionPromptView, type Tab } from './tabs';
-import { saveTabs } from './restart';
+import { saveForRestart } from './restart';
 import { Updates } from './updates';
 import { Visualizer } from './visualizer';
 import { BrowserWindowShell } from './window';
@@ -70,7 +70,7 @@ export class Browser {
   readonly lost = new LostRequests();
   /** Под этим именем сессию для обновлений создаёт electron-updater. */
   private readonly updater = session.fromPartition('electron-updater', { cache: false });
-  readonly updates = new Updates(() => saveTabs(this.tabs.snapshot()));
+  readonly updates = new Updates(() => saveForRestart(this.tabs));
   readonly proxy = new ProxyManager(this.web, this.exits, [this.service, this.updater], this.settings, this.secrets, this.tabs, this.lost);
   readonly siteLogin = new SiteLogin(this.tabs);
   readonly passwords = new Passwords(this.secrets, this.settings, this.tabs);
@@ -296,6 +296,7 @@ export class Browser {
         remembered: t.soundOf !== '',
         group: t.group,
         asleep: t.asleep !== null,
+        pinned: t.pinned,
         exit: t.wc.isDestroyed() ? '' : this.proxy.uses(t),
         country: this.proxy.placeOf(t)?.country ?? '',
         direct: !t.wc.isDestroyed() && this.proxy.straight(t),

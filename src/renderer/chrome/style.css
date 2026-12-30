@@ -328,6 +328,28 @@ body {
 .tab.narrow.sounding .ico {
   display: none;
 }
+/* Закреплённая: только значок сайта, а динамик и его выключение уходят в угол. */
+.tab.pinned .x,
+.tab.pinned .country {
+  display: none;
+}
+.tab.pinned.sounding .ico {
+  display: block;
+}
+.tab.pinned .sound {
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--accent);
+}
+.tab.pinned .sound svg.i {
+  width: 10px;
+  height: 10px;
+}
 /* На узкой вкладке динамик стоит вместо значка сайта и только показывает: иначе вместо выбора вкладки выключался бы звук. */
 .tab.narrow .sound {
   pointer-events: none;

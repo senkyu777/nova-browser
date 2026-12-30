@@ -505,6 +505,7 @@ export interface TabInfo {
   /** id группы, 0: вне групп. */
   group: number;
   asleep: boolean;
+  pinned: boolean;
   /** Через что идёт страница, пусто: напрямую. */
   exit: Exit | '';
   /** Страна выхода двумя буквами, пусто: не известна. */

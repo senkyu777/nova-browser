@@ -10,14 +10,16 @@ function items(b: Browser, id: number): Item[] {
   const tab = tabs.byId(id);
   if (!tab) return [];
   const index = tabs.list.indexOf(tab);
-  const others = tabs.list.filter((t) => t !== tab);
-  const right = tabs.list.slice(index + 1);
+  // Закреплённые закрывают только поимённо.
+  const others = tabs.list.filter((t) => t !== tab && !t.pinned);
+  const right = tabs.list.slice(index + 1).filter((t) => !t.pinned);
   const groups = [...tabs.groups.values()].filter((g) => g.id !== tab.group);
   const paired = tabs.visible.length > 1 && tabs.visible.includes(tab);
   const { mode, vpn } = b.settings.data.proxy;
   const tunnelled = tab.route === 'vpn' || tab.exit === 'vpn';
 
   return [
+    { key: 'pin', text: tab.pinned ? 'Открепить' : 'Закрепить', icon: 'pin', run: () => tabs.setPinned(tab, !tab.pinned) },
     { key: 'new', text: 'Новая вкладка справа', icon: 'plus', run: () => tabs.create({ index: index + 1, group: tab.group }) },
     { key: 'copy', text: 'Дублировать', icon: 'copy', run: () => tabs.create({ url: addressOf(tab) || tabs.homeUrl(), index: index + 1, group: tab.group, route: tab.route }) },
     { key: 'reload', text: 'Обновить', icon: 'reload', run: () => tabs.reload(tab) },

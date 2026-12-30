@@ -10,10 +10,10 @@ const file = (): string => join(app.getPath('userData'), 'nova', 'restart.json')
 const KEEP_MS = 5000;
 
 /**
- * Вкладки на диске. Без настройки «Открывать прошлые вкладки» они лежат там
- * только на время перезапуска после обновления.
+ * Вкладки на диске. Без настройки «Открывать прошлые вкладки» все они лежат там
+ * только на время перезапуска после обновления, а в остальное время одни закреплённые.
  */
-export function saveTabs(tabs: SavedTabs): void {
+function saveTabs(tabs: SavedTabs): void {
   try {
     mkdirSync(dirname(file()), { recursive: true });
     writeFileSync(file(), JSON.stringify(tabs));
@@ -22,25 +22,33 @@ export function saveTabs(tabs: SavedTabs): void {
   }
 }
 
-/** Пока настройка включена, список вкладок на диске свежий: он пережил бы и сбой, и выключение компьютера. */
+/** Перед перезапуском ради обновления запоминаем все вкладки, даже если настройка выключена. */
+export function saveForRestart(tabs: TabManager): void {
+  restarting = true;
+  saveTabs(tabs.snapshot(true));
+}
+let restarting = false;
+
+/**
+ * Список вкладок на диске всегда свежий: он пережил бы и сбой, и выключение компьютера.
+ * Без настройки «Открывать прошлые вкладки» в нём только закреплённые.
+ */
 export function keepTabs(tabs: TabManager, settings: SettingsStore): { flush(): void } {
   let timer: NodeJS.Timeout | null = null;
-  let on = settings.data.restoreTabs;
   const flush = (): void => {
     if (timer) clearTimeout(timer);
     timer = null;
-    if (settings.data.restoreTabs) saveTabs(tabs.snapshot());
+    if (restarting) return;
+    const saved = tabs.snapshot(settings.data.restoreTabs);
+    if (saved.tabs.length) saveTabs(saved);
+    else rmSync(file(), { force: true });
   };
   const later = (): void => {
-    if (settings.data.restoreTabs) timer ??= setTimeout(flush, KEEP_MS);
+    timer ??= setTimeout(flush, KEEP_MS);
   };
   tabs.on('change', later);
-  settings.on('change', () => {
-    if (on && !settings.data.restoreTabs) rmSync(file(), { force: true });
-    on = settings.data.restoreTabs;
-    later();
-  });
-  later();
+  settings.on('change', later);
+  flush();
   return { flush };
 }
 

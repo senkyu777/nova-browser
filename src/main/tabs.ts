@@ -67,6 +67,8 @@ export interface Tab {
   popup: { site: string; url: string } | null;
   /** id группы, 0: вне групп. */
   group: number;
+  /** Закреплена: стоит слева и открывается при каждом запуске. */
+  pinned: boolean;
   /** Вкладка спит: страница выгружена из памяти, здесь её история. */
   asleep: { entries: Electron.NavigationEntry[]; active: number } | null;
   /** Когда вкладку в последний раз видели. */
@@ -111,6 +113,7 @@ interface ClosedTab {
   active: number;
   index: number;
   route: ProxyRoute;
+  pinned?: boolean;
 }
 
 /** Открытые вкладки на время перезапуска. */
@@ -141,6 +144,7 @@ export interface CreateOptions {
   /** Вместе с closed: не загружать страницу, пока вкладку не откроют. */
   asleep?: boolean;
   route?: ProxyRoute;
+  pinned?: boolean;
 }
 
 type TabEvents = {
@@ -335,7 +339,8 @@ export class TabManager extends EventEmitter<TabEvents> {
     const start = o.closed ? (o.closed.entries[o.closed.active]?.url ?? '') : (o.url ?? this.homeUrl());
     const exit = o.adopt ? (o.exit ?? '') : this.routes({ id: 0, exit: '', route }, start, '');
     const view = this.newView(exit, o.adopt);
-    const index = Math.min(o.index ?? this.list.length, this.list.length);
+    const pinned = o.pinned ?? o.closed?.pinned === true;
+    const index = this.place(o.index ?? this.list.length, pinned);
     const tab: Tab = {
       id: this.nextId++,
       view,
@@ -350,7 +355,8 @@ export class TabManager extends EventEmitter<TabEvents> {
       gestureAt: 0,
       prompts: [],
       popup: null,
-      group: o.group && this.groups.has(o.group) ? o.group : this.groupAt(index),
+      group: pinned ? 0 : o.group && this.groups.has(o.group) ? o.group : this.groupAt(index),
+      pinned,
       asleep: null,
       seenAt: Date.now(),
       typed: false,
@@ -413,7 +419,7 @@ export class TabManager extends EventEmitter<TabEvents> {
     const worthKeeping = entries.length > 1 || (entries[0] && entries[0].url !== HOME);
     if (worthKeeping) {
       const before = all.slice(0, current + 1).filter((e) => !isErrorPage(e.url)).length;
-      this.closed.push({ entries, active: Math.max(0, before - 1), index: this.list.indexOf(tab), route: tab.route });
+      this.closed.push({ entries, active: Math.max(0, before - 1), index: this.list.indexOf(tab), route: tab.route, pinned: tab.pinned });
       if (this.closed.length > CLOSED_LIMIT) this.closed.shift();
     }
     this.remove(tab);
@@ -453,24 +459,25 @@ export class TabManager extends EventEmitter<TabEvents> {
 
   // ---------- Перезапуск ----------
 
-  snapshot(): SavedTabs {
+  /** all = false: только закреплённые, они открываются при каждом запуске. */
+  snapshot(all: boolean): SavedTabs {
     const tabs = this.list.map((tab, index) => {
       const nav = tab.wc.navigationHistory;
       const { entries, active } = tab.asleep ?? { entries: nav.getAllEntries(), active: nav.getActiveIndex() };
       // Вместо страницы ошибки запоминаем адрес, который не открылся.
       const real = entries.map((e) => (isErrorPage(e.url) ? { url: errorTarget(e.url), title: e.title } : e));
-      return { entries: real, active, index, route: tab.route, group: tab.group };
+      return { entries: real, active, index, route: tab.route, group: tab.group, pinned: tab.pinned };
     });
     const at = (id: number): number => this.list.findIndex((t) => t.id === id);
     return {
-      tabs: tabs.filter((t) => t.entries.length),
-      groups: [...this.groups.values()],
-      active: at(this.activeId),
-      split: this.split ? [at(this.split.left), at(this.split.right)] : null,
+      tabs: tabs.filter((t) => t.entries.length && (all || t.pinned)),
+      groups: all ? [...this.groups.values()] : [],
+      active: all ? at(this.activeId) : -1,
+      split: all && this.split ? [at(this.split.left), at(this.split.right)] : null,
     };
   }
 
-  /** Открывает сохранённые вкладки. Загружаются только видимые, остальные спят. */
+  /** Открывает сохранённые вкладки. Загружаются только видимые, остальные спят. false: открывать на экране нечего. */
   restore(saved: SavedTabs): boolean {
     for (const g of saved.groups) {
       this.groups.set(g.id, { ...g });
@@ -480,6 +487,8 @@ export class TabManager extends EventEmitter<TabEvents> {
     for (const t of saved.tabs) made.set(t.index, this.create({ closed: t, group: t.group, asleep: true, background: true }));
     const [left, right] = (saved.split ?? []).map((i) => made.get(i));
     if (left && right) this.split = { left: left.id, right: right.id, ratio: 0.5 };
+    // Были сохранены одни закреплённые: рядом с ними нужна обычная вкладка.
+    if (saved.active < 0) return false;
     const active = made.get(saved.active) ?? this.list[0];
     if (active) this.activate(active.id);
     return active !== undefined;
@@ -490,11 +499,33 @@ export class TabManager extends EventEmitter<TabEvents> {
     if (closed) this.create({ closed, index: closed.index });
   }
 
+  /** Закреплённые всегда левее остальных. */
+  private place(index: number, pinned: boolean): number {
+    const pins = this.list.filter((t) => t.pinned).length;
+    return pinned ? Math.max(0, Math.min(index, pins)) : Math.max(pins, Math.min(index, this.list.length));
+  }
+
+  setPinned(tab: Tab, on: boolean): void {
+    if (tab.pinned === on) return;
+    this.list.splice(this.list.indexOf(tab), 1);
+    // И закреплённая, и откреплённая встаёт на границу: последней среди закреплённых или первой после них.
+    this.list.splice(this.list.filter((t) => t.pinned).length, 0, tab);
+    tab.pinned = on;
+    tab.group = 0;
+    this.tidyGroups();
+    this.emit('change');
+  }
+
   move(id: number, index: number): void {
     const from = this.list.findIndex((t) => t.id === id);
     if (from < 0 || !Number.isInteger(index)) return;
     const tab = this.list.splice(from, 1)[0]!;
-    const to = Math.max(0, Math.min(index, this.list.length));
+    const to = this.place(index, tab.pinned);
+    if (tab.pinned) {
+      this.list.splice(to, 0, tab);
+      this.emit('change');
+      return;
+    }
     const inside = this.groupAt(to);
     const beside = [this.list[to - 1], this.list[to]].some((t) => t?.group === tab.group);
     // Внутрь группы: вступает. В стороне от своей группы: выходит из неё.
@@ -537,6 +568,7 @@ export class TabManager extends EventEmitter<TabEvents> {
   setGroup(tabId: number, group: number): void {
     const tab = this.byId(tabId);
     if (!tab || tab.group === group || (group && !this.groups.has(group))) return;
+    this.setPinned(tab, false);
     const at = this.list.indexOf(tab);
     this.list.splice(at, 1);
     const after = (g: number): number => (g ? this.list.findLastIndex((t) => t.group === g) + 1 : 0);
