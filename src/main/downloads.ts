@@ -20,6 +20,8 @@ const RISKY = new Set(
 export class Downloads extends EventEmitter<{ change: [] }> {
   private readonly store = new JsonStore<DownloadInfo[]>('downloads', [], reviveArray);
   private readonly items = new Map<number, DownloadItem>();
+  /** Загрузка -> страница, которая её начала. */
+  private readonly sources = new Map<number, number>();
 
   constructor(
     private readonly settings: SettingsStore,
@@ -51,6 +53,7 @@ export class Downloads extends EventEmitter<{ change: [] }> {
       this.store.data.unshift(info);
       this.store.data.length = Math.min(this.store.data.length, LIMIT);
       this.items.set(id, item);
+      if (wc) this.sources.set(id, wc.id);
       this.changed();
 
       // Сбой самой проверки не должен оставить загрузку незаконченной.
@@ -70,6 +73,7 @@ export class Downloads extends EventEmitter<{ change: [] }> {
       item.once('done', (_ev, state) => {
         sync();
         this.items.delete(id);
+        this.sources.delete(id);
         if (state === 'completed') void this.finish(info, checked);
         else if (info.state !== 'blocked') info.state = state === 'cancelled' ? 'cancelled' : 'failed';
         this.changed();
@@ -123,6 +127,11 @@ export class Downloads extends EventEmitter<{ change: [] }> {
 
   list(): DownloadInfo[] {
     return this.store.data;
+  }
+
+  /** Качает ли что-нибудь эта страница. */
+  from(contents: number): boolean {
+    return [...this.items.keys()].some((id) => this.sources.get(id) === contents);
   }
 
   summary(): { active: number; progress: number } {

@@ -82,6 +82,8 @@ export interface Settings {
   askDownloadPath: boolean;
   /** Через сколько минут усыплять вкладку, 0: никогда. */
   sleepAfter: number;
+  /** Сайты, вкладки с которыми сами не засыпают. */
+  sleepExcept: string[];
   savePasswords: boolean;
   fillPasswords: boolean;
   /** Кто отвечает за помощника. */
@@ -527,7 +529,7 @@ export interface TabGroup {
   collapsed: boolean;
 }
 
-export const SLEEP_MINUTES = [0, 5, 15, 30, 60, 180];
+export const SLEEP_MINUTES = [0, 5, 10, 15, 30, 60, 120, 180];
 
 export const SIDE_SECTIONS = ['tabs', 'bookmarks', 'history', 'downloads'] as const;
 export type SideSection = (typeof SIDE_SECTIONS)[number];

@@ -171,6 +171,7 @@ export class Browser {
     this.tabs.on('icon', (page, icon) => {
       this.topSites.setIcon(page, icon);
     });
+    this.tabs.downloading = (contents) => this.downloads.from(contents);
     this.tabs.savedIcon = (url) => this.topSites.icon(url);
     this.topSites.on('change', () => {
       this.sendPages('sites', 'home');
@@ -298,7 +299,7 @@ export class Browser {
         audible: t.sounding,
         muted: t.wc.isAudioMuted(),
         volume: t.volume,
-        site: t.wc.isDestroyed() ? '' : this.tabs.soundSite(t),
+        site: t.wc.isDestroyed() ? '' : this.tabs.siteOf(t),
         remembered: t.soundOf !== '',
         group: t.group,
         asleep: t.asleep !== null,

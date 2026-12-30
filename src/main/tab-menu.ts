@@ -23,7 +23,10 @@ function items(b: Browser, id: number): Item[] {
     { key: 'new', text: 'Новая вкладка справа', icon: 'plus', run: () => tabs.create({ index: index + 1, group: tab.group }) },
     { key: 'copy', text: 'Дублировать', icon: 'copy', run: () => tabs.create({ url: addressOf(tab) || tabs.homeUrl(), index: index + 1, group: tab.group, route: tab.route }) },
     { key: 'reload', text: 'Обновить', icon: 'reload', run: () => tabs.reload(tab) },
-    { key: 'sleep', text: 'Усыпить', icon: 'moon', off: !tabs.canSleep(tab), run: () => tabs.sleep(tab) },
+    { key: 'sleep', text: 'Усыпить', icon: 'moon', off: !tabs.canSleep(tab), run: async () => {
+      const why = await tabs.sleep(tab);
+      if (why) b.say(`Вкладка не уснула: ${why}`);
+    } },
     ...(b.proxy.exits.length && mode !== 'always'
       ? [{ key: 'proxy', text: tab.exit ? 'Выключить прокси в этой вкладке' : 'Включить прокси в этой вкладке', icon: 'route', run: () => b.proxy.setTab(tab, tab.exit ? 'off' : 'on') }]
       : []),

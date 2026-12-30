@@ -403,6 +403,14 @@ export function installIpc(b: Browser): void {
         darkenSite(hostOf(url), on === true);
         return null;
       },
+      sleepSite: (_t, site: string, on: boolean) => {
+        const url = toUrl(str(site));
+        if (!url || !/^https?:/.test(url)) return 'Введите адрес сайта, например example.com';
+        const name = siteOf(hostOf(url));
+        const rest = b.settings.data.sleepExcept.filter((s) => s !== name);
+        b.settings.update({ sleepExcept: on ? rest : [...rest, name] });
+        return null;
+      },
       resetLook: () => b.appearance.reset(),
       aiKey: (_t, provider: AiProvider, key: string) => (AI_PROVIDERS.includes(provider) ? b.ai.setKey(provider, str(key)) : null),
       aiTheme: (_t, messages: AiMessage[]) =>

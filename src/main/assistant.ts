@@ -2,7 +2,7 @@ import { THEMES } from '../shared/theme';
 import type { AiMessage, AssistantReply, Settings } from '../shared/types';
 import { hostOf, toUrl } from './address';
 import type { Browser } from './browser';
-import { runCommand } from './commands';
+import { NO_SLEEP, runCommand } from './commands';
 import { addressOf, type Tab } from './tabs';
 import { suggestTheme } from './theme-ai';
 
@@ -212,8 +212,8 @@ export class Assistant {
         b.tabs.activate(tabs[0]!.id);
         return `Открыта вкладка «${tabs[0]!.title}»`;
       case 'sleep': {
-        const count = tabs.filter((t) => b.tabs.sleep(t)).length;
-        return count ? `Усыплено вкладок: ${count}` : 'Усыплять нечего: вкладки видны, играют звук или в них набран текст';
+        const count = await b.tabs.sleepAll(tabs);
+        return count ? `Усыплено вкладок: ${count}` : NO_SLEEP;
       }
       case 'group': {
         const id = b.tabs.newGroup(tabs[0]!.id);

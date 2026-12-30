@@ -60,6 +60,27 @@ export const button = (text: string, run: () => void, kind = ''): HTMLButtonElem
 
 export const group = (...children: Child[]): HTMLElement => h('div', { class: 'group' }, ...children);
 
+const siteNotes = new Map<string, string>();
+
+/** Список сайтов: поле, кнопка «Добавить» и сами сайты с удалением. */
+export function siteList(page: Page, o: { label: string; sites: string[]; add: (site: string) => Promise<string | null>; remove: (site: string) => void; forget: string }): Child[] {
+  const site = h('input', { class: 'field', placeholder: 'example.com', 'aria-label': o.label });
+  const add = (e: Event): void => {
+    e.preventDefault();
+    if (!site.value.trim()) return;
+    void o.add(site.value).then((problem) => {
+      siteNotes.set(o.label, problem ?? '');
+      if (!problem) site.value = '';
+      page.render();
+    });
+  };
+  return [
+    h('form', { class: 'form', onsubmit: add }, site, h('button', { class: 'btn' }, 'Добавить')),
+    note(siteNotes.get(o.label) ?? '', true),
+    o.sites.length ? group(...[...o.sites].sort().map((s) => row(s, '', trash(`${o.forget} ${s}`, () => o.remove(s))))) : null,
+  ];
+}
+
 /** Поле ключа или пароля: сохранённое значение никогда не показывается. */
 export function keyForm(o: {
   label: string;

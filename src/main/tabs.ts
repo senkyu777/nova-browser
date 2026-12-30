@@ -6,6 +6,7 @@ import type { HistoryStore } from './library';
 import { siteOf } from './proxy';
 import type { SettingsStore } from './settings';
 import { loadIcon } from './site-icon';
+import { AWAKE_TEXT, awake, backTo } from './sleep';
 
 const UPGRADE_TIMEOUT_MS = 8000;
 const GESTURE_MS = 1500;
@@ -75,12 +76,12 @@ export interface Tab {
   /** Закреплена: стоит слева и открывается при каждом запуске. */
   pinned: boolean;
   /** Вкладка спит: страница выгружена из памяти, здесь её история. */
-  asleep: { entries: Electron.NavigationEntry[]; active: number } | null;
+  asleep: { entries: Electron.NavigationEntry[]; active: number; scroll?: number } | null;
   /** Когда вкладку в последний раз видели. */
   seenAt: number;
   /** На странице что-то набрали: усыпление потеряло бы текст. */
   typed: boolean;
-  /** Камера, микрофон или видео в отдельном окне: усыплять нельзя. */
+  /** Сайту дали камеру или микрофон: усыплять нельзя. */
   busy: boolean;
   /** На странице есть статья для режима чтения. */
   readable: boolean;
@@ -233,15 +234,15 @@ export class TabManager extends EventEmitter<TabEvents> {
     for (const tab of this.list) this.tellAll(tab);
   }
 
-  /** Сайт вкладки, для которого хранится громкость. Пусто на внутренних страницах. */
-  soundSite(tab: Tab): string {
+  /** Сайт вкладки без поддоменов. Пусто на внутренних страницах. */
+  siteOf(tab: Tab): string {
     const url = addressOf(tab);
     return /^https?:/.test(url) ? siteOf(hostOf(url)) : '';
   }
 
   /** «Запомнить для этого сайта». */
   rememberSound(tab: Tab, on: boolean): void {
-    const site = this.soundSite(tab);
+    const site = this.siteOf(tab);
     if (!site) return;
     if (on) return this.setSiteSound(site, { volume: tab.volume, muted: tab.wc.isAudioMuted() });
     // Забыли сайт, но сейчас всё звучит так же, как до нажатия.
@@ -252,13 +253,13 @@ export class TabManager extends EventEmitter<TabEvents> {
   /** Громкость сайта во всех его вкладках. null: забыть и вернуть полную. */
   setSiteSound(site: string, sound: SiteSound | null): void {
     this.settings.setSiteVolume(site, sound);
-    for (const tab of this.list) if (this.soundSite(tab) === site) this.followSite(tab);
+    for (const tab of this.list) if (this.siteOf(tab) === site) this.followSite(tab);
     this.emit('change');
   }
 
   /** Ставит вкладке громкость сайта, на который она перешла. */
   private followSite(tab: Tab): void {
-    const site = this.soundSite(tab);
+    const site = this.siteOf(tab);
     const saved = site ? this.settings.data.siteVolumes[site] : undefined;
     // Громкость, выбранная только для вкладки, переходит вместе с ней.
     if (!saved && !tab.soundOf) return;
@@ -662,11 +663,14 @@ export class TabManager extends EventEmitter<TabEvents> {
 
   // ---------- Сон ----------
 
+  /** Из вкладки ещё качается файл. */
+  downloading: (contents: number) => boolean = () => false;
+
+  /** Можно ли усыпить, судя по самой вкладке. Что происходит на странице, спрашивает sleep(). */
   canSleep(tab: Tab): boolean {
     return (
       !tab.asleep &&
       !tab.loading &&
-      !tab.typed &&
       !tab.busy &&
       !tab.prompts.length &&
       !this.visible.includes(tab) &&
@@ -674,18 +678,33 @@ export class TabManager extends EventEmitter<TabEvents> {
       !PLAYERS.test(tab.wc.getURL()) &&
       !tab.sounding &&
       !tab.wc.isCurrentlyAudible() &&
-      !tab.wc.isDevToolsOpened()
+      !tab.wc.isDevToolsOpened() &&
+      !this.downloading(tab.wc.id)
     );
   }
 
-  /** Выгружает страницу. История вкладки и место прокрутки сохраняются. */
-  sleep(tab: Tab): boolean {
-    if (!this.canSleep(tab)) return false;
-    const nav = tab.wc.navigationHistory;
-    tab.asleep = { entries: nav.getAllEntries(), active: nav.getActiveIndex() };
+  /**
+   * Выгружает страницу. История вкладки и место прокрутки сохраняются.
+   * Возвращает причину, если страница занята, и пустую строку, если вкладка уснула.
+   */
+  async sleep(tab: Tab): Promise<string> {
+    const { wc } = tab;
+    if (!this.canSleep(tab)) return 'вкладка сейчас занята';
+    const why = await awake(wc, tab.typed);
+    if (why) return AWAKE_TEXT[why];
+    const scroll = Number(await wc.executeJavaScriptInIsolatedWorld(PROBE_WORLD, [{ code: 'scrollY' }]).catch(() => 0));
+    // Пока спрашивали страницу, вкладку могли открыть, закрыть или увести на другой адрес.
+    if (tab.wc !== wc || !this.list.includes(tab) || !this.canSleep(tab)) return 'вкладка сейчас занята';
+    const nav = wc.navigationHistory;
+    tab.asleep = { entries: nav.getAllEntries(), active: nav.getActiveIndex(), scroll };
     this.replace(tab, tab.exit);
     this.emit('change');
-    return true;
+    return '';
+  }
+
+  async sleepAll(tabs: Tab[]): Promise<number> {
+    const answers = await Promise.all(tabs.map((t) => this.sleep(t)));
+    return answers.filter((why) => !why).length;
   }
 
   /** Ставит вкладке пустое содержимое в нужной сессии вместо прежнего. */
@@ -777,10 +796,17 @@ export class TabManager extends EventEmitter<TabEvents> {
 
   private wake(tab: Tab): void {
     if (!tab.asleep) return;
-    const { entries, active } = tab.asleep;
+    const { entries, active, scroll } = tab.asleep;
     if (this.gate(tab, tab.exit, entries[active]?.url ?? '')) return;
     tab.asleep = null;
-    void tab.wc.navigationHistory.restore({ entries, index: active }).catch(() => {});
+    const { wc } = tab;
+    if (scroll) {
+      wc.once('did-navigate', (_e, url) => {
+        if (!sameAddress(entries[active]?.url, url)) return;
+        wc.once('dom-ready', () => void wc.executeJavaScriptInIsolatedWorld(PROBE_WORLD, [{ code: backTo(scroll) }]).catch(() => {}));
+      });
+    }
+    void wc.navigationHistory.restore({ entries, index: active }).catch(() => {});
   }
 
   private async sweep(): Promise<void> {
@@ -788,12 +814,8 @@ export class TabManager extends EventEmitter<TabEvents> {
     if (!minutes) return;
     for (const tab of [...this.list]) {
       if (Date.now() - tab.seenAt < minutes * 60_000 || !this.canSleep(tab)) continue;
-      // Видео в отдельном окне исчезло бы вместе со страницей.
-      const pip = await Promise.race([
-        tab.wc.executeJavaScriptInIsolatedWorld(PROBE_WORLD, [{ code: 'Boolean(document.pictureInPictureElement)' }]).catch(() => true),
-        new Promise((r) => setTimeout(() => r(true), 1000)),
-      ]);
-      if (!pip && this.list.includes(tab)) this.sleep(tab);
+      if (this.settings.data.sleepExcept.includes(this.siteOf(tab))) continue;
+      await this.sleep(tab);
     }
   }
 

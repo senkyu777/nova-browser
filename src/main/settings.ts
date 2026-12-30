@@ -62,6 +62,7 @@ const DEFAULTS: Settings = {
   tiles: true,
   askDownloadPath: false,
   sleepAfter: 30,
+  sleepExcept: [],
   savePasswords: true,
   fillPasswords: true,
   aiProvider: 'gemini',
@@ -191,7 +192,10 @@ function revive(raw: unknown, defaults: Settings): Settings {
   out.background = cleanBackground(raw.background);
   if (AI_PROVIDERS.includes(raw.aiProvider as AiProvider)) out.aiProvider = raw.aiProvider as AiProvider;
   if (SITE_THEMES.includes(raw.siteTheme as SiteTheme)) out.siteTheme = raw.siteTheme as SiteTheme;
-  if (Array.isArray(raw.darkenExcept)) out.darkenExcept = [...new Set(raw.darkenExcept.filter((x): x is string => typeof x === 'string'))].slice(0, 1000);
+  for (const k of ['darkenExcept', 'sleepExcept'] as const) {
+    const list = raw[k];
+    if (Array.isArray(list)) out[k] = [...new Set(list.filter((x): x is string => typeof x === 'string'))].slice(0, 1000);
+  }
   if (typeof raw.style === 'string' && Object.hasOwn(STYLES, raw.style)) out.style = raw.style as StyleName;
   for (const k of ['searchEngine', 'spareEngine', 'homeUrl', 'theme', 'novaSearch'] as const) {
     if (typeof raw[k] === 'string') out[k] = raw[k];

@@ -62,7 +62,7 @@ export function runCommand(b: Browser, name: string, arg?: number): void {
       void screenshot(b, tab, name === 'shot-full');
       break;
     case 'sleep-others':
-      b.say(sleepOthers(b));
+      void sleepOthers(b);
       break;
     case 'focus-address':
       // В режиме фокуса адресной строки нет, её заменяет командная.
@@ -175,9 +175,12 @@ export function openSound(b: Browser, id: number): void {
   b.sendPanel('sound', id);
 }
 
-function sleepOthers(b: Browser): string {
-  const count = b.tabs.list.filter((t) => b.tabs.sleep(t)).length;
-  return count ? `Усыплено вкладок: ${count}` : 'Усыплять нечего: вкладки видны, играют звук или в них набран текст';
+/** Когда просили усыпить вкладки, а нечего. */
+export const NO_SLEEP = 'Усыплять нечего: вкладки видны, играют или в них набран текст';
+
+async function sleepOthers(b: Browser): Promise<void> {
+  const count = await b.tabs.sleepAll(b.tabs.list);
+  b.say(count ? `Усыплено вкладок: ${count}` : NO_SLEEP);
 }
 
 /**

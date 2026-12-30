@@ -24,7 +24,7 @@ import { media } from './media';
 import { proxy } from './proxy';
 import { smoothly } from './smooth';
 import { sound } from './sound';
-import { BLOCKS, blocks, choice, divider, keyForm, note, row, section, trash, type Child, type Page } from './ui';
+import { BLOCKS, blocks, choice, divider, keyForm, note, row, section, siteList, trash, type Child, type Page } from './ui';
 
 const root = $('#root');
 let view: SettingsView;
@@ -305,7 +305,7 @@ const flag = (
 
 
 function sleepSelect(): HTMLElement {
-  const label = (m: number): string => (!m ? 'Никогда' : m < 60 ? `Через ${m} минут` : m === 60 ? 'Через час' : 'Через 3 часа');
+  const label = (m: number): string => (!m ? 'Никогда' : m < 60 ? `Через ${m} минут` : m === 60 ? 'Через час' : `Через ${m / 60} часа`);
   const el = h(
     'select',
     { class: 'field', 'aria-label': 'Усыплять неактивные вкладки' },
@@ -530,10 +530,22 @@ function general(): Child[] {
         flag('restoreTabs', 'Открывать прошлые вкладки при запуске', 'Вместе с группами. Пока это включено, список открытых вкладок хранится на диске.'),
         row(
           'Усыплять неактивные вкладки',
-          'Страница выгружается из памяти и загружается снова, когда вы к ней вернётесь. Вкладки со звуком, набранным текстом, камерой или микрофоном не засыпают.',
+          'Страница выгружается из памяти и загружается снова, когда вы к ней вернётесь. Закреплённые тоже. Не засыпают вкладки со звуком, видео, звонком, загрузкой и набранным текстом.',
           sleepSelect(),
         ),
       ),
+      ...(s.sleepAfter
+        ? [
+            h('h3', {}, 'Никогда не усыплять'),
+            ...siteList(page, {
+              label: 'Сайт, который не засыпает',
+              sites: s.sleepExcept,
+              add: (site) => call<string | null>('sleepSite', site, false),
+              remove: (site) => void call('sleepSite', site, true),
+              forget: 'Снова усыплять',
+            }),
+          ]
+        : []),
     ),
     section(
       'Загрузки',

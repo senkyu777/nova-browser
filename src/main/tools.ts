@@ -128,9 +128,7 @@ export async function pictureInPicture(b: Browser, tab: Tab): Promise<void> {
     result = String((await frame.executeJavaScript(PIP, true).catch(() => '')) ?? '');
     if (result) break;
   }
-  if (result === 'on') tab.busy = true;
-  else if (result === 'off') tab.busy = false;
-  else b.say(PIP_ANSWERS[result] ?? 'На странице нет загруженного видео');
+  if (result !== 'on' && result !== 'off') b.say(PIP_ANSWERS[result] ?? 'На странице нет загруженного видео');
 }
 
 // ---------- Режим чтения ----------
