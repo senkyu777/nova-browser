@@ -87,6 +87,16 @@ export interface Settings {
   /** Кто отвечает за помощника. */
   aiProvider: AiProvider;
   visualizer: VisualizerSettings;
+  /** Общая громкость браузера, 0–100. */
+  volume: number;
+  /** Сайт без поддоменов -> громкость, которую для него запомнили. */
+  siteVolumes: Record<string, SiteSound>;
+}
+
+export interface SiteSound {
+  /** 0–100. */
+  volume: number;
+  muted: boolean;
 }
 
 export const SYNC_KINDS = ['bookmark', 'history', 'setting', 'theme', 'password', 'extension'] as const;
@@ -488,6 +498,10 @@ export interface TabInfo {
   muted: boolean;
   /** Громкость вкладки, 0–100. */
   volume: number;
+  /** Сайт, для которого можно запомнить громкость. Пусто на страницах самой Nova. */
+  site: string;
+  /** Громкость этого сайта сохранена. */
+  remembered: boolean;
   /** id группы, 0: вне групп. */
   group: number;
   asleep: boolean;
@@ -514,6 +528,15 @@ export const SLEEP_MINUTES = [0, 5, 15, 30, 60, 180];
 
 export const SIDE_SECTIONS = ['tabs', 'bookmarks', 'history', 'downloads'] as const;
 export type SideSection = (typeof SIDE_SECTIONS)[number];
+
+/** Строка меню вкладки. line: черта перед ней. */
+export interface TabMenuItem {
+  key: string;
+  text: string;
+  icon: string;
+  off?: boolean;
+  line?: boolean;
+}
 
 /** Строка боковой панели, одинаковая для всех разделов. */
 export interface SideItem {

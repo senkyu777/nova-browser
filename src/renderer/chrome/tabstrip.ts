@@ -35,8 +35,8 @@ export const groupColor = (g: TabGroup): string => `oklch(0.7 0.14 ${GROUP_HUES[
 export class TabStrip {
   /** Правый щелчок по названию группы. */
   onEditGroup: (id: number) => void = () => {};
-  /** Правый щелчок по значку звука. */
-  onSound: (id: number) => void = () => {};
+  /** Правый щелчок по вкладке. */
+  onMenu: (id: number) => void = () => {};
   private readonly box = $('#tabs');
   private readonly plus = $('#new-tab');
   private readonly views = new Map<number, TabView>();
@@ -147,10 +147,6 @@ export class TabStrip {
       command('close-tab', id);
     });
     sound.addEventListener('click', () => void call('mute', id));
-    sound.addEventListener('contextmenu', (e) => {
-      e.stopPropagation();
-      this.onSound(id);
-    });
     sound.addEventListener(
       'wheel',
       (e) => {
@@ -163,7 +159,7 @@ export class TabStrip {
     root.addEventListener('auxclick', (e) => {
       if (e.button === 1) command('close-tab', id);
     });
-    root.addEventListener('contextmenu', () => void call('tabMenu', id));
+    root.addEventListener('contextmenu', () => this.onMenu(id));
     root.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || (e.target as Element).closest('button')) return;
       void call('activate', id);

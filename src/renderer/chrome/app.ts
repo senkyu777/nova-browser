@@ -6,7 +6,7 @@ import { pauseWhenHidden, still } from '../shared/motion';
 import { AddressBar } from './address';
 import { call, command, listen } from './api';
 import { AssistantPop } from './assistant';
-import { openSound, updateSound } from './sound';
+import { openTab, updateSound } from './sound';
 import { Palette, type PaletteMode } from './palette';
 import { Popovers, renderActions, renderAsk, renderExtensions, renderGroup, renderKeys, renderMenu, renderPrompt, renderProxy, renderSite, renderSiteLogin } from './popovers';
 import { playSplash, prepareSplash, skipSplash } from './splash';
@@ -23,10 +23,8 @@ const address = new AddressBar(pops);
 const palette = new Palette(pops, () => state);
 const assistant = new AssistantPop(pops);
 palette.onAsk = (text) => assistant.open(text);
-const sound = (id: number): void => {
-  if (state) openSound(state, id, strip.tab(id), pops);
-};
-strip.onSound = sound;
+const tabWindow = (id: number): void => void openTab(() => state, id, strip.tab(id), pops);
+strip.onMenu = tabWindow;
 const shield = $('#shield');
 const proxy = $('#proxy');
 const vpn = $('#vpn');
@@ -306,7 +304,7 @@ listen((channel, data) => {
   if (channel === 'state') render(data as UiState);
   else if (channel === 'focus-address') address.focus();
   else if (channel === 'palette') palette.open(data as PaletteMode);
-  else if (channel === 'sound') sound(data as number);
+  else if (channel === 'sound') tabWindow(data as number);
   else if (channel === 'assistant') assistant.open();
   // Название новой группы приходит вместе с ближайшим состоянием.
   else if (channel === 'edit-group') setTimeout(() => editGroup(data as number), 40);

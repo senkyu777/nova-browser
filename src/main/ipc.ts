@@ -17,6 +17,7 @@ import {
   type SettingsView,
   type SideSection,
   type SiteFeature,
+  type SiteSound,
   type TabGroup,
 } from '../shared/types';
 import { randomUUID } from 'node:crypto';
@@ -29,7 +30,7 @@ import { displayUrl, runCommand } from './commands';
 import { sideItems } from './side';
 import { LISTS } from './security/filter-lists';
 import { suggestTheme } from './theme-ai';
-import { tabMenu } from './tab-menu';
+import { tabAction, tabMenu } from './tab-menu';
 import type { Tab } from './tabs';
 
 /** Через минуту пароль исчезает из буфера обмена, если там всё ещё он. */
@@ -76,6 +77,11 @@ export function installIpc(b: Browser): void {
     activate: (id) => b.tabs.activate(num(id)),
     move: (id, index) => b.tabs.move(num(id), num(index)),
     tabMenu: (id) => tabMenu(b, num(id)),
+    tabAction: (id, key) => tabAction(b, num(id), str(key)),
+    rememberVolume: (id, on) => {
+      const tab = b.tabs.byId(num(id));
+      if (tab) b.tabs.rememberSound(tab, on === true);
+    },
     mute: (id) => {
       const tab = b.tabs.byId(num(id));
       if (tab) b.tabs.setMuted(tab, !tab.wc.isAudioMuted());
@@ -355,6 +361,9 @@ export function installIpc(b: Browser): void {
         const theme = small ? themeFromFile(await readFile(file, 'utf8')) : null;
         return theme ? b.appearance.save(null, theme.name, theme.palette) : 'Это не файл темы Nova';
       },
+      masterVolume: (_t, percent: number) => b.tabs.setMaster(num(percent)),
+      siteVolume: (_t, site: string, sound: SiteSound | null) =>
+        b.tabs.setSiteSound(str(site), sound ? { volume: num(sound.volume), muted: sound.muted === true } : null),
       proxyMode: (_t, mode: string) => b.proxy.setMode(str(mode)),
       proxySite: (_t, site: string, on: boolean, exit: Exit) => b.proxy.setSite(str(site), on === true, EXITS.includes(exit) ? exit : ''),
       proxyNever: (_t, site: string, on: boolean) => b.proxy.setNever(str(site), on === true),

@@ -827,3 +827,8 @@ details > * + * {
 .viz-tab span {
   position: relative;
 }
+
+.site-volume .slider {
+  flex: 1;
+  min-width: 0;
+}

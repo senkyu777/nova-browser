@@ -23,6 +23,7 @@ import { importing } from './import';
 import { media } from './media';
 import { proxy } from './proxy';
 import { smoothly } from './smooth';
+import { sound } from './sound';
 import { BLOCKS, blocks, choice, divider, keyForm, note, row, section, trash, type Child, type Page } from './ui';
 
 const root = $('#root');
@@ -48,7 +49,7 @@ const MENU: [block: string, sections: Section[]][] = [
       ['extensions', 'Расширения', () => extensions(page)],
       ['proxy', 'Прокси', () => proxy(page)],
       ['general', 'Вкладки и загрузки', () => general()],
-      ['media', 'Музыка и видео', () => media(page)],
+      ['media', 'Звук', () => [...sound(page), ...media(page)]],
       ['assistant', 'Помощник ИИ', () => assistant(page)],
     ],
   ],

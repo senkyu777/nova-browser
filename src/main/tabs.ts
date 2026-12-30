@@ -1,8 +1,9 @@
 import { WebContentsView, ipcMain, type Session, type WebContents, type WebFrameMain } from 'electron';
 import { EventEmitter } from 'node:events';
-import { GROUP_HUES, type PermissionKind, type PermissionPrompt, type Exit, type ProxyRoute, type TabGroup } from '../shared/types';
+import { GROUP_HUES, type PermissionKind, type PermissionPrompt, type Exit, type ProxyRoute, type SiteSound, type TabGroup } from '../shared/types';
 import { HOME, errorPageUrl, errorTarget, hostOf, isErrorPage } from './address';
 import type { HistoryStore } from './library';
+import { siteOf } from './proxy';
 import type { SettingsStore } from './settings';
 
 const UPGRADE_TIMEOUT_MS = 8000;
@@ -14,6 +15,8 @@ const SWEEP_MS = 20_000;
 const SPLIT_MIN = 0.2;
 /** Chromium снимает отметку «звучит» в каждой паузе между нотами, а вкладка молчит только после двух секунд. */
 const HUSH_MS = 2000;
+/** Ползунок двигают плавно, а на диск попадает только то, на чём остановились. */
+const KEEP_SOUND_MS = 300;
 /** Плееры, которыми управляют с телефона: уснувшая вкладка пропала бы из списка устройств. */
 const PLAYERS = /^https:\/\/open\.spotify\.com\//;
 /** Отдельный мир для своих проверок страницы: её скрипты их не видят. */
@@ -88,6 +91,9 @@ export interface Tab {
   landing: boolean;
   /** Громкость, 0–100. Держится, пока вкладка открыта. */
   volume: number;
+  /** Сайт, чья сохранённая громкость сейчас действует. Пусто: громкость выбрана только для вкладки. */
+  soundOf: string;
+  keepTimer: NodeJS.Timeout | null;
   /** На вкладке что-то играет. Короткие паузы не считаются тишиной. */
   sounding: boolean;
   hushTimer: NodeJS.Timeout | null;
@@ -172,6 +178,8 @@ export class TabManager extends EventEmitter<TabEvents> {
   /** Две вкладки на одном экране. ratio: доля левой. */
   split: { left: number; right: number; ratio: number } | null = null;
   private nextGroup = 1;
+  /** Общая громкость браузера. Пока ползунок двигают, отличается от сохранённой. */
+  private master = 100;
   private readonly closed: ClosedTab[] = [];
   private readonly icons = new Map<string, string | null>();
   private nextId = 1;
@@ -189,7 +197,11 @@ export class TabManager extends EventEmitter<TabEvents> {
     // Страница или кадр внутри неё загрузились заново: громкость там снова полная.
     ipcMain.on('nova:volume', (e) => {
       const tab = this.byContents(e.sender.id);
-      if (tab && tab.volume < 100 && e.senderFrame) this.tellVolume(tab, e.senderFrame);
+      if (tab && this.levelOf(tab) < 1 && e.senderFrame) this.tellVolume(tab, e.senderFrame);
+    });
+    this.master = settings.data.volume;
+    settings.on('change', () => {
+      if (this.master !== settings.data.volume) this.setMaster(settings.data.volume);
     });
   }
 
@@ -197,14 +209,66 @@ export class TabManager extends EventEmitter<TabEvents> {
 
   setMuted(tab: Tab, muted: boolean): void {
     tab.wc.setAudioMuted(muted);
+    this.keepSound(tab);
     this.emit('change');
+  }
+
+  setMaster(percent: number): void {
+    this.master = Math.max(0, Math.min(100, Math.round(percent)));
+    for (const tab of this.list) this.tellAll(tab);
+  }
+
+  /** Сайт вкладки, для которого хранится громкость. Пусто на внутренних страницах. */
+  soundSite(tab: Tab): string {
+    const url = addressOf(tab);
+    return /^https?:/.test(url) ? siteOf(hostOf(url)) : '';
+  }
+
+  /** «Запомнить для этого сайта». */
+  rememberSound(tab: Tab, on: boolean): void {
+    const site = this.soundSite(tab);
+    if (!site) return;
+    if (on) return this.setSiteSound(site, { volume: tab.volume, muted: tab.wc.isAudioMuted() });
+    // Забыли сайт, но сейчас всё звучит так же, как до нажатия.
+    for (const t of this.list) if (t.soundOf === site) t.soundOf = '';
+    this.settings.setSiteVolume(site, null);
+  }
+
+  /** Громкость сайта во всех его вкладках. null: забыть и вернуть полную. */
+  setSiteSound(site: string, sound: SiteSound | null): void {
+    this.settings.setSiteVolume(site, sound);
+    for (const tab of this.list) if (this.soundSite(tab) === site) this.followSite(tab);
+    this.emit('change');
+  }
+
+  /** Ставит вкладке громкость сайта, на который она перешла. */
+  private followSite(tab: Tab): void {
+    const site = this.soundSite(tab);
+    const saved = site ? this.settings.data.siteVolumes[site] : undefined;
+    // Громкость, выбранная только для вкладки, переходит вместе с ней.
+    if (!saved && !tab.soundOf) return;
+    tab.soundOf = saved ? site : '';
+    tab.volume = saved?.volume ?? 100;
+    tab.wc.setAudioMuted(saved?.muted ?? false);
+    this.tellAll(tab);
+  }
+
+  private keepSound(tab: Tab): void {
+    if (!tab.soundOf) return;
+    if (tab.keepTimer) clearTimeout(tab.keepTimer);
+    const site = tab.soundOf;
+    tab.keepTimer = setTimeout(() => {
+      tab.keepTimer = null;
+      if (tab.soundOf === site && !tab.wc.isDestroyed()) this.setSiteSound(site, { volume: tab.volume, muted: tab.wc.isAudioMuted() });
+    }, KEEP_SOUND_MS);
   }
 
   setVolume(tab: Tab, percent: number): void {
     tab.volume = Math.max(0, Math.min(100, Math.round(percent)));
-    for (const frame of tab.wc.mainFrame.framesInSubtree) this.tellVolume(tab, frame);
+    this.tellAll(tab);
     // Прибавили громкость на вкладке без звука: ждут, что она заиграет.
     if (tab.volume && tab.wc.isAudioMuted()) tab.wc.setAudioMuted(false);
+    this.keepSound(tab);
     this.emit('change');
   }
 
@@ -221,8 +285,18 @@ export class TabManager extends EventEmitter<TabEvents> {
     else tab.hushTimer = setTimeout(set, HUSH_MS);
   }
 
+  /** Что слышно на самом деле: громкость вкладки вместе с общей, 0–1. */
+  private levelOf(tab: Tab): number {
+    return (tab.volume * this.master) / 10_000;
+  }
+
+  private tellAll(tab: Tab): void {
+    if (tab.wc.isDestroyed()) return;
+    for (const frame of tab.wc.mainFrame.framesInSubtree) this.tellVolume(tab, frame);
+  }
+
   private tellVolume(tab: Tab, frame: WebFrameMain): void {
-    if (!frame.isDestroyed()) frame.send('nova:volume', tab.volume / 100);
+    if (!frame.isDestroyed()) frame.send('nova:volume', this.levelOf(tab));
   }
 
   get active(): Tab | undefined {
@@ -289,6 +363,8 @@ export class TabManager extends EventEmitter<TabEvents> {
       heading: '',
       landing: false,
       volume: 100,
+      soundOf: '',
+      keepTimer: null,
       sounding: false,
       hushTimer: null,
     };
@@ -300,6 +376,7 @@ export class TabManager extends EventEmitter<TabEvents> {
     if (o.closed && o.asleep) {
       tab.asleep = { entries: o.closed.entries, active: o.closed.active };
       tab.title = o.closed.entries[o.closed.active]?.title || tab.title;
+      this.followSite(tab);
     } else if (o.closed && this.gate(tab, exit, start)) {
       // Tor или VPN ещё подключается: страница откроется, когда он будет готов.
     } else if (o.closed) {
@@ -847,6 +924,7 @@ export class TabManager extends EventEmitter<TabEvents> {
       // Страницам без своего фона нужен белый, внутренним нужен тёмный.
       view.setBackgroundColor(url.startsWith('nova:') ? this.background : '#ffffff');
       this.cleanErrorEntries(tab);
+      this.followSite(tab);
       this.history.add(url, wc.getTitle());
       changed();
     });

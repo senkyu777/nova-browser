@@ -292,6 +292,8 @@ export class Browser {
         audible: t.sounding,
         muted: t.wc.isAudioMuted(),
         volume: t.volume,
+        site: t.wc.isDestroyed() ? '' : this.tabs.soundSite(t),
+        remembered: t.soundOf !== '',
         group: t.group,
         asleep: t.asleep !== null,
         exit: t.wc.isDestroyed() ? '' : this.proxy.uses(t),

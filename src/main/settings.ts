@@ -20,6 +20,7 @@ import {
   type SearchEngine,
   type Settings,
   type SiteFeature,
+  type SiteSound,
   type SiteTheme,
 } from '../shared/types';
 import { SKY, cleanBackground } from '../shared/background';
@@ -65,6 +66,8 @@ const DEFAULTS: Settings = {
   fillPasswords: true,
   aiProvider: 'gemini',
   visualizer: VISUALIZER,
+  volume: 100,
+  siteVolumes: {},
 };
 
 /** Что переносится между компьютерами. Прокси, фон и разрешения сайтов остаются на своём. */
@@ -103,6 +106,9 @@ const isEngine = (v: unknown): v is SearchEngine =>
 
 const isTheme = (v: unknown): v is Theme =>
   isObject(v) && typeof v.id === 'string' && typeof v.name === 'string' && isPalette(v.palette);
+
+const percent = (v: unknown): number => Math.max(0, Math.min(100, Math.round(typeof v === 'number' && Number.isFinite(v) ? v : 100)));
+const cleanSound = (v: Record<string, unknown>): SiteSound => ({ volume: percent(v.volume), muted: v.muted === true });
 
 function reviveServer(raw: unknown, kind: ProxyServer['kind']): ProxyServer | null {
   if (!isObject(raw) || typeof raw.host !== 'string' || !/^[a-z0-9.-]+$/i.test(raw.host) || !Number.isInteger(raw.port)) return null;
@@ -175,6 +181,10 @@ function revive(raw: unknown, defaults: Settings): Settings {
       .map((t) => ({ id: t.id, name: t.name.slice(0, 40), palette: cleanPalette(t.palette) }));
   }
   if (SLEEP_MINUTES.includes(raw.sleepAfter as number)) out.sleepAfter = raw.sleepAfter as number;
+  out.volume = percent(raw.volume);
+  if (isObject(raw.siteVolumes)) {
+    out.siteVolumes = Object.fromEntries(Object.entries(raw.siteVolumes).flatMap(([site, v]) => (site && isObject(v) ? [[site, cleanSound(v)]] : [])));
+  }
   out.proxy = reviveProxy(raw.proxy);
   out.glass = cleanGlass(raw.glass);
   out.visualizer = cleanVisualizer(raw.visualizer);
@@ -260,6 +270,14 @@ export class SettingsStore extends EventEmitter<{ change: [] }> {
 
   private inherits(key: string): boolean {
     return Object.keys(this.data.exceptions).some((k) => key.endsWith(`.${k}`));
+  }
+
+  /** null: забыть громкость сайта. */
+  setSiteVolume(site: string, sound: SiteSound | null): void {
+    if (!site) return;
+    if (sound) this.data.siteVolumes[site] = cleanSound({ ...sound });
+    else delete this.data.siteVolumes[site];
+    this.changed();
   }
 
   removeException(host: string): void {
