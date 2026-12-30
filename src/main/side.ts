@@ -1,6 +1,6 @@
 import type { SideItem } from '../shared/types';
 import { hostOf } from './address';
-import type { Browser } from './browser';
+import { letterOf, type Browser } from './browser';
 import { displayUrl } from './commands';
 import { addressOf } from './tabs';
 
@@ -20,6 +20,7 @@ export function sideItems(b: Browser, query: string): SideItem[] {
             title: t.title,
             hint: hostOf(url).replace(/^www\./, ''),
             icon: t.favicon,
+            letter: letterOf(url),
             url,
             active: t.id === b.tabs.activeId,
             asleep: t.asleep !== null,
@@ -32,12 +33,12 @@ export function sideItems(b: Browser, query: string): SideItem[] {
         .list()
         .filter((x) => fits(x.title, x.url))
         .slice(0, LIMIT)
-        .map((x) => ({ id: x.id, title: x.title, hint: hostOf(x.url), icon: x.favicon, url: x.url }));
+        .map((x) => ({ id: x.id, title: x.title, hint: hostOf(x.url), icon: x.favicon ?? b.topSites.icon(x.url), letter: letterOf(x.url), url: x.url }));
     case 'history':
       return b.history
         .list(query)
         .slice(0, LIMIT)
-        .map((x) => ({ id: x.id, title: x.title || x.url, hint: hostOf(x.url), icon: null, url: x.url }));
+        .map((x) => ({ id: x.id, title: x.title || x.url, hint: hostOf(x.url), icon: b.topSites.icon(x.url), letter: letterOf(x.url), url: x.url }));
     case 'downloads':
       return b.downloads
         .list()
@@ -55,6 +56,7 @@ export function sideItems(b: Browser, query: string): SideItem[] {
                   ? 'Приостановлено'
                   : 'Не загружено',
           icon: null,
+          letter: '',
           url: '',
         }));
     default:

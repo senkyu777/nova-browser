@@ -92,6 +92,34 @@ export function icon(name: IconName): SVGSVGElement {
   return svg;
 }
 
+/** Звезда Nova из логотипа, залитая. */
+export function star(): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '70 70 372 372');
+  svg.setAttribute('class', 'nova-star');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', 'M256 70Q280 232 442 256Q280 280 256 442Q232 280 70 256Q232 232 256 70Z');
+  svg.append(path);
+  return svg;
+}
+
+/** Значок сайта. Нет картинки: первая буква сайта, а у страниц самой Nova её звезда. */
+export function siteIcon(image: string | null, letter: string): Element {
+  const spare = (): Element => {
+    if (!letter) return star();
+    const el = h('span', { class: 'letter', 'aria-hidden': 'true' }, letter);
+    // Один и тот же сайт всегда одного оттенка.
+    el.style.setProperty('--hue', String((letter.codePointAt(0)! * 47) % 360));
+    return el;
+  };
+  if (!image) return spare();
+  const img = h('img', { src: image, alt: '', draggable: 'false' });
+  img.addEventListener('error', () => img.replaceWith(spare()));
+  return img;
+}
+
 /** Заменяет <span data-icon="name"> в разметке на иконки. */
 export function mountIcons(root: ParentNode = document): void {
   for (const el of root.querySelectorAll<HTMLElement>('[data-icon]')) {

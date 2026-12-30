@@ -5,11 +5,14 @@ import { HOME, errorPageUrl, errorTarget, hostOf, isErrorPage } from './address'
 import type { HistoryStore } from './library';
 import { siteOf } from './proxy';
 import type { SettingsStore } from './settings';
+import { loadIcon } from './site-icon';
 
 const UPGRADE_TIMEOUT_MS = 8000;
 const GESTURE_MS = 1500;
 const CLOSED_LIMIT = 25;
-const FAVICON_LIMIT = 256 * 1024;
+/** Сколько значков страницы попробовать и когда повторить неудачные. */
+const ICON_TRIES = 6;
+const ICON_RETRY_MS = 5 * 60_000;
 const ERR_ABORTED = -3;
 const SWEEP_MS = 20_000;
 const SPLIT_MIN = 0.2;
@@ -54,6 +57,8 @@ export interface Tab {
   wc: WebContents;
   title: string;
   favicon: string | null;
+  /** Номер поиска значка: ответ прежнего поиска опоздал и уже не нужен. 0: страница о значке ещё не говорила. */
+  iconTurn: number;
   loading: boolean;
   blocked: number;
   /** Идёт переход с http на https: куда вернуться, если защищённой версии нет. */
@@ -151,7 +156,7 @@ type TabEvents = {
   /** Изменилось то, что показывает верхняя панель. */
   change: [];
   /** Загружен значок страницы: её адрес и сам значок. */
-  icon: [string, string | null];
+  icon: [string, string];
   created: [Tab];
   activated: [Tab];
   removed: [Tab];
@@ -185,7 +190,13 @@ export class TabManager extends EventEmitter<TabEvents> {
   /** Общая громкость браузера. Пока ползунок двигают, отличается от сохранённой. */
   private master = 100;
   private readonly closed: ClosedTab[] = [];
-  private readonly icons = new Map<string, string | null>();
+  /** Адрес значка -> сам значок. */
+  private readonly icons = new Map<string, { icon: string | null; until: number }>();
+  private iconTurns = 0;
+  /** Сайт -> его последний значок. */
+  private readonly known = new Map<string, string>();
+  /** Значки прошлых запусков. */
+  savedIcon: (url: string) => string | null = () => null;
   private nextId = 1;
   private nextPrompt = 1;
   private disposing = false;
@@ -346,7 +357,8 @@ export class TabManager extends EventEmitter<TabEvents> {
       view,
       wc: view.webContents,
       title: 'Новая вкладка',
-      favicon: null,
+      favicon: this.iconOf(start),
+      iconTurn: 0,
       loading: false,
       blocked: 0,
       upgrade: null,
@@ -910,6 +922,7 @@ export class TabManager extends EventEmitter<TabEvents> {
       tab.loading = false;
       changed();
       if (!/^https?:/.test(wc.getURL())) return;
+      if (!tab.iconTurn) void this.loadFavicon(tab, []);
       void wc
         .executeJavaScriptInIsolatedWorld(PROBE_WORLD, [{ code: HAS_ARTICLE }])
         .then((readable) => {
@@ -949,7 +962,8 @@ export class TabManager extends EventEmitter<TabEvents> {
       this.endUpgrade(tab);
       this.dropPrompts(tab);
       tab.blocked = 0;
-      tab.favicon = null;
+      tab.favicon = this.iconOf(url);
+      tab.iconTurn = 0;
       tab.popup = null;
       tab.typed = tab.busy = tab.readable = false;
       tab.title = wc.getTitle() || hostOf(url) || 'Новая вкладка';
@@ -1053,35 +1067,41 @@ export class TabManager extends EventEmitter<TabEvents> {
     }
   }
 
-  /** Значок загружается без cookie и хранится как data URL. */
-  private async loadFavicon(tab: Tab, urls: string[]): Promise<void> {
-    const page = tab.wc.getURL();
-    const url = urls.find((u) => /^(https?|data):/i.test(u));
-    if (!url) return;
-    let icon = this.icons.get(url);
-    if (icon === undefined) {
-      icon = await this.fetchIcon(url, tab.wc.session);
-      if (this.icons.size > 500) this.icons.clear();
-      this.icons.set(url, icon);
-    }
-    if (tab.wc.isDestroyed() || hostOf(tab.wc.getURL()) !== hostOf(page)) return;
-    tab.favicon = icon;
-    this.emit('icon', page, icon);
-    this.emit('change');
+  // ---------- Значки сайтов ----------
+
+  /** Уже известный значок сайта: он виден сразу, пока страница загружается, и у спящей вкладки. */
+  private iconOf(url: string): string | null {
+    const page = isErrorPage(url) ? errorTarget(url) : url;
+    return /^https?:/.test(page) ? (this.known.get(hostOf(page)) ?? this.savedIcon(page)) : null;
   }
 
-  private async fetchIcon(url: string, from: Session): Promise<string | null> {
-    if (url.startsWith('data:')) return url.startsWith('data:image/') && url.length < FAVICON_LIMIT ? url : null;
-    try {
-      // Та же сессия, что у страницы: значок идёт тем же путём, напрямую или через прокси.
-      const res = await from.fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(8000) });
-      const type = (res.headers.get('content-type') ?? '').split(';')[0]!.trim();
-      if (!res.ok || !/^image\/[\w.+-]+$/.test(type)) return null;
-      const body = Buffer.from(await res.arrayBuffer());
-      return body.length && body.length < FAVICON_LIMIT ? `data:${type};base64,${body.toString('base64')}` : null;
-    } catch {
-      return null;
+  /** Пробует все значки, которые назвала страница, а за ними обычный /favicon.ico. */
+  private async loadFavicon(tab: Tab, urls: string[]): Promise<void> {
+    const { wc } = tab;
+    const page = wc.getURL();
+    if (!/^https?:/.test(page)) return;
+    const turn = (tab.iconTurn = ++this.iconTurns);
+    const all = [...urls.filter((u) => /^(https?|data):/i.test(u)).slice(0, ICON_TRIES), new URL('/favicon.ico', page).href];
+    for (const url of new Set(all)) {
+      const icon = await this.iconAt(url, wc.session);
+      if (tab.wc !== wc || wc.isDestroyed() || tab.iconTurn !== turn) return;
+      if (!icon) continue;
+      this.known.set(hostOf(page), icon);
+      tab.favicon = icon;
+      this.emit('icon', page, icon);
+      this.emit('change');
+      return;
     }
+  }
+
+  private async iconAt(url: string, from: Session): Promise<string | null> {
+    const old = this.icons.get(url);
+    if (old && old.until > Date.now()) return old.icon;
+    const icon = await loadIcon(url, from);
+    if (this.icons.size > 500) this.icons.clear();
+    // Не открылся сейчас, но связь могла просто пропасть: через несколько минут пробуем снова.
+    this.icons.set(url, { icon, until: icon ? Infinity : Date.now() + ICON_RETRY_MS });
+    return icon;
   }
 }
 

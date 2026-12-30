@@ -22,7 +22,7 @@ import {
 } from '../shared/types';
 import { randomUUID } from 'node:crypto';
 import { ENGINES, errorTarget, hostOf, spareUrl, toUrl, validSearchTemplate } from './address';
-import type { Browser } from './browser';
+import { letterOf, type Browser } from './browser';
 import { saveSearchFiles } from './nova-search';
 import { STORE } from './extensions/store-page';
 import { siteOf } from './proxy';
@@ -300,7 +300,7 @@ export function installIpc(b: Browser): void {
     },
     bookmarks: {
       open,
-      list: () => b.bookmarks.list(),
+      list: () => b.bookmarks.list().map((x) => ({ ...x, favicon: x.favicon ?? b.topSites.icon(x.url), letter: letterOf(x.url) })),
       rename: (_t, id: number, title: string) => b.bookmarks.rename(num(id), str(title)),
       remove: (_t, id: number) => b.bookmarks.remove(num(id)),
     },

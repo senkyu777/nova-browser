@@ -1,5 +1,5 @@
 import { GROUP_HUES, type SideItem, type SideSection } from '../../shared/types';
-import { $, h, icon, type IconName } from '../shared/dom';
+import { $, h, icon, siteIcon, type IconName } from '../shared/dom';
 import { call, onChange, watchPrefs } from '../shared/page';
 
 const SECTIONS: [SideSection, IconName, string, string][] = [
@@ -34,7 +34,7 @@ function rowOf(i: SideItem): HTMLElement {
   const el = h(
     'div',
     { class: ['item hover', i.active && 'active', i.asleep && 'asleep', i.group && 'grouped'].filter(Boolean).join(' ') },
-    i.icon ? h('img', { src: i.icon, alt: '' }) : icon(section === 'downloads' ? 'file' : 'globe'),
+    section === 'downloads' ? icon('file') : siteIcon(i.icon, i.letter),
     h(
       'button',
       {

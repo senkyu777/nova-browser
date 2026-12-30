@@ -103,8 +103,8 @@ const TILES = 8;
 const DAY = 86_400_000;
 /** Через столько дней посещение весит вдвое меньше. */
 const HALF_LIFE = 14 * DAY;
-const ICONS = 150;
-const ICON_SIZE = 48 * 1024;
+const ICONS = 200;
+const ICON_SIZE = 64 * 1024;
 
 interface SiteData {
   icons: Record<string, string>;
@@ -164,6 +164,10 @@ export class TopSites extends EventEmitter<{ change: [] }> {
       .sort(([, a], [, b]) => b.score - a.score)
       .slice(0, TILES)
       .map(([name, s]) => ({ name, url: s.url, icon: this.store.data.icons[name] ?? null }));
+  }
+
+  icon(page: string): string | null {
+    return this.store.data.icons[nameOf(page)] ?? null;
   }
 
   setIcon(page: string, icon: string | null): void {

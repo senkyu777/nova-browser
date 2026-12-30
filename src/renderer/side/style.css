@@ -51,7 +51,7 @@ body {
 .item.active::before {
   opacity: 1;
 }
-.item.asleep :is(img, svg.i, .name) {
+.item.asleep :is(img, svg.i, .nova-star, .letter, .name) {
   opacity: 0.55;
 }
 .item .ib {

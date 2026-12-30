@@ -1,10 +1,11 @@
 import type { Bookmark } from '../../shared/types';
-import { $, h, icon } from '../shared/dom';
+import { $, h, icon, siteIcon } from '../shared/dom';
 import { call, onChange, watchPrefs } from '../shared/page';
 
 const search = h('input', { class: 'field', type: 'search', placeholder: 'Найти в закладках', 'aria-label': 'Найти в закладках' });
 const list = h('div');
-let bookmarks: Bookmark[] = [];
+type Shown = Bookmark & { letter: string };
+let bookmarks: Shown[] = [];
 let editing = 0;
 
 $('#root').append(h('div', { class: 'head' }, h('h1', {}, 'Закладки'), search), list);
@@ -45,7 +46,7 @@ function render(): void {
         : h(
             'div',
             { class: 'item hover' },
-            b.favicon ? h('img', { src: b.favicon, alt: '' }) : icon('globe'),
+            siteIcon(b.favicon, b.letter),
             h(
               'button',
               {
@@ -80,7 +81,7 @@ function render(): void {
 }
 
 async function load(): Promise<void> {
-  bookmarks = await call<Bookmark[]>('list');
+  bookmarks = await call<Shown[]>('list');
   render();
 }
 

@@ -1,6 +1,6 @@
 import { EXIT_LABELS, countryName } from '../../shared/labels';
 import { GROUP_HUES, type TabGroup, type TabInfo, type UiState } from '../../shared/types';
-import { $, h, icon } from '../shared/dom';
+import { $, h, icon, siteIcon } from '../shared/dom';
 import { cssColor } from '../shared/look';
 import { still } from '../shared/motion';
 import { call, command } from './api';
@@ -28,7 +28,8 @@ interface TabView {
   title: HTMLElement;
   sound: HTMLElement;
   country: HTMLElement;
-  favicon: string | null | undefined;
+  /** Что сейчас нарисовано вместо значка: картинка или буква. */
+  face: string | undefined;
 }
 
 export const groupColor = (g: TabGroup): string => `oklch(0.7 0.14 ${GROUP_HUES[g.color]})`;
@@ -177,7 +178,7 @@ export class TabStrip {
     root.addEventListener('pointerup', () => this.endDrag(root));
     root.addEventListener('pointercancel', () => this.endDrag(root));
     this.box.append(root);
-    return { root, ico, title, sound, country, favicon: undefined };
+    return { root, ico, title, sound, country, face: undefined };
   }
 
   private paint(v: TabView, t: TabInfo, active: boolean): void {
@@ -205,11 +206,10 @@ export class TabStrip {
       v.sound.title = `${label}. Громкость ${t.volume}%: колесо мыши или правый щелчок`;
       v.sound.dataset.volume = String(t.volume);
     }
-    if (v.favicon !== t.favicon) {
-      v.favicon = t.favicon;
-      const image = t.favicon ? h('img', { src: t.favicon, alt: '', draggable: 'false' }) : icon('globe');
-      image.addEventListener('error', () => image.replaceWith(icon('globe')));
-      v.ico.replaceChildren(image, h('span', { class: 'spin' }));
+    const face = t.favicon ?? t.letter;
+    if (v.face !== face) {
+      v.face = face;
+      v.ico.replaceChildren(siteIcon(t.favicon, t.letter), h('span', { class: 'spin' }));
     }
   }
 

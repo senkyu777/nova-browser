@@ -493,6 +493,8 @@ export interface TabInfo {
   id: number;
   title: string;
   favicon: string | null;
+  /** Первая буква сайта, если значка нет. Пусто на страницах самой Nova. */
+  letter: string;
   loading: boolean;
   audible: boolean;
   muted: boolean;
@@ -545,6 +547,7 @@ export interface SideItem {
   title: string;
   hint: string;
   icon: string | null;
+  letter: string;
   url: string;
   active?: boolean;
   asleep?: boolean;

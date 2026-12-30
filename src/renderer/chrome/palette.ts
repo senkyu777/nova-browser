@@ -1,5 +1,5 @@
 import type { Suggestion, UiState } from '../../shared/types';
-import { $, h, icon, type IconName } from '../shared/dom';
+import { $, h, icon, siteIcon, type IconName } from '../shared/dom';
 import { call, command } from './api';
 import type { Popovers } from './popovers';
 
@@ -8,6 +8,8 @@ export type PaletteMode = 'all' | 'split' | 'shot';
 interface Row {
   icon: IconName;
   image?: string | null;
+  /** Для сайтов: буква, если картинки нет. */
+  letter?: string;
   title: string;
   side?: string;
   run(): void;
@@ -130,6 +132,7 @@ export class Palette {
         (t): Row => ({
           icon: 'globe',
           image: t.favicon,
+          letter: t.letter,
           title: t.title,
           side: mode === 'split' ? '' : 'Открытая вкладка',
           run: this.act(() => void call(mode === 'split' ? 'beside' : 'activate', t.id)),
@@ -162,7 +165,7 @@ export class Palette {
         h(
           'button',
           { class: 'row', role: 'option', tabindex: -1, onpointerdown: (e: Event) => e.preventDefault(), onpointermove: () => this.select(i, false), onclick: r.run },
-          r.image ? h('img', { src: r.image, alt: '' }) : icon(r.icon),
+          r.letter !== undefined ? siteIcon(r.image ?? null, r.letter) : r.image ? h('img', { src: r.image, alt: '' }) : icon(r.icon),
           h('span', { class: 'grow' }, r.title),
           h('span', { class: 'side' }, r.side ?? ''),
         ),

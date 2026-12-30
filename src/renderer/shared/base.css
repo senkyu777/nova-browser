@@ -345,3 +345,22 @@ svg.i {
   transition: none !important;
 }
 /* То же самое при выключенных «Эффектах анимации» в Windows добавляет look.css (main/appearance.ts). */
+
+/* Вместо значка сайта: буква или звезда Nova. */
+.letter {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: calc(5px * var(--round));
+  background: oklch(0.62 0.14 var(--hue));
+  color: #fff;
+  font: 700 11px/1 var(--font-display);
+}
+.nova-star {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: var(--accent);
+}

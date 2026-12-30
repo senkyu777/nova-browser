@@ -17,6 +17,7 @@ import { Importer } from './import';
 import { installIpc } from './ipc';
 import { BookmarkStore, HistoryStore, SearchStore, TopSites, localSuggestions } from './library';
 import { join } from 'node:path';
+import { domainToUnicode } from 'node:url';
 import { NovaSearch } from './nova-search';
 import { Passwords } from './passwords';
 import { serveNova } from './protocol';
@@ -31,11 +32,14 @@ import { SecretStore } from './secrets';
 import { SettingsStore } from './settings';
 import { Ai } from './ai';
 import { Assistant } from './assistant';
-import { TabManager, permissionPromptView, type Tab } from './tabs';
+import { TabManager, addressOf, permissionPromptView, type Tab } from './tabs';
 import { saveForRestart } from './restart';
 import { Updates } from './updates';
 import { Visualizer } from './visualizer';
 import { BrowserWindowShell } from './window';
+
+/** Буква вместо значка. Домены на кириллице приходят в виде xn--…, показываем настоящую. */
+export const letterOf = (url: string): string => (/^https?:/.test(url) ? (domainToUnicode(siteOf(hostOf(url))).match(/[\p{L}\p{N}]/u)?.[0]?.toUpperCase() ?? '') : '');
 
 /** Собирает части браузера вместе и рассылает состояние интерфейсу. */
 export class Browser {
@@ -165,8 +169,9 @@ export class Browser {
     });
     this.history.on('change', () => this.sendPages('history', 'history'));
     this.tabs.on('icon', (page, icon) => {
-      if (this.settings.data.tiles) this.topSites.setIcon(page, icon);
+      this.topSites.setIcon(page, icon);
     });
+    this.tabs.savedIcon = (url) => this.topSites.icon(url);
     this.topSites.on('change', () => {
       this.sendPages('sites', 'home');
       this.sendPages('settings', 'settings');
@@ -288,6 +293,7 @@ export class Browser {
         id: t.id,
         title: t.title,
         favicon: t.favicon,
+        letter: letterOf(displayUrl(addressOf(t))),
         loading: t.loading,
         audible: t.sounding,
         muted: t.wc.isAudioMuted(),
