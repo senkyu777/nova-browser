@@ -65,14 +65,14 @@ export function glassOf(p: Palette, g: Glass) {
       '--sheen': c.dark ? alpha(c.text, SHEEN) : 'transparent',
       '--sheen-pop': alpha(c.text, SHEEN),
       // Вкладка и адресная строка: светлое стекло белеет, тёмное лишь слегка светлеет.
-      '--lens': c.dark ? alpha(c.text, 0.07) : alpha('#ffffff', 0.62),
+      '--lens': c.dark ? alpha(c.text, 0.085) : alpha('#ffffff', 0.5),
       '--text-2': readable(mix(c.text, c.bg, 0.24), on, TEXT_MIN),
       '--text-3': readable(mix(c.text, c.bg, 0.36), on, TEXT_MIN),
       '--accent': accent,
       '--on-accent': readable(mix(c.bg, accent, 0.08), [accent], 4.5),
     } as Record<string, string>,
     /** Доля цвета темы поверх размытого рабочего стола, который рисует Windows. */
-    window: between(0.94, c.dark ? 0.42 : 0.58, g.clear / 100),
+    window: between(0.94, c.dark ? 0.32 : 0.48, g.clear / 100),
   };
 }
 

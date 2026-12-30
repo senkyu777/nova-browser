@@ -161,15 +161,64 @@ body:has(#backdrop) {
 body:has(> #top > #sections) {
   background: transparent;
 }
-#address,
+/* Выбранная вкладка и полоса с адресной строкой: один лист стекла. */
+#strip {
+  --inset: 12px;
+  padding-left: 0;
+}
+#new-tab {
+  left: 16px;
+}
+#toolbar,
+#bar,
 .tab .active {
   background: var(--lens);
   box-shadow: none;
 }
-.tab .active::after {
+#address {
+  background: var(--veil-layer);
+  box-shadow: none;
+}
+.tab .active,
+.tab[aria-selected='true'] .aura {
+  bottom: -2px;
+  border-radius: 16px 16px 0 0;
+}
+/* Плавный переход от вкладки к полосе по обе стороны. */
+.tab .active::before,
+.tab .active::after,
+.tab.playing .active::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: -12px;
+  right: auto;
+  width: 12px;
+  height: 12px;
+  border-radius: 0;
+  background: radial-gradient(circle at 0 0, transparent 11.5px, var(--lens) 12px);
+  opacity: 1;
+  transform: none;
+  transition: none;
+}
+.tab .active::after,
+.tab.playing .active::after {
+  left: 100%;
+  background: radial-gradient(circle at 100% 0, transparent 11.5px, var(--lens) 12px);
+}
+/* Пока вкладку тянут, она отрывается от полосы и снова становится капсулой. */
+.tab.dragging .active {
+  bottom: 0;
+  border-radius: inherit;
+}
+.tab.dragging .active::before,
+.tab.dragging .active::after {
   display: none;
 }
-/* Вкладка стала капсулой: линия группы не заходит на её края. */
+.tab .body::before {
+  box-shadow: none;
+}
+/* Углы вкладки круглые: линия группы не заходит на них. */
 .tab.grouped .body::after {
   left: 17px;
   right: 17px;

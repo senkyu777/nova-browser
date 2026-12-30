@@ -84,7 +84,7 @@ body {
 
 .tab {
   position: absolute;
-  left: 0;
+  left: var(--inset, 0px);
   top: 6px;
   height: 34px;
   padding-right: 4px;
@@ -391,7 +391,7 @@ body {
 /* Название группы. Подпись берёт цвет темы, поэтому читается на любом оттенке. */
 .chip-group {
   position: absolute;
-  left: 0;
+  left: var(--inset, 0px);
   top: 11px;
   min-width: 24px;
   max-width: 130px;

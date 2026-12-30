@@ -248,7 +248,8 @@ export class TabStrip {
 
   private layout(animate: boolean, fresh: TabView[] = []): void {
     if (!this.order.length) return;
-    const room = this.box.clientWidth;
+    // Поле по краям: у стиля Glass вкладка внизу расширяется и не должна обрезаться.
+    const room = this.box.clientWidth - 2 * (parseFloat(getComputedStyle(this.box).getPropertyValue('--inset')) || 0);
     const chipWidth = new Map([...this.chips].map(([id, el]) => [id, el.offsetWidth + CHIP_GAP]));
     const chips = [...chipWidth.values()].reduce((a, b) => a + b, 0);
     const pins = this.order.filter((id) => this.pinned.has(id)).length;

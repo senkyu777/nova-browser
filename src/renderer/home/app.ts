@@ -88,4 +88,6 @@ $('#search').addEventListener('submit', (e) => {
 addEventListener('focus', () => {
   if (!document.activeElement?.closest('#customize-panel')) query.focus();
 });
-if (location.hash !== '#customize') query.focus();
+// В новой вкладке курсор стоит в адресной строке: два подсвеченных поля сразу сбивали бы с толку.
+addEventListener('blur', () => query.blur());
+if (document.hasFocus() && location.hash !== '#customize') query.focus();

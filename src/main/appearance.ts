@@ -17,8 +17,8 @@ const OWN_MOTION = ':root{--own-motion:1}\n';
 const SOLID = ':root{--glass-tint:var(--surface);--glass-filter:none}\n';
 /** Рабочий стол под окном не виден: панели достаётся свой мягкий свет, иначе стеклу нечего преломлять. */
 const LIGHTS =
-  '#panel{background:radial-gradient(46% 122% at 10% -30%,color-mix(in srgb,var(--accent) 34%,transparent),transparent),' +
-  'radial-gradient(44% 130% at 80% -40%,color-mix(in srgb,var(--accent) 26%,transparent),transparent)}\n';
+  '#panel{background:radial-gradient(46% 122% at 10% -30%,color-mix(in srgb,var(--accent) 42%,transparent),transparent),' +
+  'radial-gradient(44% 130% at 80% -40%,color-mix(in srgb,var(--accent) 34%,transparent),transparent)}\n';
 
 /** Цвета, которые нужны окну и вкладкам вне HTML. */
 export interface NativeLook {
