@@ -163,6 +163,10 @@ export function installIpc(b: Browser): void {
       const host = b.tabs.active ? hostOf(displayUrl(b.tabs.active.wc.getURL())) : '';
       if (host) darkenSite(host, on === true);
     },
+    proxyLook: () => {
+      if (b.tabs.active) b.proxy.look(b.tabs.active);
+    },
+    clearSite: () => (b.tabs.active ? b.clearSite(b.tabs.active) : undefined),
     torRenew: () => {
       if (b.tabs.active) b.proxy.renewTor(b.tabs.active);
     },
@@ -360,6 +364,7 @@ export function installIpc(b: Browser): void {
             host: warp ? '127.0.0.1' : str(s.host).trim(),
             port: num(s.port),
             user: warp ? '' : str(s.user).trim(),
+            country: warp ? '' : str(s.country),
           },
           typeof password === 'string' ? password : null,
         );

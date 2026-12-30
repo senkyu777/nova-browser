@@ -109,6 +109,7 @@ function reviveServer(raw: unknown, kind: ProxyServer['kind']): ProxyServer | nu
     host: raw.host,
     port: Number(raw.port),
     user: typeof raw.user === 'string' ? raw.user : '',
+    country: typeof raw.country === 'string' && /^[A-Z]{2}$/.test(raw.country) ? raw.country : '',
   };
 }
 

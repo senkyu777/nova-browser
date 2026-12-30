@@ -6,6 +6,7 @@ import type { ProxyManager } from '../proxy';
 import type { SettingsStore } from '../settings';
 import type { TabManager } from '../tabs';
 import type { Adblock } from './adblock';
+import type { LostRequests } from './broken-loads';
 import type { SafeBrowsing } from './safe-browsing';
 
 /** Что странице с диска можно загружать с диска. */
@@ -43,6 +44,7 @@ export function installRequestFilter(
   safeBrowsing: SafeBrowsing,
   tabs: TabManager,
   proxy: ProxyManager,
+  lost: LostRequests,
 ): void {
   const { webRequest } = session;
 
@@ -54,6 +56,7 @@ export function installRequestFilter(
     if (!isWeb(url)) return callback({});
     const host = hostOf(url);
     const tab = details.webContentsId ? tabs.byContents(details.webContentsId) : undefined;
+    if (tab) lost.start(details.webContentsId!, details.id, resourceType, host);
 
     if (resourceType === 'mainFrame' && tab && tabs.checkRoute(tab, details.id, url, details.method) === 'stop') {
       return callback({ cancel: true });
@@ -144,5 +147,12 @@ export function installRequestFilter(
       }
     }
     callback(changed ? { responseHeaders: headers } : {});
+  });
+
+  webRequest.onCompleted((d) => {
+    if (d.webContentsId) lost.end(d.webContentsId, d.id);
+  });
+  webRequest.onErrorOccurred((d) => {
+    if (d.webContentsId) lost.end(d.webContentsId, d.id, d.resourceType, hostOf(d.url), d.error);
   });
 }

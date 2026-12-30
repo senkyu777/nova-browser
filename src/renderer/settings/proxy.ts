@@ -1,4 +1,4 @@
-import { EXIT_LABELS, PROXY_LABELS, TOR_WARNING } from '../../shared/labels';
+import { EXIT_LABELS, PROXY_LABELS, TOR_WARNING, WARP_WARNING, countryName } from '../../shared/labels';
 import { EXITS, PROXY_MODES, type ProxyServer } from '../../shared/types';
 import { h, toggle } from '../shared/dom';
 import { call } from '../shared/page';
@@ -6,10 +6,50 @@ import { blocks, button, choice, group, note, row, section, trash, type Child, t
 
 type Result = { ok: boolean; text: string };
 
+interface Parsed {
+  type?: ProxyServer['type'];
+  host: string;
+  port: string;
+  user?: string;
+  password?: string;
+}
+
+const LETTERS = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+/** Объединения и коды без страны, которые Chromium тоже умеет называть. */
+const NOT_COUNTRIES = new Set(['EU', 'EZ', 'UN', 'QO', 'XA', 'XB', 'ZZ']);
+const COUNTRIES = LETTERS.flatMap((a) => LETTERS.map((b) => a + b))
+  .filter((code) => !NOT_COUNTRIES.has(code) && countryName(code) !== code && new Intl.Locale(`und-${code}`).region === code)
+  .map((code): [string, string] => [code, countryName(code)])
+  .sort((a, b) => a[1].localeCompare(b[1], 'ru'));
+
+/** Продавцы прокси дают одну строку: тип://логин:пароль@адрес:порт или адрес:порт:логин:пароль. */
+function parseProxy(text: string): Parsed | null {
+  const [, scheme = '', rest = ''] = /^(?:(socks5h?|https?):\/\/)?(.+?)\/?$/i.exec(text.trim()) ?? [];
+  const found = scheme ? { type: /^socks/i.test(scheme) ? ('socks5' as const) : ('http' as const) } : {};
+  const at = rest.lastIndexOf('@');
+  if (at >= 0) {
+    const [host = '', port = ''] = rest.slice(at + 1).split(':');
+    const [user = '', ...password] = rest.slice(0, at).split(':');
+    const plain = (s: string): string => {
+      try {
+        return decodeURIComponent(s);
+      } catch {
+        return s;
+      }
+    };
+    return { ...found, host, port, user: plain(user), password: plain(password.join(':')) };
+  }
+  const [host = '', port, user, ...password] = rest.split(':');
+  if (!port) return null;
+  return { ...found, host, port, ...(user ? { user, password: password.join(':') } : {}) };
+}
+
 const WARP_PORT = 40000;
 let kind: ProxyServer['kind'] | null = null;
 let type: ProxyServer['type'] = 'http';
 let busy = false;
+/** Выбранная, но ещё не сохранённая страна. Поля ввода страница настроек сохраняет сама. */
+let country: string | null = null;
 let result: Result | null = null;
 let siteNote = '';
 let modeNote = '';
@@ -120,7 +160,7 @@ function sites(page: Page): HTMLElement {
 }
 
 function connection(page: Page, own: ProxyServer | null): HTMLElement {
-  const pick = (label: string, value: string, options: [string, string][], change: (v: string) => void): HTMLElement => {
+  const pick = (label: string, value: string, options: [string, string][], change: (v: string) => void): HTMLSelectElement => {
     const el = h(
       'select',
       { class: 'field', 'aria-label': label },
@@ -140,10 +180,24 @@ function connection(page: Page, own: ProxyServer | null): HTMLElement {
       spellcheck: 'false',
     });
 
-  const host = input('Адрес прокси', own?.host ?? '', 'Адрес, например 192.168.1.10');
+  const host = input('Адрес прокси', own?.host ?? '', 'Адрес или вся строка прокси');
   const port = input('Порт', own ? String(own.port) : kind === 'warp' ? String(WARP_PORT) : '');
   const user = input('Логин', own?.user ?? '', 'Логин, если нужен');
   const password = input('Пароль прокси', '', own?.user ? 'Пароль сохранён' : 'Пароль, если нужен', true);
+  // Страница перерисовывается и сама, например после обновления фильтров: введённый пароль не теряем.
+  password.dataset.keep = '';
+  // Без перерисовки: она стёрла бы введённый пароль.
+  const kindOf = pick('Тип прокси', type, [['http', 'HTTP'], ['socks5', 'SOCKS5']], (v) => void (type = v as ProxyServer['type']));
+  const chosen = country ?? own?.country ?? '';
+  host.addEventListener('change', () => {
+    const found = kind === 'custom' ? parseProxy(host.value) : null;
+    if (!found) return;
+    host.value = found.host;
+    port.value = found.port;
+    if (found.user !== undefined) user.value = found.user;
+    if (found.password !== undefined) password.value = found.password;
+    if (found.type) kindOf.value = type = found.type;
+  });
 
   const run = async (work: Promise<Result>): Promise<void> => {
     busy = true;
@@ -151,6 +205,8 @@ function connection(page: Page, own: ProxyServer | null): HTMLElement {
     page.render();
     try {
       result = await work;
+      const typed = document.querySelector<HTMLInputElement>('[aria-label="Пароль прокси"]');
+      if (result.ok && typed) typed.value = '';
     } finally {
       busy = false;
     }
@@ -164,7 +220,8 @@ function connection(page: Page, own: ProxyServer | null): HTMLElement {
       type,
       host: host.value,
       port: Number(port.value.trim()),
-      user: kind === 'custom' && type === 'http' ? user.value : '',
+      user: kind === 'custom' ? user.value : '',
+      country: kind === 'custom' ? (country ?? chosen) : '',
     };
     void run(call<Result>('proxyServer', next, password.value ? password.value : null));
   };
@@ -177,17 +234,23 @@ function connection(page: Page, own: ProxyServer | null): HTMLElement {
         kind === 'warp' ? 'Бесплатный сервис Cloudflare, его программа ставится отдельно.' : 'Сервер, адрес которого вы знаете.',
         pick('Что настроить', kind!, [['warp', 'Cloudflare WARP'], ['custom', 'Свой прокси']], (v) => {
           kind = v as ProxyServer['kind'];
-          result = null;
+          result = country = null;
           page.render();
         }),
       ),
       kind === 'custom'
         ? row(
             'Тип',
-            type === 'http' ? 'Можно с логином и паролем.' : 'Только без логина: с паролем SOCKS5 в Chromium не работает.',
-            pick('Тип прокси', type, [['http', 'HTTP'], ['socks5', 'SOCKS5']], (v) => {
-              type = v as ProxyServer['type'];
-              page.render();
+            'Его называет тот, кто дал прокси.',
+            kindOf,
+          )
+        : null,
+      kind === 'custom'
+        ? row(
+            'Страна прокси',
+            'Nova сверит её с той, которую видят сайты. Сама она страну не меняет: это зависит от сервера.',
+            pick('Страна прокси', chosen, [['', 'Не указана'], ...COUNTRIES], (v) => {
+              country = v;
             }),
           )
         : null,
@@ -200,12 +263,13 @@ function connection(page: Page, own: ProxyServer | null): HTMLElement {
             'включите прокси и задайте порт. После этого выберите режим «Local proxy» и подключитесь.',
         )
       : null,
+    kind === 'warp' ? note(WARP_WARNING) : null,
     h(
       'form',
       { class: 'form', style: 'margin-top:12px', onsubmit: save },
       ...(kind === 'custom' ? [host] : []),
       port,
-      ...(kind === 'custom' && type === 'http' ? [user, password] : []),
+      ...(kind === 'custom' ? [user, password] : []),
       h('button', { class: 'btn primary', disabled: busy }, 'Сохранить и проверить'),
       own ? button('Удалить', () => void call('proxyServer', { kind, remove: true }).then(() => ((result = null), page.refresh()))) : null,
     ),

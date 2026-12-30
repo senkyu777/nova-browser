@@ -1357,6 +1357,40 @@ body {
   height: 14px;
 }
 
+/* Страна, из которой сайты видят вкладку. */
+.tab .country {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--text-2);
+}
+.tab .country:empty {
+  display: none;
+}
+#proxy-pop .seen b {
+  color: var(--text);
+  font-weight: 600;
+}
+#proxy-pop .warn {
+  padding: 10px 12px;
+  border-radius: calc(12px * var(--round));
+  background: var(--surface-2);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+/* На странице потерялось много запросов. */
+#proxy.broken::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
 /* Через что идёт вкладка: прокси, WARP или Tor. */
 #proxy .exit:empty {
   display: none;

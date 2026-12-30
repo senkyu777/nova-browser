@@ -1,4 +1,4 @@
-import { EXIT_LABELS } from '../../shared/labels';
+import { EXIT_LABELS, countryName } from '../../shared/labels';
 import { GROUP_HUES, type TabGroup, type TabInfo, type UiState } from '../../shared/types';
 import { $, h, icon } from '../shared/dom';
 import { cssColor } from '../shared/look';
@@ -25,6 +25,7 @@ interface TabView {
   ico: HTMLElement;
   title: HTMLElement;
   sound: HTMLElement;
+  country: HTMLElement;
   favicon: string | null | undefined;
 }
 
@@ -133,11 +134,12 @@ export class TabStrip {
     const ico = h('span', { class: 'ico' });
     const title = h('span', { class: 'title' });
     const sound = h('button', { class: 'sound', tabindex: -1, hidden: true }, h('span', {}, icon('sound')), h('span', {}, icon('mute')));
+    const country = h('span', { class: 'country', 'aria-hidden': 'true' });
     const close = h('button', { class: 'x', title: 'Закрыть (Ctrl+W)', 'aria-label': 'Закрыть вкладку' }, icon('close'));
     const root = h(
       'div',
       { class: 'tab', role: 'tab', 'data-id': id },
-      h('div', { class: 'body' }, h('span', { class: 'active' }), h('span', { class: 'hover' }), h('span', { class: 'aura' }), ico, title, sound, close),
+      h('div', { class: 'body' }, h('span', { class: 'active' }), h('span', { class: 'hover' }), h('span', { class: 'aura' }), ico, title, country, sound, close),
     );
     close.addEventListener('click', (e) => {
       // detail 0: нажали с клавиатуры. У последней вкладки справа держать нечего.
@@ -172,7 +174,7 @@ export class TabStrip {
     root.addEventListener('pointerup', () => this.endDrag(root));
     root.addEventListener('pointercancel', () => this.endDrag(root));
     this.box.append(root);
-    return { root, ico, title, sound, favicon: undefined };
+    return { root, ico, title, sound, country, favicon: undefined };
   }
 
   private paint(v: TabView, t: TabInfo, active: boolean): void {
@@ -180,11 +182,12 @@ export class TabStrip {
     v.root.classList.toggle('loading', t.loading);
     v.root.classList.toggle('asleep', t.asleep);
     v.root.classList.toggle('proxied', t.exit !== '');
+    if (v.country.textContent !== t.country) v.country.textContent = t.country;
     const group = this.groups.get(t.group);
     v.root.classList.toggle('grouped', group !== undefined);
     if (group) v.root.style.setProperty('--g', groupColor(group));
     if (v.title.textContent !== t.title) v.title.textContent = t.title;
-    const hint = t.title + (t.exit ? ` (через ${EXIT_LABELS[t.exit].by})` : '') + (t.asleep ? ' (спит)' : '');
+    const hint = t.title + (t.exit ? ` (через ${EXIT_LABELS[t.exit].by}${t.country ? `, ${countryName(t.country)}` : ''})` : '') + (t.asleep ? ' (спит)' : '');
     if (v.root.title !== hint) v.root.title = hint;
     const audible = t.audible || t.muted;
     v.sound.hidden = !audible;

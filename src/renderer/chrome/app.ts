@@ -1,6 +1,6 @@
 import type { UiState } from '../../shared/types';
 import { $, h, icon, mountIcons } from '../shared/dom';
-import { EXIT_LABELS } from '../../shared/labels';
+import { EXIT_LABELS, countryName } from '../../shared/labels';
 import { setLook } from '../shared/look';
 import { pauseWhenHidden, still } from '../shared/motion';
 import { AddressBar } from './address';
@@ -71,12 +71,13 @@ $('#menu-button').addEventListener('click', () => {
 shield.addEventListener('click', () => {
   if (!state) return;
   pops.open('site');
-  renderSite(state, shield);
+  renderSite(state, shield, pops);
 });
 proxy.addEventListener('click', () => {
   if (!state) return;
   pops.open('proxy-pop');
   renderProxy(state, proxy, pops);
+  void call('proxyLook');
 });
 const puzzle = $('#puzzle');
 puzzle.addEventListener('click', () => {
@@ -209,11 +210,14 @@ function render(s: UiState): void {
   shield.classList.toggle('weak', s.level === 'minimal' || s.siteExceptions.length > 0);
   keys.hidden = !s.logins.length;
   if (pops.current === 'keys-pop' && previous?.activeId !== s.activeId) pops.close();
-  const { exit, waiting } = s.proxy;
+  const { exit, waiting, place, broken } = s.proxy;
+  const where = place ? countryName(place.country) : '';
   proxy.classList.toggle('via', exit !== '' || waiting >= 0);
-  proxyName.textContent = waiting >= 0 ? `Tor ${waiting}%` : exit ? EXIT_LABELS[exit].short : '';
+  proxyName.textContent = waiting >= 0 ? `Tor ${waiting}%` : exit ? EXIT_LABELS[exit].short + (place ? ` · ${place.country}` : '') : '';
+  // Одна потерянная картинка бывает у всех сайтов, десяток говорит о связи.
+  proxy.classList.toggle('broken', broken.count >= 5);
   proxy.classList.toggle('idle', s.proxy.mode === 'off');
-  proxy.title = waiting >= 0 ? 'Подключаюсь через Tor…' : exit ? `Эта вкладка идёт через ${EXIT_LABELS[exit].by}` : 'Прокси и Tor: эта вкладка работает напрямую';
+  proxy.title = waiting >= 0 ? 'Подключаюсь через Tor…' : exit ? `Эта вкладка идёт через ${EXIT_LABELS[exit].by}${where ? `. Сайты видят страну: ${where}` : ''}` : 'Прокси и Tor: эта вкладка работает напрямую';
   const zoom = $('#zoom');
   zoom.hidden = s.zoom === 100;
   zoom.textContent = `${s.zoom}%`;
@@ -229,7 +233,7 @@ function render(s: UiState): void {
   if (pops.current === 'menu' && (previous?.zoom !== s.zoom || previous.update !== s.update)) renderMenu(s, pops);
   if (pops.current === 'site') {
     if (previous?.activeId !== s.activeId) pops.close();
-    else if (JSON.stringify([previous?.siteExceptions, previous?.darken]) !== JSON.stringify([s.siteExceptions, s.darken])) renderSite(s, shield);
+    else if (JSON.stringify([previous?.siteExceptions, previous?.darken]) !== JSON.stringify([s.siteExceptions, s.darken])) renderSite(s, shield, pops);
   }
   if (pops.current === 'proxy-pop') {
     if (previous?.activeId !== s.activeId) pops.close();

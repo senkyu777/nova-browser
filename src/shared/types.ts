@@ -261,6 +261,20 @@ export interface ProxyServer {
   port: number;
   /** Логин. Пароль хранится отдельно в зашифрованном виде. */
   user: string;
+  /** Какой страны сервер по словам человека, двумя буквами. Пусто: не указана. */
+  country: string;
+}
+
+/** Откуда сайты видят вкладку. */
+export interface ExitPlace {
+  country: string;
+  ip: string;
+}
+
+/** Запросы страницы, которые оборвала сеть. hosts: какие серверы чаще всего. */
+export interface BrokenLoads {
+  count: number;
+  hosts: string[];
 }
 
 /** Чем вкладка может обойти блокировку, в порядке, в котором Nova это пробует. */
@@ -307,6 +321,12 @@ export interface ProxyState {
   listed: boolean;
   /** Этот сайт никогда не открывается через прокси. */
   never: boolean;
+  /** Настоящая страна выхода. null: ещё не известна. */
+  place: ExitPlace | null;
+  looking: boolean;
+  /** Страна, которую человек указал для своего прокси. */
+  wanted: string;
+  broken: BrokenLoads;
 }
 
 /** Tor глазами страницы ожидания и настроек. */
@@ -441,6 +461,8 @@ export interface TabInfo {
   asleep: boolean;
   /** Через что идёт страница, пусто: напрямую. */
   exit: Exit | '';
+  /** Страна выхода двумя буквами, пусто: не известна. */
+  country: string;
 }
 
 /** Оттенки групп вкладок. Насыщенность и яркость общие, подпись берёт цвет темы. */

@@ -2,16 +2,18 @@ import { app, net, session, type Session } from 'electron';
 import { EventEmitter } from 'node:events';
 import { connect } from 'node:net';
 import { getDomain } from 'tldts';
-import { EXITS, PROXY_MODES, type Exit, type ProxyMode, type ProxyServer, type ProxyState } from '../shared/types';
+import { countryName } from '../shared/labels';
+import { EXITS, PROXY_MODES, type Exit, type ExitPlace, type ProxyMode, type ProxyServer, type ProxyState } from '../shared/types';
 import { errorPageUrl, errorTarget, hostOf, isErrorPage, isLocalHost, isSignIn, isTorPage } from './address';
+import { ExitPlaces, readTrace, TRACE_URL } from './exit-place';
 import type { SecretStore } from './secrets';
+import type { LostRequests } from './security/broken-loads';
 import type { SettingsStore } from './settings';
+import { SocksDoor } from './socks-door';
 import { addressOf, type Failure, type Tab, type TabManager } from './tabs';
 import { Tor } from './tor';
 
 const PASSWORD = 'proxy-password';
-/** Страница Cloudflare, которая сообщает страну и работает ли WARP. */
-const TRACE_URL = 'https://www.cloudflare.com/cdn-cgi/trace';
 const TEST_MS = 12_000;
 /** Сколько ждать первого ответа сайта, прежде чем попробовать прокси. */
 const SILENCE_MS = 12_000;
@@ -87,6 +89,12 @@ interface Attempt {
  */
 export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, number]; retry: [number, number] }> {
   readonly tor = new Tor();
+  readonly places = new ExitPlaces(async (from, url) => request(from, url, this.data.servers.custom?.user ?? '', await this.secrets.get(PASSWORD)));
+  /** Вход на свой SOCKS5 с паролем. */
+  private password = '';
+  private readonly door = new SocksDoor(() => [this.data.servers.custom?.user ?? '', this.password]);
+  private doorPort = 0;
+  private lostTimer: NodeJS.Timeout | null = null;
   private readonly trying = new Map<number, Attempt>();
   /** Вкладки, которые ждут подключения к Tor: вкладка -> адрес. */
   private readonly waiting = new Map<number, string>();
@@ -104,11 +112,14 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
     private readonly settings: SettingsStore,
     private readonly secrets: SecretStore,
     private readonly tabs: TabManager,
+    private readonly lost: LostRequests,
   ) {
     super();
     const { sites } = this.data;
     for (const [site, s] of Object.entries(sites)) if (!s.manual && Date.now() - s.time > REMEMBER_MS) delete sites[site];
     void this.apply();
+    this.places.on('change', () => this.emit('change'));
+    lost.notice = () => this.noticeLost();
 
     tabs.on('attach', (tab) => {
       const { wc } = tab;
@@ -116,6 +127,8 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
         if (tab.wc === wc) this.onOpened(tab, url, code);
       });
       this.setLeakPolicy(tab);
+      const { id } = wc;
+      wc.once('destroyed', () => this.lost.forget(id));
     });
     tabs.on('removed', (tab) => {
       this.unwatch(tab);
@@ -205,7 +218,31 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
       route: tab.route,
       listed: Object.hasOwn(sites, site),
       never: never.includes(site),
+      place: this.placeOf(tab),
+      looking: this.uses(tab) !== '' && this.places.busy(this.uses(tab) as Exit),
+      wanted: this.uses(tab) === 'custom' ? (this.data.servers.custom?.country ?? '') : '',
+      broken: tab.wc.isDestroyed() ? { count: 0, hosts: [] } : this.lost.of(tab.wc.id),
     };
+  }
+
+  placeOf(tab: Tab): ExitPlace | null {
+    const exit = tab.wc.isDestroyed() ? '' : this.uses(tab);
+    return exit ? this.places.of(exit) : null;
+  }
+
+  /** Узнаёт страну выхода этой вкладки, если давно не спрашивали. */
+  look(tab: Tab): void {
+    const exit = this.uses(tab);
+    if (exit) void this.places.look(exit, tab.exit ? this.sessions[exit] : this.web);
+    this.emit('change');
+  }
+
+  /** Запросы обрываются пачками: интерфейсу хватит одного сообщения. */
+  private noticeLost(): void {
+    this.lostTimer ??= setTimeout(() => {
+      this.lostTimer = null;
+      this.emit('change');
+    }, 1000);
   }
 
   // ---------- Настройка ----------
@@ -231,6 +268,8 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
       if (!server.user) await this.secrets.set(PASSWORD, '');
     }
     this.data.servers[server.kind] = server;
+    // Пароль мог смениться при том же адресе.
+    this.applied = '';
     await Promise.all([this.web.clearAuthCache(), this.sessions[server.kind].clearAuthCache()]);
     await this.changed();
     return this.test(server.kind);
@@ -329,18 +368,21 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
       };
     }
     const probe = session.fromPartition('nova-proxy-test');
-    await probe.setProxy({ mode: 'fixed_servers', proxyRules: rulesOf(server) });
+    await probe.setProxy({ mode: 'fixed_servers', proxyRules: this.rulesOf(server) });
     // Иначе Chromium подставит пароль от прошлой проверки.
     await probe.clearAuthCache();
     await probe.closeAllConnections();
     try {
       const body = await request(probe, TRACE_URL, server.user, await this.secrets.get(PASSWORD));
-      const trace = Object.fromEntries(body.split('\n').map((l) => l.split('=') as [string, string]));
-      const where = trace.loc ? `, страна выхода ${trace.loc}` : '';
+      const trace = readTrace(body);
+      const seen = trace.loc ? countryName(trace.loc) : '';
       if (kind === 'warp' && trace.warp !== 'on' && trace.warp !== 'plus') {
         return { ok: false, text: 'Прокси отвечает, но WARP не подключён' };
       }
-      return { ok: true, text: `Работает${where}` };
+      if (server.country && trace.loc && trace.loc !== server.country) {
+        return { ok: false, text: `Прокси работает, но сайты видят другую страну: ${seen}. Вы указали: ${countryName(server.country)}` };
+      }
+      return { ok: true, text: `Работает${seen ? `. Сайты видят страну: ${seen}` : ''}` };
     } catch {
       return { ok: false, text: server.user ? 'Прокси не пропустил запрос. Проверьте тип, логин и пароль' : 'Прокси не пропустил запрос. Проверьте его тип и порт' };
     }
@@ -427,6 +469,7 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
       if (!isErrorPage(url)) this.trying.delete(tab.id);
       return;
     }
+    if (this.uses(tab)) this.look(tab);
     // «Недоступно по требованию закона»: сайт сам говорит, что закрыт для этой страны.
     if (code === 451 && !tab.exit) return void this.rescue(tab, url, BLOCKED_BY_LAW);
     const refused = code === 403 || code === 451;
@@ -504,7 +547,9 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
 
   /** Открывает страницу заново через другие узлы Tor. */
   private anotherCircuit(tab: Tab, url: string, sites: Set<string>): void {
-    this.tor.renew((host) => sites.has(siteOf(host)));
+    // Вместе с сайтом закрываем и соединение, по которому узнавали страну: оно идёт через прежний узел.
+    this.tor.renew((host) => sites.has(siteOf(host)) || siteOf(host) === 'torproject.org');
+    this.places.forget('tor');
     this.tabs.transfer(tab, 'tor', url);
   }
 
@@ -583,10 +628,15 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
     const key = JSON.stringify([servers, always, port]);
     if (key === this.applied) return;
     this.applied = key;
+    this.places.forget(...EXITS);
+    this.password = await this.secrets.get(PASSWORD);
+    const { custom } = servers;
+    if (custom && needsDoor(custom)) this.doorPort = await this.door.listen(custom.host, custom.port);
+    else this.door.close();
     // Запасного прямого соединения нет намеренно: при отказе прокси сайт не откроется в обход него
     // незаметно. Выход, которого сейчас нет, ведёт в никуда.
     const through = (s: ProxyServer | null): Electron.ProxyConfig =>
-      s ? { mode: 'fixed_servers', proxyRules: rulesOf(s), proxyBypassRules: BYPASS } : NOWHERE;
+      s ? { mode: 'fixed_servers', proxyRules: this.rulesOf(s), proxyBypassRules: BYPASS } : NOWHERE;
     await this.sessions.custom.setProxy(through(servers.custom));
     await this.sessions.warp.setProxy(through(servers.warp));
     // Имена сайтов по SOCKS5 узнаёт сам Tor. Локальные адреса тоже идут в него: иначе страница
@@ -595,10 +645,14 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
     const main: Electron.ProxyConfig = always ? through(always) : { mode: 'system' };
     await this.web.setProxy(main);
     // Служебные запросы не умеют отвечать на запрос пароля, при прокси с логином они идут напрямую.
-    for (const s of this.services) await s.setProxy(always && !always.user ? main : { mode: 'system' });
+    for (const s of this.services) await s.setProxy(always && (!always.user || needsDoor(always)) ? main : { mode: 'system' });
     // Открытые соединения иначе продолжили бы идти прежним путём.
     await Promise.all([this.web, ...Object.values(this.sessions)].map((s) => s.closeAllConnections()));
     for (const tab of this.tabs.list) this.setLeakPolicy(tab);
+  }
+
+  private rulesOf(s: ProxyServer): string {
+    return needsDoor(s) ? `socks5://127.0.0.1:${this.doorPort}` : `${s.type === 'socks5' ? 'socks5' : 'http'}://${s.host}:${s.port}`;
   }
 
   /** Видеозвонки через прокси не должны раскрывать настоящий адрес. */
@@ -623,13 +677,14 @@ const targetOf = (tab: Tab): string => {
 };
 
 const BYPASS = '<local>;127.0.0.0/8;[::1];10.0.0.0/8;172.16.0.0/12;192.168.0.0/16;169.254.0.0/16;*.local;*.localhost';
-const rulesOf = (s: ProxyServer): string => `${scheme(s)}://${s.host}:${s.port}`;
-const scheme = (s: ProxyServer): string => (s.type === 'socks5' ? 'socks5' : 'http');
+/** SOCKS5 с логином Chromium не поддерживает, его открывает SocksDoor. */
+const needsDoor = (s: ProxyServer): boolean => s.type === 'socks5' && s.user !== '';
 
 function validate(s: ProxyServer): string | null {
   if (!/^[a-z0-9.-]+$/i.test(s.host) || s.host.length > 253) return 'Введите адрес сервера, например 192.168.1.10 или proxy.example.com';
   if (!Number.isInteger(s.port) || s.port < 1 || s.port > 65535) return 'Порт: число от 1 до 65535';
-  if (s.type === 'socks5' && s.user) return 'Chromium не поддерживает SOCKS5 с логином. Используйте HTTP-прокси или SOCKS5 без пароля';
+  if (Buffer.byteLength(s.user) > 255) return 'Слишком длинный логин';
+  if (s.country && !/^[A-Z]{2}$/.test(s.country)) return 'Выберите страну из списка';
   return null;
 }
 

@@ -1,5 +1,5 @@
 import { FEATURE_LABELS, LEVEL_LABELS, PERMISSION_LABELS, SITE_FEATURE_LABELS } from '../../shared/labels';
-import { EXIT_LABELS, PROXY_LABELS } from '../../shared/labels';
+import { EXIT_LABELS, PROXY_LABELS, WARP_WARNING, countryName } from '../../shared/labels';
 import { GROUP_HUES, SITE_FEATURES, type ActionInfo, type AskInfo, type SiteFeature, type SiteLoginPrompt, type TabGroup, type UiState } from '../../shared/types';
 import { $, h, icon, toggle, type IconName } from '../shared/dom';
 import { still } from '../shared/motion';
@@ -207,11 +207,45 @@ export function renderMenu(state: UiState, pops: Popovers): void {
   );
 }
 
+// ---------- Очистка одного сайта ----------
+
+/** Кнопка и вопрос перед удалением. again: перерисовать меню, true: с вопросом. */
+function siteEraser(state: UiState, pops: Popovers, asking: boolean, again: (asking: boolean) => void): HTMLElement[] {
+  const { exit } = state.proxy;
+  const button = h('button', { class: 'row', onclick: () => again(!asking) }, icon('trash'), h('span', { class: 'grow' }, 'Очистить данные этого сайта'));
+  if (!asking) return [button];
+  return [
+    button,
+    h(
+      'div',
+      { class: 'confirm', role: 'alert' },
+      `Удалить cookie и сохранённые данные ${state.host}${exit ? ` во вкладках через ${EXIT_LABELS[exit].by}` : ''}? На сайт нужно будет войти заново.` +
+        (exit ? ' Обычные вкладки не изменятся.' : ''),
+      h(
+        'div',
+        { class: 'actions' },
+        h(
+          'button',
+          {
+            class: 'btn primary',
+            onclick: () => {
+              pops.close();
+              void call('clearSite');
+            },
+          },
+          'Удалить',
+        ),
+        h('button', { class: 'btn', onclick: () => again(false) }, 'Не надо'),
+      ),
+    ),
+  ];
+}
+
 // ---------- Защита на сайте ----------
 
-export function renderSite(state: UiState, anchor: HTMLElement, confirming: SiteFeature | null = null): void {
+export function renderSite(state: UiState, anchor: HTMLElement, pops: Popovers, confirming: SiteFeature | 'erase' | null = null): void {
   const el = $('#site');
-  const again = (f: SiteFeature | null): void => renderSite(state, anchor, f);
+  const again = (f: SiteFeature | 'erase' | null): void => renderSite(state, anchor, pops, f);
   const level = state.level === 'custom' ? 'Свой набор' : LEVEL_LABELS[state.level].title;
 
   const rows = SITE_FEATURES.flatMap((f) => {
@@ -268,6 +302,7 @@ export function renderSite(state: UiState, anchor: HTMLElement, confirming: Site
       ? []
       : [h('p', {}, 'Проверка опасных сайтов не работает: нужен бесплатный ключ Google. Его можно ввести в настройках.')]),
     h('hr'),
+    ...(web ? siteEraser(state, pops, confirming === 'erase', (asking) => again(asking ? 'erase' : null)) : []),
     h(
       'button',
       { class: 'row', onclick: () => command('protection') },
@@ -281,8 +316,8 @@ export function renderSite(state: UiState, anchor: HTMLElement, confirming: Site
 
 // ---------- Прокси ----------
 
-export function renderProxy(state: UiState, anchor: HTMLElement, pops: Popovers): void {
-  const { mode, exits, exit, waiting, site, route, listed, never } = state.proxy;
+export function renderProxy(state: UiState, anchor: HTMLElement, pops: Popovers, erasing = false): void {
+  const { mode, exits, exit, waiting, site, route, listed, never, place: seen, looking, wanted, broken } = state.proxy;
   const settings = (): void => {
     pops.close();
     command('proxy-settings');
@@ -304,6 +339,31 @@ export function renderProxy(state: UiState, anchor: HTMLElement, pops: Popovers)
   el.replaceChildren(
     h('h2', {}, 'Прокси и Tor'),
     h('p', { role: 'status' }, status),
+    ...(exit
+      ? [
+          h(
+            'p',
+            { class: 'seen' },
+            ...(seen
+              ? ['Сайты видят страну: ', h('b', {}, countryName(seen.country)), seen.ip ? `, адрес ${seen.ip}` : '']
+              : [looking ? 'Узнаю страну выхода…' : 'Страну выхода узнать не удалось.']),
+          ),
+        ]
+      : []),
+    ...(exit === 'warp' ? [h('p', { class: 'warn' }, WARP_WARNING)] : []),
+    ...(seen && wanted && wanted !== seen.country
+      ? [h('p', { class: 'warn' }, `В настройках у этого прокси указана другая страна: ${countryName(wanted)}.`)]
+      : []),
+    ...(broken.count > 0
+      ? [
+          h(
+            'p',
+            { class: 'warn' },
+            `Не загрузилось частей страницы: ${broken.count}. Серверы: ${broken.hosts.join(', ')}. ` +
+              (exit ? 'Попробуйте другой выход или сервер.' : exits.length ? 'Возможно, сеть обрывает с ними связь. Попробуйте обход в этой вкладке.' : 'Возможно, сеть обрывает с ними связь.'),
+          ),
+        ]
+      : []),
     ...(exits.length && mode !== 'always'
       ? [
           line('Обход в этой вкладке', toggle(on, 'Обход в этой вкладке', (next) => void call('proxyTab', next ? 'on' : 'off'))),
@@ -352,6 +412,7 @@ export function renderProxy(state: UiState, anchor: HTMLElement, pops: Popovers)
     ...(mode === 'always' ? [h('p', {}, PROXY_LABELS.always.hint)] : []),
     ...(exit && mode !== 'always' ? [h('p', {}, 'У таких вкладок свои cookie: на сайты в них нужно войти отдельно.')] : []),
     h('hr'),
+    ...(site ? siteEraser(state, pops, erasing, (asking) => renderProxy(state, anchor, pops, asking)) : []),
     h('button', { class: 'row', onclick: settings }, icon('settings'), h('span', { class: 'grow' }, 'Настройки прокси и Tor')),
   );
   place(el, anchor);

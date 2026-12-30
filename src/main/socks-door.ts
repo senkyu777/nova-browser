@@ -27,20 +27,21 @@ function reader(socket: Socket): (count: number) => Promise<Buffer> {
 }
 
 /**
- * Дверь между Nova и Tor. Tor строит отдельную цепочку узлов для каждого имени
- * пользователя SOCKS5, а Chromium имя передать не умеет. Дверь подставляет его
- * сама, поэтому сменить цепочку можно за мгновение, не трогая остальные вкладки.
+ * Дверь между Chromium и сервером SOCKS5. Chromium не умеет передавать логин, дверь подставляет
+ * его сама. Так работает свой прокси с паролем, а для Tor логин выбирает цепочку узлов:
+ * сменить её можно за мгновение, не трогая остальные вкладки.
  */
-export class TorDoor {
+export class SocksDoor {
   private server: Server | null = null;
-  private target = 0;
-  private circuit = 1;
+  private target = { host: '', port: 0 };
   private readonly open = new Map<Socket, string>();
 
-  /** Возвращает порт, который отдаём Chromium. Имена сайтов проходят насквозь, их узнаёт только Tor. */
-  async listen(target: number): Promise<number> {
+  constructor(private readonly login: () => [user: string, password: string]) {}
+
+  /** Возвращает порт, который отдаём Chromium. Имена сайтов проходят насквозь, их узнаёт только сервер. */
+  async listen(host: string, port: number): Promise<number> {
     this.close();
-    this.target = target;
+    this.target = { host, port };
     const server = createServer((client) => void this.serve(client).catch(() => client.destroy()));
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
@@ -50,9 +51,8 @@ export class TorDoor {
     return (server.address() as AddressInfo).port;
   }
 
-  /** Новая цепочка. Старые соединения с этими сайтами закрываем, остальные доживают на прежней. */
-  renew(belongs: (host: string) => boolean): void {
-    this.circuit++;
+  /** Закрывает соединения с этими сайтами, остальные доживают с прежним логином. */
+  drop(belongs: (host: string) => boolean): void {
     for (const [socket, host] of this.open) if (belongs(host)) socket.destroy();
   }
 
@@ -80,26 +80,26 @@ export class TorDoor {
     this.open.set(client, kind === 3 ? address.toString('latin1') : '');
     client.once('close', () => this.open.delete(client));
 
-    const tor = connect({ host: '127.0.0.1', port: this.target });
-    tor.on('error', () => tor.destroy());
-    client.once('close', () => tor.destroy());
-    const answer = reader(tor);
-    const user = Buffer.from(`nova-${this.circuit}`);
-    tor.write(Buffer.from([5, 1, 2]));
-    if ((await answer(2))[1] !== 2) throw new Error('Tor не принял имя');
-    tor.write(Buffer.concat([Buffer.from([1, user.length]), user, Buffer.from([1, 120])]));
-    if ((await answer(2))[1] !== OK) throw new Error('Tor не принял имя');
-    tor.write(Buffer.concat([head, size, address, port]));
+    const upstream = connect(this.target);
+    upstream.on('error', () => upstream.destroy());
+    client.once('close', () => upstream.destroy());
+    const answer = reader(upstream);
+    const [user, password] = this.login().map((part) => Buffer.from(part)) as [Buffer, Buffer];
+    upstream.write(Buffer.from([5, 1, 2]));
+    if ((await answer(2))[1] !== 2) throw new Error('сервер не принял логин');
+    upstream.write(Buffer.concat([Buffer.from([1, user.length]), user, Buffer.from([password.length]), password]));
+    if ((await answer(2))[1] !== OK) throw new Error('сервер не принял логин');
+    upstream.write(Buffer.concat([head, size, address, port]));
 
     const reply = await answer(4);
     const bound = await answer(reply[3] === 1 ? 6 : reply[3] === 4 ? 18 : (await answer(1))[0]! + 2);
     if (reply[1] !== OK) {
       client.end(Buffer.from([5, reply[1] ?? FAILED, 0, 1, 0, 0, 0, 0, 0, 0]));
-      tor.destroy();
+      upstream.destroy();
       return;
     }
     client.write(Buffer.concat([Buffer.from([5, 0, 0, reply[3]!]), reply[3] === 3 ? Buffer.from([bound.length - 2]) : Buffer.alloc(0), bound]));
-    client.pipe(tor).pipe(client);
-    tor.once('close', () => client.destroy());
+    client.pipe(upstream).pipe(client);
+    upstream.once('close', () => client.destroy());
   }
 }

@@ -22,6 +22,7 @@ import { Passwords } from './passwords';
 import { serveNova } from './protocol';
 import { Adblock } from './security/adblock';
 import { installPermissions } from './security/permissions';
+import { LostRequests } from './security/broken-loads';
 import { installRequestFilter } from './security/requests';
 import { SafeBrowsing } from './security/safe-browsing';
 import { ProxyManager, siteOf } from './proxy';
@@ -65,10 +66,11 @@ export class Browser {
   readonly novaSearch = new NovaSearch(this.service, this.settings);
   readonly downloads = new Downloads(this.settings, this.safeBrowsing);
   readonly tabs = new TabManager(this.web, this.exits, this.settings, this.history);
+  readonly lost = new LostRequests();
   /** Под этим именем сессию для обновлений создаёт electron-updater. */
   private readonly updater = session.fromPartition('electron-updater', { cache: false });
   readonly updates = new Updates(() => saveTabs(this.tabs.snapshot()));
-  readonly proxy = new ProxyManager(this.web, this.exits, [this.service, this.updater], this.settings, this.secrets, this.tabs);
+  readonly proxy = new ProxyManager(this.web, this.exits, [this.service, this.updater], this.settings, this.secrets, this.tabs, this.lost);
   readonly siteLogin = new SiteLogin(this.tabs);
   readonly passwords = new Passwords(this.secrets, this.settings, this.tabs);
   readonly importer = new Importer(this.bookmarks, this.history, this.passwords);
@@ -92,7 +94,7 @@ export class Browser {
       introduce(s);
       s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'page.js') });
       s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'volume.js') });
-      installRequestFilter(s, this.settings, this.adblock, this.safeBrowsing, this.tabs, this.proxy);
+      installRequestFilter(s, this.settings, this.adblock, this.safeBrowsing, this.tabs, this.proxy, this.lost);
       installPermissions(s, this.settings, this.tabs);
       this.downloads.attach(s, this.tabs);
     }
@@ -284,6 +286,7 @@ export class Browser {
         group: t.group,
         asleep: t.asleep !== null,
         exit: t.wc.isDestroyed() ? '' : this.proxy.uses(t),
+        country: this.proxy.placeOf(t)?.country ?? '',
       })),
       activeId: tab.id,
       groups: [...this.tabs.groups.values()],
@@ -398,6 +401,31 @@ export class Browser {
       await Promise.all(this.sites.map((s) => s.clearStorageData()));
       await this.extensions.reload();
     }
+  }
+
+  /**
+   * Cookie и данные одного сайта вместе с его поддоменами, только в той сессии, где открыта
+   * вкладка: вход на этот сайт в обычных вкладках остаётся, когда чистят вкладку с прокси.
+   */
+  async clearSite(tab: Tab): Promise<void> {
+    const url = displayUrl(tab.wc.getURL());
+    if (!/^https?:/.test(url)) return;
+    const { session } = tab.wc;
+    const site = siteOf(hostOf(url));
+    const cookies = await session.cookies.get({ domain: site });
+    const hosts = new Set([site, `www.${site}`, hostOf(url), ...cookies.map((c) => (c.domain ?? '').replace(/^\./, ''))]);
+    for (const frame of tab.wc.mainFrame.framesInSubtree) {
+      const host = hostOf(frame.url);
+      if (host && siteOf(host) === site) hosts.add(host);
+    }
+    hosts.delete('');
+    await session.clearData({
+      origins: [...hosts].flatMap((host) => [`https://${host}`, `http://${host}`]),
+      dataTypes: ['backgroundFetch', 'cache', 'cookies', 'fileSystems', 'indexedDB', 'localStorage', 'serviceWorkers', 'webSQL'],
+    });
+    // Новое содержимое вкладки: данные самой вкладки (sessionStorage) уходят вместе со старым.
+    if (!tab.wc.isDestroyed()) this.tabs.transfer(tab, tab.exit, url);
+    this.say(`Данные ${site} удалены${tab.exit ? ` для вкладок через ${EXIT_LABELS[tab.exit].by}` : ''}`);
   }
 
   toggleBookmark(): void {

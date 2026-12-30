@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { TorDoor } from './tor-door';
+import { SocksDoor } from './socks-door';
 
 /** Столько Tor может стоять на одном проценте, прежде чем мы решим, что его не пускают. */
 const STUCK_MS = 35_000;
@@ -26,7 +26,8 @@ export class Tor extends EventEmitter<{ change: []; ready: []; failed: [] }> {
   port = 0;
   /** Порт самого Tor. */
   private inner = 0;
-  private readonly door = new TorDoor();
+  private circuit = 1;
+  private readonly door = new SocksDoor(() => [`nova-${this.circuit}`, 'x']);
   bridged = false;
   private child: ChildProcess | null = null;
   private stuck: NodeJS.Timeout | null = null;
@@ -98,7 +99,7 @@ export class Tor extends EventEmitter<{ change: []; ready: []; failed: [] }> {
     this.quiet();
     const { child } = this;
     try {
-      const port = await this.door.listen(this.inner);
+      const port = await this.door.listen('127.0.0.1', this.inner);
       if (this.child !== child) return;
       this.port = port;
       this.set('ready', 100);
@@ -110,7 +111,8 @@ export class Tor extends EventEmitter<{ change: []; ready: []; failed: [] }> {
 
   /** Другая цепочка узлов: сайты часто не пускают только некоторые из них. */
   renew(belongs: (host: string) => boolean): void {
-    this.door.renew(belongs);
+    this.circuit++;
+    this.door.drop(belongs);
   }
 
   /** Процент должен расти. Если встал, пробуем мосты: они нужны там, где Tor закрыт. */

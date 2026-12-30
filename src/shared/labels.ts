@@ -13,6 +13,12 @@ export const EXIT_LABELS: Record<Exit, { title: string; short: string; by: strin
   tor: { title: 'Tor', short: 'Tor', by: 'Tor' },
 };
 
+const REGIONS = new Intl.DisplayNames(['ru'], { type: 'region', fallback: 'none' });
+export const countryName = (code: string): string => (/^[A-Z]{2}$/.test(code) && REGIONS.of(code)) || code;
+
+export const WARP_WARNING =
+  'WARP не меняет страну: он выдаёт адрес той же страны, откуда вы подключились. Ограничения по стране, например в TikTok, он не снимает.';
+
 export const TOR_WARNING =
   'Tor открывает заблокированные сайты через компьютеры добровольцев, поэтому страницы грузятся медленно, а некоторые сайты не пускают его посетителей. ' +
   'Nova с Tor не так анонимна, как Tor Browser: сайты по-прежнему могут узнать ваш браузер. В некоторых странах Tor запрещён.';
