@@ -24,46 +24,37 @@ import { media } from './media';
 import { proxy } from './proxy';
 import { smoothly } from './smooth';
 import { sound } from './sound';
-import { BLOCKS, blocks, choice, divider, keyForm, note, row, section, siteList, trash, type Child, type Page } from './ui';
+import { blocks, choice, divider, keyForm, note, row, section, siteList, trash, type Child, type Page } from './ui';
 
 const root = $('#root');
 let view: SettingsView;
 
 type Section = [id: string, title: string, content: () => Child[]];
 
-/** Разделы настроек по блокам. Открытый раздел хранится в адресе: nova://settings/#search */
-const MENU: [block: string, sections: Section[]][] = [
-  [
-    BLOCKS[0],
-    [
-      ['search', 'Поиск', () => searching()],
-      ['look', 'Оформление', () => blocks(themes(page), [...styles(page), siteThemes(page), homePage()], [effects()])],
-      ['protection', 'Защита', () => blocks([protection()], [adblock(), safeBrowsing(), exceptions()], [permissions()])],
-      ['account', 'Аккаунт', () => account(page)],
-    ],
-  ],
-  [
-    BLOCKS[1],
-    [
-      ['passwords', 'Пароли', () => passwords(page)],
-      ['extensions', 'Расширения', () => extensions(page)],
-      ['proxy', 'Прокси', () => proxy(page)],
-      ['general', 'Вкладки и загрузки', () => general()],
-      ['media', 'Звук', () => [...sound(page), ...media(page)]],
-      ['assistant', 'Помощник ИИ', () => assistant(page)],
-    ],
-  ],
-  [
-    BLOCKS[2],
-    [
-      ['import', 'Перенос', () => importing(page)],
-      ['data', 'Данные', () => data()],
-      ['about', 'О браузере', () => about(page)],
-    ],
-  ],
+/** Разделы настроек. Открытый раздел хранится в адресе: nova://settings/#tabs */
+const PAGES: Section[] = [
+  ['general', 'Основные', () => [searchEngine(), homeUrl(), downloads(), divider('Дополнительно для поиска'), novaSearch(), ownEngines(), searchHistory(), part('assistant', 'Помощник ИИ'), ...assistant(page), part('import', 'Перенос из другого браузера'), ...importing(page)]],
+  ['look', 'Внешний вид', () => blocks(themes(page), [...styles(page), siteThemes(page), homePage()], [effects()])],
+  ['tabs', 'Вкладки', () => tabs()],
+  ['media', 'Звук', () => [...sound(page), ...media(page)]],
+  ['protection', 'Приватность', () => [protection(), adblock(), safeBrowsing(), exceptions(), permissions(), part('data', 'Данные'), ...data()]],
+  ['proxy', 'VPN и Tor', () => proxy(page)],
+  ['extensions', 'Расширения', () => extensions(page)],
+  ['account', 'Аккаунт', () => [...account(page), part('passwords', 'Пароли'), ...passwords(page)]],
+  ['about', 'О Nova', () => about(page)],
 ];
-const PAGES = MENU.flatMap(([, sections]) => sections);
-const current = (): string => PAGES.find(([id]) => id === location.hash.slice(1))?.[0] ?? PAGES[0]![0];
+/** Прежние разделы теперь части других: их адреса продолжают работать. */
+const PARTS: Record<string, string> = { search: 'general', assistant: 'general', import: 'general', data: 'protection', passwords: 'account' };
+
+/** Подпись части раздела, к которой ведёт свой адрес. */
+function part(id: string, title: string): HTMLElement {
+  const el = divider(title);
+  el.id = `part-${id}`;
+  return el;
+}
+
+const asked = (): string => location.hash.slice(1);
+const current = (): string => PAGES.find(([id]) => id === (PARTS[asked()] ?? asked()))?.[0] ?? PAGES[0]![0];
 
 /** Сообщения под полями, которые должны пережить перерисовку. */
 const notes = { exception: '', home: '', engine: '', key: '', data: '' };
@@ -384,8 +375,8 @@ function novaSearch(): HTMLElement {
   );
 }
 
-function searching(): Child[] {
-  const { settings: s, engines, searches } = view;
+function searchEngine(): HTMLElement {
+  const { settings: s, engines } = view;
   const engine = h(
     'select',
     { class: 'field', 'aria-label': 'Поисковая система' },
@@ -394,6 +385,14 @@ function searching(): Child[] {
     ),
   );
   engine.addEventListener('change', () => void update({ searchEngine: engine.value }));
+  return section(
+    'Поисковая система',
+    h('div', { class: 'group' }, row('Искать через', 'Адресная строка, главная страница и меню выделенного текста.', engine)),
+  );
+}
+
+function ownEngines(): HTMLElement {
+  const s = view.settings;
   const name = h('input', { class: 'field', placeholder: 'Название', 'aria-label': 'Название поисковой системы' });
   const url = h('input', {
     class: 'field',
@@ -408,62 +407,53 @@ function searching(): Child[] {
     await refresh();
   };
 
-  return blocks(
-    [
-      section(
-        'Поисковая система',
-        h('div', { class: 'group' }, row('Искать через', 'Адресная строка, главная страница и меню выделенного текста.', engine)),
-      ),
-    ],
-    [
-      novaSearch(),
-      section(
-        'Своя поисковая система',
-        h('p', {}, 'Найдите что-нибудь на нужном сайте, скопируйте адрес и замените в нём запрос на %s.'),
-        h('form', { class: 'form', onsubmit: (e: Event) => void add(e) }, name, url, h('button', { class: 'btn' }, 'Добавить')),
-        note(notes.engine, true),
-        s.customEngines.length
-          ? h(
-              'div',
-              { class: 'group', style: 'margin-top:12px' },
-              ...s.customEngines.map((e) =>
-                row(e.name, e.url, trash(`Удалить ${e.name}`, () => void call('removeEngine', e.id))),
-              ),
-            )
-          : null,
-      ),
-    ],
-    [
-      section(
-        'История поиска',
-        h(
+  return section(
+    'Своя поисковая система',
+    h('p', {}, 'Найдите что-нибудь на нужном сайте, скопируйте адрес и замените в нём запрос на %s.'),
+    h('form', { class: 'form', onsubmit: (e: Event) => void add(e) }, name, url, h('button', { class: 'btn' }, 'Добавить')),
+    note(notes.engine, true),
+    s.customEngines.length
+      ? h(
           'div',
-          { class: 'group' },
-          flag('saveSearches', 'Запоминать запросы', 'Запросы видны в подсказках адресной строки и главной страницы.'),
-          row(
-            'Очистить историю поиска',
-            searches.length ? `Сохранено запросов: ${searches.length}.` : 'Запросов пока нет.',
-            clearButton('searches', 'Удалить историю поиска?', 'Вернуть её будет нельзя.', ''),
+          { class: 'group', style: 'margin-top:12px' },
+          ...s.customEngines.map((e) =>
+            row(e.name, e.url, trash(`Удалить ${e.name}`, () => void call('removeEngine', e.id))),
           ),
-        ),
-        searches.length
-          ? h(
-              'div',
-              { class: 'group', style: 'margin-top:12px' },
-              ...searches
-                .slice(0, 50)
-                .map((r) =>
-                  h(
-                    'div',
-                    { class: 'item' },
-                    h('div', { class: 'grow name' }, r.query),
-                    trash('Удалить запрос', () => void call('forgetSearch', r.query)),
-                  ),
-                ),
-            )
-          : null,
+        )
+      : null,
+  );
+}
+
+function searchHistory(): HTMLElement {
+  const { searches } = view;
+  return section(
+    'История поиска',
+    h(
+      'div',
+      { class: 'group' },
+      flag('saveSearches', 'Запоминать запросы', 'Запросы видны в подсказках адресной строки и главной страницы.'),
+      row(
+        'Очистить историю поиска',
+        searches.length ? `Сохранено запросов: ${searches.length}.` : 'Запросов пока нет.',
+        clearButton('searches', 'Удалить историю поиска?', 'Вернуть её будет нельзя.', ''),
       ),
-    ],
+    ),
+    searches.length
+      ? h(
+          'div',
+          { class: 'group', style: 'margin-top:12px' },
+          ...searches
+            .slice(0, 50)
+            .map((r) =>
+              h(
+                'div',
+                { class: 'item' },
+                h('div', { class: 'grow name' }, r.query),
+                trash('Удалить запрос', () => void call('forgetSearch', r.query)),
+              ),
+            ),
+        )
+      : null,
   );
 }
 
@@ -488,8 +478,8 @@ function effects(): HTMLElement {
   );
 }
 
-function general(): Child[] {
-  const { settings: s } = view;
+function homeUrl(): HTMLElement {
+  const s = view.settings;
   const field = (value: string, placeholder: string, label: string, save: (v: string) => void): HTMLElement => {
     const input = h('input', { class: 'field', value, placeholder, 'aria-label': label, spellcheck: 'false' });
     return h(
@@ -507,21 +497,25 @@ function general(): Child[] {
     );
   };
 
-  return [
-    section(
-      'Главная страница',
-      h(
-        'div',
-        { class: 'group' },
-        row('Домашняя страница', 'Открывается в новой вкладке и по кнопке «Домой». Пустое поле: главная страница Nova.', h('span')),
-        field(s.homeUrl, 'Главная страница Nova', 'Домашняя страница', (v) => void update({ homeUrl: v }, 'home')),
-        note(notes.home, true),
-        flag('tiles', 'Плитки частых сайтов', 'До восьми сайтов под строкой поиска. Считаются по истории на этом компьютере.'),
-        view.hiddenSites && s.tiles
-          ? row('Убранные плитки', `Сайтов: ${view.hiddenSites}.`, h('button', { class: 'btn', onclick: () => void call('restoreSites') }, 'Вернуть'))
-          : null,
-      ),
+  return section(
+    'Главная страница',
+    h(
+      'div',
+      { class: 'group' },
+      row('Домашняя страница', 'Открывается в новой вкладке и по кнопке «Домой». Пустое поле: главная страница Nova.', h('span')),
+      field(s.homeUrl, 'Главная страница Nova', 'Домашняя страница', (v) => void update({ homeUrl: v }, 'home')),
+      note(notes.home, true),
+      flag('tiles', 'Плитки частых сайтов', 'До восьми сайтов под строкой поиска. Считаются по истории на этом компьютере.'),
+      view.hiddenSites && s.tiles
+        ? row('Убранные плитки', `Сайтов: ${view.hiddenSites}.`, h('button', { class: 'btn', onclick: () => void call('restoreSites') }, 'Вернуть'))
+        : null,
     ),
+  );
+}
+
+function tabs(): Child[] {
+  const s = view.settings;
+  return [
     section(
       'Вкладки',
       h(
@@ -547,16 +541,18 @@ function general(): Child[] {
           ]
         : []),
     ),
-    section(
-      'Загрузки',
-      h(
-        'div',
-        { class: 'group' },
-        flag('askDownloadPath', 'Спрашивать, куда сохранить', 'Если выключено, файлы попадают в папку «Загрузки».'),
-      ),
-    ),
-
   ];
+}
+
+function downloads(): HTMLElement {
+  return section(
+    'Загрузки',
+    h(
+      'div',
+      { class: 'group' },
+      flag('askDownloadPath', 'Спрашивать, куда сохранить', 'Если выключено, файлы попадают в папку «Загрузки».'),
+    ),
+  );
 }
 
 function data(): Child[] {
@@ -583,10 +579,87 @@ function data(): Child[] {
   ];
 }
 
+/** Что человек ищет в настройках. */
+let query = '';
+
+/** Слова, которыми настройку ищут, а в тексте их нет. */
+const ALSO: [title: RegExp, words: string][] = [
+  [/^Поисковая система/, 'google яндекс поисковик браузер по умолчанию'],
+  [/^Вкладки/, 'сон спящие память оперативная закрепить запуск'],
+  [/^(Общая громкость|Громкость|Звук)/, 'звук тише громче mute'],
+  [/^Защита/, 'безопасность вирусы фишинг трекеры cookie куки реклама adblock щит'],
+  [/^Блокировка рекламы/, 'adblock адблок реклама фильтры'],
+  [/^VPN/, 'впн wireguard proton протон страна'],
+  [/^Tor/, 'тор мосты анонимность луковый'],
+  [/^Качество на Twitch/, 'твич 1080 1440 стрим разрешение'],
+  [/^(Прокси|Свой прокси|WARP)/, 'proxy socks сервер warp'],
+  [/^Темы?/, 'цвет оформление тёмная светлая дизайн'],
+  [/^Эффекты/, 'анимация заставка звёзды'],
+  [/^Полезное/, 'sponsorblock youtube ютуб реклама в видео'],
+  [/^(Аккаунт|Синхронизация|Вход)/, 'профиль синхронизация облако войти'],
+  [/^Разрешения/, 'камера микрофон уведомления геолокация'],
+  [/^Данные/, 'очистить удалить кэш cookie история'],
+];
+
+const plain = (text: string): string => text.toLowerCase().replaceAll('ё', 'е');
+/** Окончание не важно: «громкость» найдёт и «громкости». */
+const stems = (text: string): string[] =>
+  plain(text).split(/[^a-zа-я0-9]+/).filter(Boolean).map((w) => (w.length > 5 ? w.slice(0, -2) : w.length > 4 ? w.slice(0, -1) : w));
+
+/** Карточки со всех разделов, где нашлось искомое. Это те же самые карточки, настройки в них сразу работают. */
+function found(): Child[] {
+  const words = stems(query);
+  const fits = (text: string): boolean => {
+    const where = ` ${plain(text).replace(/[^a-zа-я0-9]+/g, ' ')}`;
+    return words.every((w) => where.includes(` ${w}`));
+  };
+  const out: { rank: number; list: Child[] }[] = [];
+  for (const [id, title, content] of PAGES) {
+    const cards = content().flatMap((el): { el: HTMLElement; rank: number }[] => {
+      if (!(el instanceof HTMLElement) || el.classList.contains('divider')) return [];
+      const name = el.querySelector('h2')?.textContent ?? '';
+      const also = ALSO.find(([t]) => t.test(name))?.[1] ?? '';
+      const rows = [...el.querySelectorAll<HTMLElement>('.item, .level')].filter((x) => fits(x.textContent ?? ''));
+      for (const x of rows) x.classList.add('hit');
+      const rank = fits(name) ? 3 : rows.length ? 2 : fits(`${title} ${name} ${also} ${el.textContent}`) ? 1 : 0;
+      return rank ? [{ el, rank }] : [];
+    });
+    cards.sort((a, b) => b.rank - a.rank);
+    if (cards.length) out.push({ rank: cards[0]!.rank, list: [h('h3', { class: 'from' }, h('a', { href: `#${id}`, onclick: () => leaveSearch(id) }, title)), ...cards.map((c) => c.el)] });
+  }
+  out.sort((a, b) => b.rank - a.rank);
+  return out.length ? out.flatMap((x) => x.list) : [h('section', {}, h('h2', {}, 'Ничего не нашлось'), h('p', {}, 'Попробуйте другое слово, например «громкость», «тема» или «прокси».'))];
+}
+
+/** Быстрый переход по длинному разделу. */
+function contents(cards: Child[]): Child[] {
+  const titles = cards.flatMap((el) => {
+    const name = el instanceof HTMLElement ? el.querySelector(':scope > h2')?.textContent : '';
+    return name ? [{ el: el as HTMLElement, name }] : [];
+  });
+  if (titles.length < 5) return cards;
+  const go = (el: HTMLElement): void => el.scrollIntoView({ block: 'start', behavior: still() ? 'auto' : 'smooth' });
+  return [h('div', { class: 'jump', role: 'navigation', 'aria-label': 'На этой странице' }, ...titles.map(({ el, name }) => h('button', { class: 'chip', type: 'button', onclick: () => go(el) }, name))), ...cards];
+}
+
+const lookFor = h('input', { class: 'field find', type: 'search', placeholder: 'Поиск по настройкам', 'aria-label': 'Поиск по настройкам', spellcheck: 'false' });
+lookFor.addEventListener('input', () => {
+  query = lookFor.value.trim();
+  render();
+  document.body.scrollTop = 0;
+});
+lookFor.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !lookFor.value) return;
+  e.preventDefault();
+  lookFor.value = query = '';
+  render();
+});
+
 function render(): void {
   // Перерисовка не должна сбрасывать прокрутку, фокус и недописанный текст.
   const top = document.body.scrollTop;
-  const label = document.activeElement?.getAttribute('aria-label');
+  const focused = document.activeElement;
+  const label = focused === lookFor ? null : focused?.getAttribute('aria-label');
   const drafts = new Map(
     [...root.querySelectorAll('input')].map((i) => [i.getAttribute('aria-label'), [i.value, i.defaultValue] as const]),
   );
@@ -595,22 +668,36 @@ function render(): void {
     'nav',
     { 'aria-label': 'Разделы настроек' },
     h('h1', {}, 'Настройки'),
-    ...MENU.flatMap(([block, sections]) => [
-      divider(block),
-      ...sections.map(([id, title]) => h('a', { href: `#${id}`, 'aria-current': id === open[0] ? 'page' : 'false' }, title)),
-    ]),
+    lookFor,
+    ...PAGES.map(([id, title]) => h('a', { href: `#${id}`, 'aria-current': !query && id === open[0] ? 'page' : 'false', onclick: () => leaveSearch(id) }, title)),
   );
   root.className = 'with-nav';
-  const content = h('div', { class: 'content' }, ...open[2]().filter((x) => x !== null));
+  const content = h('div', { class: 'content' }, ...(query ? found() : contents(open[2]())).filter((x) => x !== null));
   smoothly(root, () => root.replaceChildren(nav, content));
   for (const i of root.querySelectorAll('input')) {
+    if (i === lookFor) continue;
     const [value, initial] = drafts.get(i.getAttribute('aria-label')) ?? ['', ''];
     // Ключи после отправки в поле не возвращаем, цвета хранит сам редактор темы.
     const keep = 'keep' in i.dataset || (i.type !== 'password' && i.type !== 'color');
     if (value !== initial && keep) i.value = value;
   }
+  if (focused === lookFor) lookFor.focus({ preventScroll: true });
   if (label) root.querySelector<HTMLElement>(`[aria-label="${CSS.escape(label)}"]`)?.focus({ preventScroll: true });
   document.body.scrollTop = top;
+}
+
+/** Щелчок по разделу заканчивает поиск. Адрес мог и не измениться, тогда hashchange не придёт. */
+function leaveSearch(id: string): void {
+  if (!query) return;
+  lookFor.value = query = '';
+  if (asked() === id) render();
+}
+
+/** Прокручивает к части раздела, если адрес ведёт к ней. */
+function reveal(): void {
+  const el = PARTS[asked()] ? document.getElementById(`part-${asked()}`) : null;
+  if (el) el.scrollIntoView({ block: 'start' });
+  else document.body.scrollTop = 0;
 }
 
 /** Карточки открытого раздела поднимаются по очереди. При перерисовке того же раздела стоят на месте. */
@@ -630,13 +717,17 @@ async function refresh(): Promise<void> {
   const first = !view;
   view = await call<SettingsView>('get');
   render();
-  if (first) appear();
+  if (first) {
+    reveal();
+    appear();
+  }
 }
 
 watchPrefs();
 addEventListener('hashchange', () => {
+  lookFor.value = query = '';
   render();
-  document.body.scrollTop = 0;
+  reveal();
   appear();
 });
 onChange((topic) => {

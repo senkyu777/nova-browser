@@ -446,6 +446,35 @@ main.with-nav {
   margin-bottom: 18px;
   font-size: 26px;
 }
+.with-nav nav .find {
+  width: 100%;
+  margin-bottom: 14px;
+}
+.with-nav .jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+.with-nav .content > .from {
+  margin: 26px 0 10px;
+  color: var(--text-2);
+  font: 600 13px/1.4 var(--font);
+}
+.with-nav .content > .from:first-child {
+  margin-top: 0;
+}
+.with-nav .content > .from a {
+  color: inherit;
+}
+.with-nav .content > section,
+.with-nav .content > .divider {
+  scroll-margin-top: 20px;
+}
+.with-nav .item.hit {
+  border-radius: calc(12px * var(--round));
+  background: var(--accent-soft);
+}
 .with-nav nav a {
   position: relative;
   display: block;

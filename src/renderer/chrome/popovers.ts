@@ -161,7 +161,7 @@ export function renderMenu(state: UiState, pops: Popovers): void {
     h('button', { class: 'btn', 'aria-label': label, onclick: () => command(cmd) }, text);
 
   const about = (version: string): HTMLElement => {
-    const el = item('info', 'О браузере', 'about', version ? `Есть версия ${version}` : '');
+    const el = item('info', 'О Nova', 'about', version ? `Есть версия ${version}` : '');
     el.classList.toggle('news', version !== '');
     return el;
   };

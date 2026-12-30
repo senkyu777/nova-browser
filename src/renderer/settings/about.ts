@@ -32,7 +32,7 @@ export function about(page: Page): Child[] {
           : h('button', { class: 'btn', type: 'button', disabled: busy, onclick: () => void call('updateCheck', false) }, 'Проверить');
   return [
     section(
-      'О браузере',
+      'О Nova',
       group(row(`Nova ${version.app}`, status, action)),
       u.status === 'downloading' ? h('progress', { max: 100, value: u.progress, 'aria-label': 'Загрузка обновления' }) : null,
       u.error ? note(u.error, true) : null,
