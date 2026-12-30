@@ -182,12 +182,14 @@ export class TabStrip {
     v.root.classList.toggle('loading', t.loading);
     v.root.classList.toggle('asleep', t.asleep);
     v.root.classList.toggle('proxied', t.exit !== '');
-    if (v.country.textContent !== t.country) v.country.textContent = t.country;
+    // Прямое соединение подписано только у открытой вкладки: на остальных хватает отсутствия метки.
+    const way = t.exit ? `${EXIT_LABELS[t.exit].short} ${t.country}`.trim() : t.direct && active ? 'напрямую' : '';
+    if (v.country.textContent !== way) v.country.textContent = way;
     const group = this.groups.get(t.group);
     v.root.classList.toggle('grouped', group !== undefined);
     if (group) v.root.style.setProperty('--g', groupColor(group));
     if (v.title.textContent !== t.title) v.title.textContent = t.title;
-    const hint = t.title + (t.exit ? ` (через ${EXIT_LABELS[t.exit].by}${t.country ? `, ${countryName(t.country)}` : ''})` : '') + (t.asleep ? ' (спит)' : '');
+    const hint = t.title + (t.exit ? ` (через ${EXIT_LABELS[t.exit].by}${t.country ? `, ${countryName(t.country)}` : ''})` : t.direct ? ' (напрямую)' : '') + (t.asleep ? ' (спит)' : '');
     if (v.root.title !== hint) v.root.title = hint;
     const audible = t.audible || t.muted;
     v.sound.hidden = !audible;

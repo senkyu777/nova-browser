@@ -20,13 +20,13 @@ const tried = (params.get('tried') ?? '').split(',').filter(Boolean);
 const slot = h('div', {});
 const proxyError = /^ERR_(PROXY|SOCKS|TUNNEL)_/.test(detail);
 /** Сайт могли закрыть в этой сети: предлагаем прокси, если дело не в нём самом. */
-function offerProxy(ready: boolean): void {
+function offerProxy(ready: boolean, only: boolean): void {
   if (kind !== 'network' || tried.length || /ERR_(INTERNET_DISCONNECTED|FILE_NOT_FOUND|TOO_MANY_REDIRECTS)/.test(detail)) return;
   slot.replaceChildren(
     proxyError
       ? h('button', { class: 'btn', onclick: () => void call('proxySettings') }, 'Настройки прокси')
       : ready
-        ? h('button', { class: 'btn', onclick: () => void call('viaProxy') }, 'Открыть в обход блокировки')
+        ? h('button', { class: 'btn', onclick: () => void call('viaProxy') }, only ? 'Открыть через VPN или Tor в этой вкладке' : 'Открыть в обход блокировки')
         : h(
             'p',
             { class: 'note' },
@@ -34,6 +34,10 @@ function offerProxy(ready: boolean): void {
             h('a', { href: '#', onclick: (e: Event) => (e.preventDefault(), void call('proxySettings')) }, 'Настроить'),
           ),
   );
+  // Иначе непонятно, почему Nova не попробовала обход сама.
+  if (only && !proxyError) {
+    slot.prepend(h('p', { class: 'note' }, 'Сайт в списке «Всегда напрямую», поэтому сама Nova обход не включает. Похоже, ваша сеть его не открывает. Через VPN и Tor он откроется, но каталог может быть урезан: сайт увидит другую страну.'));
+  }
 }
 
 const button = (text: string, method: string, primary = false): HTMLElement =>
@@ -249,5 +253,5 @@ function show(): void {
     slot,
     ...(detail && kind !== 'danger' ? [h('p', { class: 'code' }, detail)] : []),
   );
-  watchPrefs((p) => offerProxy(p.proxyReady));
+  void (kind === 'network' ? call<boolean>('onlyDirect') : Promise.resolve(false)).then((only) => watchPrefs((p) => offerProxy(p.proxyReady, only)));
 }

@@ -54,6 +54,7 @@ let result: Result | null = null;
 let vpnBusy = false;
 let vpnResult: Result | null = null;
 let siteNote = '';
+let directNote = '';
 let modeNote = '';
 
 export function proxy(page: Page): Child[] {
@@ -83,7 +84,7 @@ export function proxy(page: Page): Child[] {
     note(modeNote, true),
     note('Такая вкладка светится, а в адресной строке видно, через что она идёт. Cookie и входы на сайты у неё свои, отдельно от обычных.'),
   );
-  return blocks([modes, vpn(page), tor(page)], [connection(page, servers[kind])], [sites(page)]);
+  return blocks([modes, vpn(page), tor(page)], [connection(page, servers[kind])], [straight(page), sites(page)]);
 }
 
 function vpn(page: Page): HTMLElement {
@@ -160,19 +161,17 @@ function tor(page: Page): HTMLElement {
 }
 
 function sites(page: Page): HTMLElement {
-  const { sites: list, never } = page.view.settings.proxy;
+  const { sites: list } = page.view.settings.proxy;
   const site = h('input', { class: 'field', placeholder: 'example.com', 'aria-label': 'Сайт для прокси' });
   const how = h(
     'select',
     { class: 'field', 'aria-label': 'Как открывать' },
     h('option', { value: '' }, 'Всегда в обход'),
     ...EXITS.map((e) => h('option', { value: e }, `Всегда через ${EXIT_LABELS[e].by}`)),
-    h('option', { value: 'never' }, 'Никогда'),
   );
   const add = (e: Event): void => {
     e.preventDefault();
-    const answer = how.value === 'never' ? call<string | null>('proxyNever', site.value, true) : call<string | null>('proxySite', site.value, true, how.value);
-    void answer.then((problem) => {
+    void call<string | null>('proxySite', site.value, true, how.value).then((problem) => {
       siteNote = problem ?? '';
       if (!problem) site.value = '';
       page.render();
@@ -199,12 +198,28 @@ function sites(page: Page): HTMLElement {
           }),
         )
       : null,
-    never.length
-      ? group(
-          h('h3', {}, 'Никогда'),
-          ...[...never].sort().map((name) => row(name, 'Только напрямую.', trash(`Убрать ${name}`, () => void call('proxyNever', name, false)))),
-        )
-      : null,
+  );
+}
+
+/** Сайты, которым нужна настоящая страна. */
+function straight(page: Page): HTMLElement {
+  const { never, mode } = page.view.settings.proxy;
+  const site = h('input', { class: 'field', placeholder: 'example.com', 'aria-label': 'Сайт, который всегда открывать напрямую' });
+  const add = (e: Event): void => {
+    e.preventDefault();
+    void call<string | null>('proxyNever', site.value, true).then((problem) => {
+      directNote = problem ?? '';
+      if (!problem) site.value = '';
+      page.render();
+    });
+  };
+  return section(
+    'Всегда напрямую',
+    h('p', {}, 'Эти сайты открываются без прокси, VPN и Tor. Через чужую страну Кинопоиск, например, показывает «0 фильмов» онлайн. Если такой сайт открыт во вкладке с VPN, Nova предложит перейти на прямое соединение, но сама режим не сменит.'),
+    mode === 'always' ? note('Сейчас выбран режим «Всегда»: в нём через прокси идут все сайты, и этот список не действует.', true) : null,
+    h('form', { class: 'form', onsubmit: add }, site, h('button', { class: 'btn' }, 'Добавить')),
+    note(directNote, true),
+    never.length ? group(...[...never].sort().map((name) => row(name, 'Вместе со всеми поддоменами.', trash(`Убрать ${name}`, () => void call('proxyNever', name, false))))) : h('p', {}, 'Список пуст.'),
   );
 }
 

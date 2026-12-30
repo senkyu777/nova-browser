@@ -30,6 +30,9 @@ import { VISUALIZER, cleanVisualizer } from '../shared/visualizer';
 import { validSearchTemplate } from './address';
 import { JsonStore } from './store';
 
+/** Через чужую страну эти сайты показывают урезанный каталог или просят проверку. */
+const DIRECT = ['kinopoisk.ru', 'yandex.ru', 'ya.ru', 'yandex.com', 'yandex.net', 'yastatic.net'];
+
 const DEFAULTS: Settings = {
   protection: { ...LEVELS.strict },
   exceptions: {},
@@ -48,7 +51,7 @@ const DEFAULTS: Settings = {
   siteTheme: 'browser',
   darkenSites: false,
   darkenExcept: [],
-  proxy: { mode: 'auto', servers: { custom: null, warp: null }, sites: {}, never: [], tor: { on: true, accepted: false, bridges: false }, vpn: { list: [], active: '' } },
+  proxy: { mode: 'auto', servers: { custom: null, warp: null }, sites: {}, never: [...DIRECT], directSet: true, tor: { on: true, accepted: false, bridges: false }, vpn: { list: [], active: '' } },
   homeUrl: '',
   animations: true,
   splash: true,
@@ -130,7 +133,9 @@ function reviveProxy(raw: unknown): ProxySettings {
       if (isObject(v)) out.sites[site] = { time: Number(v.time) || 0, manual: v.manual === true, exit: EXITS.includes(v.exit as Exit) ? (v.exit as Exit) : '' };
     }
   }
-  if (Array.isArray(raw.never)) out.never = raw.never.filter((x): x is string => typeof x === 'string');
+  const own = Array.isArray(raw.never) ? raw.never.filter((x): x is string => typeof x === 'string') : [];
+  // Готовый список добавляем один раз: удалённое человеком не возвращается, выбранное им «в обход» не меняется.
+  out.never = raw.directSet === true ? own : [...new Set([...own, ...DIRECT.filter((site) => !out.sites[site]?.manual)])];
   if (isObject(raw.tor)) for (const k of ['on', 'accepted', 'bridges'] as const) if (typeof raw.tor[k] === 'boolean') out.tor[k] = raw.tor[k];
   if (isObject(raw.vpn) && Array.isArray(raw.vpn.list)) {
     out.vpn.list = raw.vpn.list

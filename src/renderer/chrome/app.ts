@@ -123,7 +123,9 @@ function renderBar(s: UiState): void {
         ? `popup:${s.popup.url}`
         : s.notice
           ? `notice:${s.notice.text}`
-          : '';
+          : s.detour
+            ? `detour:${s.activeId}:${s.detour.site}:${s.detour.exit}`
+            : '';
   if (kind !== barKind) {
     barKind = kind;
     bar.hidden = !kind;
@@ -154,6 +156,15 @@ function renderBar(s: UiState): void {
         h('span', { class: 'text', role: 'status' }, s.notice.text),
         ...(s.notice.folder ? [h('button', { class: 'btn', onclick: () => void call('notice', 'folder') }, 'Показать в папке')] : []),
         h('button', { class: 'ib', 'aria-label': 'Скрыть', onclick: () => void call('notice', 'hide') }, icon('close')),
+      );
+    } else if (s.detour) {
+      const by = EXIT_LABELS[s.detour.exit].by;
+      const act = (direct: boolean) => () => void call('detour', direct);
+      bar.replaceChildren(
+        icon('route'),
+        h('span', { class: 'text' }, `${s.detour.site} в списке «Всегда напрямую», а эта вкладка идёт через ${by}. Каталог и цены могут быть другими.`),
+        h('button', { class: 'btn quiet', onclick: act(false) }, `Оставить ${EXIT_LABELS[s.detour.exit].short}`),
+        h('button', { class: 'btn primary', onclick: act(true) }, 'Открыть напрямую'),
       );
     }
   }

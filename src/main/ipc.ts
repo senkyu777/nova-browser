@@ -171,6 +171,9 @@ export function installIpc(b: Browser): void {
     torRenew: () => {
       if (b.tabs.active) b.proxy.renewTor(b.tabs.active);
     },
+    detour: (direct) => {
+      if (b.tabs.active) b.proxy.settleDetour(b.tabs.active, direct === true);
+    },
     proxyNever: (on) => {
       const url = b.tabs.active ? displayUrl(b.tabs.active.wc.getURL()) : '';
       return /^https?:/.test(url) ? b.proxy.setNever(url, on === true) : null;
@@ -488,6 +491,7 @@ export function installIpc(b: Browser): void {
       retry: (tab) => b.tabs.reload(tab),
       proxySettings: () => b.openInternal('settings', 'proxy'),
       viaProxy: (tab) => void b.proxy.setTab(tab, 'on'),
+      onlyDirect: (tab) => b.proxy.onlyDirect(errorTarget(tab.wc.getURL())),
       tor: () => b.tor(),
       torAccept: () => b.proxy.acceptTor(),
       torRefuse: () => b.proxy.setTor({ on: false }),

@@ -280,7 +280,7 @@ export class Browser {
     const reader = isReaderPage(real);
     const web = !reader && /^https?:/.test(url);
     const login = this.passwords.offer(tab);
-    this.shell.setBar(this.find !== null || tab.popup !== null || login !== null || this.notice !== null);
+    this.shell.setBar(this.find !== null || tab.popup !== null || login !== null || this.notice !== null || this.proxy.detour(tab) !== null);
     const { split } = this.tabs;
     return {
       tabs: this.tabs.list.map((t) => ({
@@ -295,6 +295,7 @@ export class Browser {
         asleep: t.asleep !== null,
         exit: t.wc.isDestroyed() ? '' : this.proxy.uses(t),
         country: this.proxy.placeOf(t)?.country ?? '',
+        direct: !t.wc.isDestroyed() && this.proxy.straight(t),
       })),
       activeId: tab.id,
       groups: [...this.tabs.groups.values()],
@@ -303,6 +304,7 @@ export class Browser {
       side: this.shell.section !== '',
       reader,
       readable: web && !error && tab.readable,
+      detour: this.proxy.detour(tab),
       notice: this.notice ? { text: this.notice.text, folder: this.notice.path !== '' } : null,
       url,
       host: web ? host : '',

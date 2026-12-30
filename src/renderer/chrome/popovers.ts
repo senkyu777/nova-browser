@@ -400,7 +400,7 @@ export function renderProxy(state: UiState, anchor: HTMLElement, pops: Popovers,
           ...(site
             ? [
                 line(`Всегда открывать ${site} так`, toggle(listed, `Всегда открывать ${site} через прокси`, (next) => void call('proxySite', next))),
-                line(`Никогда для ${site}`, toggle(never, `Никогда не включать прокси для ${site}`, (next) => void call('proxyNever', next))),
+                line(`Всегда напрямую ${site}`, toggle(never, `Всегда открывать ${site} напрямую`, (next) => void call('proxyNever', next))),
               ]
             : []),
           ...(exit === 'tor'

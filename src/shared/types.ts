@@ -299,8 +299,10 @@ export interface ProxySettings {
   servers: { custom: ProxyServer | null; warp: ProxyServer | null };
   /** Сайты, которые сразу открываются через прокси. */
   sites: Record<string, ProxySite>;
-  /** Сайты, для которых прокси не включается никогда. */
+  /** Сайты, которые всегда открываются напрямую. */
   never: string[];
+  /** Готовый список таких сайтов уже добавлен. */
+  directSet: boolean;
   tor: {
     on: boolean;
     /** Человек прочитал предупреждение о Tor и согласился. */
@@ -493,6 +495,8 @@ export interface TabInfo {
   exit: Exit | '';
   /** Страна выхода двумя буквами, пусто: не известна. */
   country: string;
+  /** Открыт сайт, и идёт он без прокси и VPN. */
+  direct: boolean;
 }
 
 /** Оттенки групп вкладок. Насыщенность и яркость общие, подпись берёт цвет темы. */
@@ -555,6 +559,8 @@ export interface UiState {
   readable: boolean;
   /** Короткое сообщение под панелью. */
   notice: { text: string; folder: boolean } | null;
+  /** Сайт из списка «Всегда напрямую» открыт через прокси или VPN. */
+  detour: { site: string; exit: Exit } | null;
   /** Адрес для показа, пустой на главной странице. */
   url: string;
   host: string;

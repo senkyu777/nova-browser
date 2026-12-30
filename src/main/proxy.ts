@@ -109,6 +109,8 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
   private lostTimer: NodeJS.Timeout | null = null;
   private readonly trying = new Map<number, Attempt>();
   /** Вкладки, которые ждут подключения к Tor или VPN. */
+  /** Вкладки, где человек решил оставить обход и для сайтов из списка «Всегда напрямую». */
+  private readonly kept = new Set<number>();
   private readonly waiting = new Map<number, { url: string; exit: 'tor' | 'vpn' }>();
   private readonly timers = new Map<number, NodeJS.Timeout>();
   private readonly authTries = new Map<string, number>();
@@ -148,6 +150,7 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
       this.unwatch(tab);
       this.trying.delete(tab.id);
       this.waiting.delete(tab.id);
+      this.kept.delete(tab.id);
     });
     tabs.rescue = (tab, url, error) => this.rescue(tab, url, error);
     tabs.routes = (tab, url, from) => this.routes(tab, url, from);
@@ -226,6 +229,36 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
     if (tab.exit) return tab.exit;
     const { always } = this;
     return always && /^https?:/.test(url) && !isLocalHost(hostOf(url)) ? always.kind : '';
+  }
+
+  /** Открыт сайт, и идёт он напрямую. */
+  straight(tab: Tab): boolean {
+    const url = tab.wc.getURL();
+    return /^https?:/.test(url) && !isLocalHost(hostOf(url)) && this.uses(tab, url) === '';
+  }
+
+  /** Сайт из списка «Всегда напрямую» во вкладке с прокси. Сами режим не меняем, а предлагаем. */
+  detour(tab: Tab): { site: string; exit: Exit } | null {
+    // В режиме «Всегда» обойти прокси нельзя: он стоит у всей обычной сессии.
+    if (tab.wc.isDestroyed() || this.always) return null;
+    const url = tab.wc.getURL();
+    const exit = this.uses(tab, url);
+    const site = /^https?:/.test(url) ? siteOf(hostOf(url)) : '';
+    if (!exit || !this.data.never.includes(site) || this.kept.has(tab.id)) return null;
+    return { site, exit };
+  }
+
+  /** Ответ на предложение. */
+  settleDetour(tab: Tab, direct: boolean): void {
+    if (!this.detour(tab)) return;
+    if (direct) return void this.setTab(tab, this.data.mode === 'auto' ? 'auto' : 'off');
+    this.kept.add(tab.id);
+    this.emit('change');
+  }
+
+  /** Сайт этого адреса в списке «Всегда напрямую». */
+  onlyDirect(url: string): boolean {
+    return this.data.never.includes(siteOf(hostOf(url)));
   }
 
   state(tab: Tab, host: string): ProxyState {
