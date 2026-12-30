@@ -380,6 +380,7 @@ export class Browser {
       engine: engineOf(data).name,
       proxyReady: this.proxy.exits.length > 0,
       background: data.background,
+      title: data.title,
       tiles: data.tiles,
       splash: this.shell.splashing,
       glass: data.style === 'glass',

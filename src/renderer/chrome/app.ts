@@ -11,6 +11,8 @@ import { Palette, type PaletteMode } from './palette';
 import { Popovers, renderActions, renderAsk, renderExtensions, renderGroup, renderKeys, renderMenu, renderPrompt, renderProxy, renderSite, renderSiteLogin } from './popovers';
 import { LaunchCheck } from './launch-check';
 import { playSplash, prepareSplash, skipSplash } from './splash';
+import type { HomeTitle } from '../../shared/title';
+import { applyTitle } from '../shared/title';
 import { TabStrip } from './tabstrip';
 import { Visualizer } from './visualizer';
 
@@ -333,8 +335,9 @@ listen((channel, data) => {
 
 const launch = new LaunchCheck(() => skipSplash(true));
 const splashThen = (play: boolean): void => playSplash(play, launch, (ms) => call('splashLeave', ms), () => call('splashDone'));
-const ready = call<{ splash: boolean; started: boolean; state: UiState | null }>('ready');
+const ready = call<{ splash: boolean; started: boolean; state: UiState | null; title: HomeTitle }>('ready');
 void ready.then((r) => {
+  if (!r.started) applyTitle([...document.querySelectorAll<HTMLElement>('.wordmark > *')], r.title);
   prepareSplash(r.splash && !r.started);
   if (r.state && !state) render(r.state);
   // Панель загрузилась заново после сбоя: заставка уже была.

@@ -31,6 +31,7 @@ import {
 } from '../shared/types';
 import { readBridges } from './tor-bridges';
 import { SKY, cleanBackground } from '../shared/background';
+import { TITLE, cleanTitle } from '../shared/title';
 import { GLASS, cleanGlass } from '../shared/glass';
 import { STYLES, type StyleName } from '../shared/styles';
 import { cleanPalette, isPalette, type Theme } from '../shared/theme';
@@ -56,6 +57,7 @@ const DEFAULTS: Settings = {
   style: 'standard',
   glass: GLASS,
   background: SKY,
+  title: TITLE,
   siteTheme: 'browser',
   darkenSites: false,
   darkenExcept: [],
@@ -241,6 +243,7 @@ function revive(raw: unknown, defaults: Settings): Settings {
   out.glass = cleanGlass(raw.glass);
   out.visualizer = cleanVisualizer(raw.visualizer);
   out.background = cleanBackground(raw.background);
+  out.title = cleanTitle(raw.title);
   if (SITE_THEMES.includes(raw.siteTheme as SiteTheme)) out.siteTheme = raw.siteTheme as SiteTheme;
   for (const k of ['darkenExcept', 'sleepExcept'] as const) {
     const list = raw[k];

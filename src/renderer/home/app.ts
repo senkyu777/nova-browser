@@ -6,6 +6,8 @@ import { Customize } from './customize';
 import { Sites } from './sites';
 import { Sky } from './sky';
 import { Suggest } from '../shared/suggest';
+import { TITLE, type HomeTitle } from '../../shared/title';
+import { applyTitle } from '../shared/title';
 
 mountIcons();
 
@@ -45,7 +47,13 @@ async function legible(b: Background): Promise<void> {
   style.setProperty('--veil', light ? `rgba(0, 0, 0, ${cover})` : `rgba(255, 255, 255, ${cover})`);
 }
 
-const customize = new Customize(show);
+let title: HomeTitle = TITLE;
+function showTitle(t: HomeTitle): void {
+  title = t;
+  applyTitle([$('h1')], t);
+}
+
+const customize = new Customize(show, showTitle);
 const sites = new Sites();
 let tiles = false;
 
@@ -74,10 +82,12 @@ watchPrefs((prefs) => {
   sky.setEnabled(prefs.animations);
   query.placeholder = `Искать в ${prefs.engine} или ввести адрес`;
   show(prefs.background);
-  customize.update(prefs.background);
+  showTitle(prefs.title);
+  customize.update(prefs.background, prefs.title);
 });
 addEventListener('resize', () => {
   if (shown) show(shown);
+  showTitle(title);
 });
 
 $('#search').addEventListener('submit', (e) => {

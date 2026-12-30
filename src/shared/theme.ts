@@ -41,6 +41,9 @@ export const THEMES: Theme[] = [
   theme('sunset', 'Закат', '#1b0b15', '#2a1321', '#ffece4', '#ff8f63', '#612340', '#ffe3c6'),
   theme('forest', 'Лес', '#07120d', '#0f2018', '#e6f4eb', '#62d191', '#143a28', '#e4f8d5'),
   theme('ocean', 'Океан', '#04141c', '#08232f', '#e1f4fa', '#3bc6dc', '#0b4056', '#d0f4ff'),
+  theme('graphite', 'Графит', '#101113', '#1b1d20', '#efece6', '#f2b84b', '#2f2a20', '#ffe9bd'),
+  theme('sakura', 'Сакура', '#fbeef3', '#ffffff', '#3a1c2a', '#b82f68', '#f8d3e1', '#c26a90'),
+  theme('sand', 'Песок', '#f6efe3', '#fffbf4', '#33271a', '#99501a', '#eedbbb', '#b08650'),
 ];
 
 const HEX = /^#[0-9a-f]{6}$/i;

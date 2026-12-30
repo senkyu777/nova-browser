@@ -1,6 +1,7 @@
 import { app, clipboard, dialog, ipcMain, shell } from 'electron';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import type { Background } from '../shared/background';
+import { cleanTitle, type HomeTitle } from '../shared/title';
 import type { Exit, ProxyRoute, ProxyServer, SearchKind, SyncKind, TwitchSettings } from '../shared/types';
 import { exitCountries } from './tor-bridges';
 import { proxyRule } from './twitch';
@@ -65,7 +66,7 @@ export function installIpc(b: Browser): void {
 
   const panel: Record<string, (...a: unknown[]) => unknown> = {
     // Без анимаций заставка была бы просто пустым экраном.
-    ready: () => ({ splash: b.settings.data.splash && b.settings.data.animations, started: b.shell.started, state: b.state() }),
+    ready: () => ({ splash: b.settings.data.splash && b.settings.data.animations, started: b.shell.started, state: b.state(), title: b.settings.data.title }),
     accountPhoto: () => b.account.view().avatar,
     accountEmail: () => b.account.view().email,
     accountLook: () => b.account.look(),
@@ -287,6 +288,7 @@ export function installIpc(b: Browser): void {
       background: (_t, patch: Partial<Background>) => b.background.set(patch ?? {}),
       backgroundPhoto: (_t, body: unknown) => b.background.savePhoto(body),
       backgroundForget: () => b.background.removePhoto(),
+      homeTitle: (_t, patch: Partial<HomeTitle>) => b.settings.update({ title: cleanTitle({ ...b.settings.data.title, ...patch }) }),
     },
     search: {
       ...typing,

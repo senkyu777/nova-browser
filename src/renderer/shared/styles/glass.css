@@ -92,6 +92,7 @@ dialog,
 .level,
 .chip,
 .pop .tile,
+.font,
 .btn:not(.primary):not(.quiet),
 .field {
   background: var(--veil-layer);
@@ -106,6 +107,9 @@ dialog,
 }
 .with-nav nav a::after {
   box-shadow: none;
+}
+.font[aria-checked='true'] {
+  background: var(--accent-soft);
 }
 /* Обои и темы выбирают по картинке, заливка бы её закрыла: здесь остаётся тонкое кольцо. */
 .tile .thumb {

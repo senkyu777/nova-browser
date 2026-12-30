@@ -181,8 +181,8 @@ export function siteThemes(page: Page): HTMLElement {
 export function homePage(): HTMLElement {
   return section(
     'Главная страница',
-    h('p', {}, 'Звёздное небо, цвет темы, готовая картинка или своё фото.'),
-    button('Настроить фон', () => void call('customize')),
+    h('p', {}, 'Своя надпись вместо «Nova» и её шрифт, звёздное небо, цвет темы, готовая картинка или своё фото.'),
+    button('Настроить главную', () => void call('customize')),
   );
 }
 

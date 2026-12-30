@@ -1173,7 +1173,8 @@ body {
   right: 0;
   top: calc(90px + (100% - 96px) * 0.5 - 154px);
   height: 104px;
-  font: 600 92px/104px var(--font-display);
+  font: var(--title-weight, 600) calc(92px * var(--title-fit, 1)) / 104px var(--title-font, var(--font-display));
+  white-space: nowrap;
   letter-spacing: -0.02em;
   text-align: center;
 }

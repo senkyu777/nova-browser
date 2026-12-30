@@ -1,3 +1,4 @@
+import { TITLE, TITLE_FONTS, TITLE_LENGTH, type HomeTitle, type TitleFont } from '../../shared/title';
 import { LIMITS, PRESETS, SKY, hasPicture, pictureUrl, type Background } from '../../shared/background';
 import { $, h, icon, slider, toggle } from '../shared/dom';
 import { still } from '../shared/motion';
@@ -26,11 +27,16 @@ export class Customize {
   private readonly panel = $('#customize-panel');
   private readonly file = h('input', { type: 'file', accept: 'image/*', hidden: true });
   private now: Background = { ...SKY };
+  private title: HomeTitle = { ...TITLE };
+  private saving = 0;
   private problem = '';
   private busy = false;
   private leaving = 0;
 
-  constructor(private readonly preview: (b: Background) => void) {
+  constructor(
+    private readonly preview: (b: Background) => void,
+    private readonly previewTitle: (t: HomeTitle) => void,
+  ) {
     document.body.append(this.file);
     this.button.addEventListener('click', () => (this.shown ? this.close() : this.open()));
     this.file.addEventListener('change', () => void this.take());
@@ -44,9 +50,11 @@ export class Customize {
     asked();
   }
 
-  update(b: Background): void {
-    const same = JSON.stringify(b) === JSON.stringify(this.now);
+  update(b: Background, title: HomeTitle): void {
+    const same = JSON.stringify([b, title.font]) === JSON.stringify([this.now, this.title.font]);
     this.now = { ...b };
+    // Пока надпись набирают, она новее сохранённой.
+    if (!this.saving) this.title = { ...title };
     if (!same && !this.panel.hidden) this.render();
   }
 
@@ -123,6 +131,49 @@ export class Customize {
     );
   }
 
+  private setTitle(patch: Partial<HomeTitle>): void {
+    this.title = { ...this.title, ...patch };
+    this.previewTitle(this.title);
+    clearTimeout(this.saving);
+    this.saving = window.setTimeout(() => {
+      void call('homeTitle', this.title).finally(() => (this.saving = 0));
+    }, 250);
+  }
+
+  private titlePart(): HTMLElement[] {
+    const text = h('input', { class: 'field', value: this.title.text, placeholder: 'Nova', maxlength: TITLE_LENGTH, spellcheck: 'false', 'aria-label': 'Текст надписи' });
+    text.addEventListener('input', () => this.setTitle({ text: text.value }));
+    return [
+      h('h3', {}, 'Надпись'),
+      text,
+      h(
+        'div',
+        { class: 'fonts', role: 'radiogroup', 'aria-label': 'Шрифт надписи' },
+        ...(Object.keys(TITLE_FONTS) as TitleFont[]).map((id) => {
+          const { name, family, weight } = TITLE_FONTS[id];
+          const el = h(
+            'button',
+            {
+              class: 'font',
+              type: 'button',
+              role: 'radio',
+              'aria-checked': String(this.title.font === id),
+              onclick: () => {
+                this.setTitle({ font: id });
+                this.render();
+              },
+            },
+            name,
+          );
+          if (family) el.style.fontFamily = `'${family}', var(--font)`;
+          el.style.fontWeight = String(weight);
+          return el;
+        }),
+      ),
+      h('h3', {}, 'Фон'),
+    ];
+  }
+
   private range(label: string, key: keyof typeof LIMITS, unit: string): HTMLElement {
     const [min, max] = LIMITS[key];
     return slider(
@@ -145,9 +196,10 @@ export class Customize {
       h(
         'div',
         { class: 'panel-head' },
-        h('h2', {}, 'Фон главной страницы'),
+        h('h2', {}, 'Главная страница'),
         h('button', { class: 'round', type: 'button', 'aria-label': 'Закрыть', title: 'Закрыть', onclick: () => this.close() }, icon('close')),
       ),
+      ...this.titlePart(),
       h(
         'div',
         { class: 'tiles', role: 'radiogroup', 'aria-label': 'Фон' },

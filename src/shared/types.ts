@@ -2,6 +2,7 @@
 import type { Background } from './background';
 import type { Glass } from './glass';
 import type { StyleName } from './styles';
+import type { HomeTitle } from './title';
 import type { VisualizerSettings } from './visualizer';
 import type { Theme } from './theme';
 
@@ -62,6 +63,8 @@ export interface Settings {
   glass: Glass;
   /** Фон главной страницы. */
   background: Background;
+  /** Надпись на главной странице и её шрифт. */
+  title: HomeTitle;
   /** Какую тему просить у сайтов. */
   siteTheme: SiteTheme;
   /** Затемнять сайты, у которых нет тёмной темы. */
@@ -724,6 +727,8 @@ export interface PagePrefs {
   engine: string;
   proxyReady: boolean;
   background: Background;
+  /** Надпись на главной странице и её шрифт. */
+  title: HomeTitle;
   tiles: boolean;
   /** Сверху ещё идёт заставка: главная страница появится вслед за ней. */
   splash: boolean;
