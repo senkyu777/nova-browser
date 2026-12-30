@@ -31,8 +31,9 @@ let view: SettingsView;
 
 type Section = [id: string, title: string, content: () => Child[]];
 
-/** Разделы настроек. Открытый раздел хранится в адресе: nova://settings/#tabs */
+/** Разделы настроек. Открытый раздел хранится в адресе: nova://settings/#tabs. Без него открывается первый. */
 const PAGES: Section[] = [
+  ['account', 'Аккаунт', () => [...account(page), part('passwords', 'Пароли'), ...passwords(page)]],
   ['general', 'Основные', () => [searchEngine(), homeUrl(), downloads(), divider('Дополнительно для поиска'), novaSearch(), ownEngines(), searchHistory(), part('import', 'Перенос из другого браузера'), ...importing(page)]],
   ['look', 'Внешний вид', () => blocks(themes(page), [...styles(page), siteThemes(page), homePage()], [effects()])],
   ['tabs', 'Вкладки', () => tabs()],
@@ -40,7 +41,6 @@ const PAGES: Section[] = [
   ['protection', 'Приватность', () => [protection(), adblock(), safeBrowsing(), exceptions(), permissions(), part('data', 'Данные'), ...data()]],
   ['proxy', 'VPN и Tor', () => proxy(page)],
   ['extensions', 'Расширения', () => extensions(page)],
-  ['account', 'Аккаунт', () => [...account(page), part('passwords', 'Пароли'), ...passwords(page)]],
   ['about', 'О Nova', () => about(page)],
 ];
 /** Прежние разделы теперь части других: их адреса продолжают работать. */
