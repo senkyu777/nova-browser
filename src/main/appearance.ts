@@ -25,7 +25,6 @@ export interface NativeLook {
   bg: string;
   splash: string;
   symbol: string;
-  radius: number;
   /** Доля цвета темы поверх размытого рабочего стола, 0: окно непрозрачное. */
   acrylic: number;
   /** Меню стеклянные, под них нужен снимок страницы. */
@@ -88,14 +87,12 @@ export class Appearance extends EventEmitter<{ change: [] }> {
   native(): NativeLook {
     const c = colorsOf(this.theme.palette);
     const { style, glass } = this.settings.data;
-    const { radius, acrylic } = STYLES[style];
     // Без «Эффектов прозрачности» Windows вместо рабочего стола красит окно серым, поэтому тогда оно в цвете темы.
-    const desktop = acrylic && !nativeTheme.prefersReducedTransparency;
+    const desktop = STYLES[style].acrylic && !nativeTheme.prefersReducedTransparency;
     return {
       bg: c.bg,
       splash: nightOf(this.theme.palette).bg,
       symbol: c.text2,
-      radius,
       acrylic: desktop ? this.tint(glassOf(this.theme.palette, glass).window) : 0,
       glass: this.clear,
       lights: style === 'glass',

@@ -9,10 +9,11 @@ import type { Tab, TabManager } from './tabs';
 const TABS_HEIGHT = 42;
 const PANEL_HEIGHT = 90;
 const BAR_HEIGHT = 44;
-const MARGIN = 6;
 /** Полоска вместо панели в режиме фокуса. */
 const FOCUS_HEIGHT = 36;
 const SIDE_WIDTH = 300;
+/** Боковую панель от страницы отделяет только тонкая линия. */
+const SIDE_LINE = 1;
 const GAP = 8;
 /** Сколько раз за минуту поднимать упавшую часть интерфейса. */
 const REVIVE_LIMIT = 3;
@@ -109,6 +110,8 @@ export class BrowserWindowShell {
     this.panel.webContents.on('will-navigate', (e) => e.preventDefault());
     this.panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
+    // Развёрнутому окну Windows добавляет пару пикселей уже после «maximize», без события окна.
+    this.win.contentView.on('bounds-changed', () => this.layout());
     for (const event of ['resize', 'maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen'] as const) {
       this.win.on(event as 'resize', () => this.layout());
     }
@@ -350,8 +353,9 @@ export class BrowserWindowShell {
   private area(): Electron.Rectangle {
     const { width, height } = this.win.getContentBounds();
     if (this.full) return { x: 0, y: 0, width, height };
-    const x = MARGIN + (this.sideShown ? SIDE_WIDTH + GAP : 0);
-    return { x, y: this.top, width: Math.max(0, width - x - MARGIN), height: Math.max(0, height - this.top - MARGIN) };
+    // Страница идёт от края до края окна. Тянуть окно это не мешает: его края Windows ловит снаружи.
+    const x = this.sideShown ? SIDE_WIDTH + SIDE_LINE : 0;
+    return { x, y: this.top, width: Math.max(0, width - x), height: Math.max(0, height - this.top) };
   }
 
   layout(): void {
@@ -362,12 +366,10 @@ export class BrowserWindowShell {
     this.panel.setVisible(!full || tall);
     this.panel.setBounds({ x: 0, y: 0, width, height: tall ? height : Math.min(top, height) });
 
-    const radius = full ? 0 : this.look.radius;
     const area = this.area();
     if (this.side) {
       this.side.setVisible(this.sideShown);
-      this.side.setBorderRadius(radius);
-      this.side.setBounds({ x: MARGIN, y: top, width: SIDE_WIDTH, height: area.height });
+      this.side.setBounds({ x: 0, y: top, width: SIDE_WIDTH, height: area.height });
     }
 
     // Видео на весь экран занимает его целиком, даже если экран разделён.
@@ -376,10 +378,7 @@ export class BrowserWindowShell {
     const first = right ? Math.round((area.width - GAP) * (this.tabs.split?.ratio ?? 0.5)) : area.width;
     if (left) left.view.setBounds({ ...area, width: first });
     if (right) right.view.setBounds({ ...area, x: area.x + first + GAP, width: Math.max(0, area.width - first - GAP) });
-    for (const t of tabs) {
-      t.view.setBorderRadius(radius);
-      t.view.setVisible(true);
-    }
+    for (const t of tabs) t.view.setVisible(true);
     // Прежние страницы прячем последними, чтобы не мелькал фон окна.
     for (const t of this.onScreen) if (!tabs.includes(t)) t.view.setVisible(false);
     this.onScreen = tabs;
