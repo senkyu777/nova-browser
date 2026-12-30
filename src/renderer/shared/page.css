@@ -795,3 +795,35 @@ details > * + * {
   height: 6px;
   margin: 6px 0 14px;
 }
+
+/* Образец вкладки в настройках визуализера. */
+.viz-preview {
+  display: flex;
+  justify-content: center;
+  margin: 18px 0 4px;
+  padding: 26px;
+  border-radius: calc(14px * var(--round));
+  background: var(--surface-2);
+}
+.viz-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 240px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: calc(11px * var(--round));
+  background: linear-gradient(180deg, var(--tab-top), var(--tab-bottom));
+  color: var(--text);
+  font-size: 13px;
+}
+.viz-tab canvas {
+  position: absolute;
+  inset: -6px -4px -2px;
+  width: calc(100% + 8px);
+  height: calc(100% + 8px);
+  opacity: var(--bright, 1);
+}
+.viz-tab span {
+  position: relative;
+}

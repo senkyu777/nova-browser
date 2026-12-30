@@ -1,19 +1,35 @@
+export const VISUALIZER_STYLES = ['wave', 'bars', 'pulse', 'particles', 'rainbow', 'bottom', 'classic'] as const;
+export type VisualizerStyle = (typeof VISUALIZER_STYLES)[number];
+
+export const VISUALIZER_LABELS: Record<VisualizerStyle, { title: string; hint: string }> = {
+  wave: { title: 'Волна', hint: 'Линия бежит по контуру вкладки' },
+  bars: { title: 'Столбики', hint: 'Стоят вокруг вкладки' },
+  pulse: { title: 'Неоновый пульс', hint: 'Контур вспыхивает на ударах' },
+  particles: { title: 'Частицы', hint: 'Искры летят по контуру' },
+  rainbow: { title: 'Радуга', hint: 'Цвета бегут по кругу' },
+  bottom: { title: 'Свечение снизу', hint: 'Мягкий свет под названием' },
+  classic: { title: 'Полосы снизу', hint: 'Как в прошлых версиях' },
+};
+
 export interface VisualizerSettings {
   on: boolean;
+  style: VisualizerStyle;
   /** Цвет темы, радуга или свой цвет #rrggbb. */
   color: string;
-  /** Высота самых высоких полос, пиксели. */
+  /** Проценты. */
+  brightness: number;
+  /** Насколько далеко рисунок отходит от края вкладки, пиксели. */
   height: number;
   /** Чувствительность, проценты. */
   power: number;
 }
 
-export const VISUALIZER: VisualizerSettings = { on: true, color: 'theme', height: 18, power: 100 };
-export const VISUALIZER_LIMITS = { height: [6, 32], power: [30, 200] } as const;
+export const VISUALIZER: VisualizerSettings = { on: true, style: 'wave', color: 'theme', brightness: 90, height: 18, power: 100 };
+export const VISUALIZER_LIMITS = { brightness: [20, 100], height: [6, 32], power: [30, 200] } as const;
 
 export function cleanVisualizer(raw: unknown): VisualizerSettings {
   const v = (typeof raw === 'object' && raw !== null ? raw : {}) as Partial<Record<keyof VisualizerSettings, unknown>>;
-  const pick = (k: 'height' | 'power'): number => {
+  const pick = (k: keyof typeof VISUALIZER_LIMITS): number => {
     const [min, max] = VISUALIZER_LIMITS[k];
     const n = v[k];
     return typeof n === 'number' && Number.isFinite(n) ? Math.round(Math.max(min, Math.min(max, n))) : VISUALIZER[k];
@@ -21,7 +37,9 @@ export function cleanVisualizer(raw: unknown): VisualizerSettings {
   const color = String(v.color ?? '').toLowerCase();
   return {
     on: typeof v.on === 'boolean' ? v.on : VISUALIZER.on,
+    style: VISUALIZER_STYLES.find((s) => s === v.style) ?? VISUALIZER.style,
     color: color === 'rainbow' || /^#[0-9a-f]{6}$/.test(color) ? color : VISUALIZER.color,
+    brightness: pick('brightness'),
     height: pick('height'),
     power: pick('power'),
   };

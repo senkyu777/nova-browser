@@ -164,11 +164,7 @@ body:has(> #top > #sections) {
   bottom: 1px;
   height: 3px;
 }
-/* Вкладка стала капсулой: полосы и линия группы не заходят на её края. */
-.tab .viz {
-  left: 9px;
-  width: calc(100% - 18px);
-}
+/* Вкладка стала капсулой: линия группы не заходит на её края. */
 .tab.grouped .body::after {
   left: 17px;
   right: 17px;
