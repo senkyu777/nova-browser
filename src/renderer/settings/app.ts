@@ -330,7 +330,7 @@ const update = async (patch: object, key: 'home' | null = null): Promise<void> =
 };
 
 const flag = (
-  key: 'searchHints' | 'animations' | 'splash' | 'ownMotion' | 'restoreTabs' | 'tiles' | 'askDownloadPath' | 'saveSearches',
+  key: 'searchHints' | 'googleHints' | 'animations' | 'splash' | 'ownMotion' | 'restoreTabs' | 'tiles' | 'askDownloadPath' | 'saveSearches',
   title: string,
   hint: string,
 ): HTMLElement => row(title, hint, toggle(view.settings[key], title, (on) => void update({ [key]: on })));
@@ -428,7 +428,9 @@ function searchEngine(): HTMLElement {
   engine.addEventListener('change', () => void update({ searchEngine: engine.value }));
   return section(
     'Поисковая система',
-    h('div', { class: 'group' }, row('Искать через', 'Адресная строка, главная страница и меню выделенного текста.', engine)),
+    h('div', { class: 'group' }, row('Искать через', 'Адресная строка, главная страница и меню выделенного текста.', engine),
+      s.searchEngine === 'google' &&
+        flag('googleHints', 'Подсказки от Google', 'Пока вы печатаете, набранный текст уходит в Google, без cookie и вашего аккаунта. Адреса сайтов не отправляются. Во вкладках с Tor, VPN и прокси подсказок нет.')),
   );
 }
 

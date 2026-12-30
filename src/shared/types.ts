@@ -54,6 +54,8 @@ export interface Settings {
   spareEngine: string;
   /** Спрашивать у сервера SearXNG подсказки во время набора. */
   searchHints: boolean;
+  /** Спрашивать подсказки запросов у Google. По умолчанию выключено: ему уходит набранный текст. */
+  googleHints: boolean;
   saveSearches: boolean;
   /** id готовой или своей темы. */
   theme: string;

@@ -16,6 +16,7 @@ import { introduce } from './identity';
 import { Importer } from './import';
 import { installIpc } from './ipc';
 import { BookmarkStore, HistoryStore, SearchStore, TopSites } from './library';
+import { GoogleHints } from './google-hints';
 import { Links, bare } from './links';
 import { join } from 'node:path';
 import { domainToUnicode } from 'node:url';
@@ -65,6 +66,7 @@ export class Browser {
   readonly bookmarks = new BookmarkStore();
   readonly searches = new SearchStore();
   readonly topSites = new TopSites(this.history);
+  private readonly googleHints = new GoogleHints(this.service);
   readonly links = new Links(this.history, this.bookmarks, this.topSites);
   readonly safeBrowsing = new SafeBrowsing(this.service, new DangerLists(this.settings, this.service));
   readonly adblock = new Adblock(this.settings, this.service);
@@ -426,21 +428,38 @@ export class Browser {
     return [...(first.length ? [...first, ...links, search] : [search, ...links]), ...recent.slice(0, 3)].slice(0, 9);
   }
 
-  /** Список suggest() вместе с подсказками сервера SearXNG. Пусто: добавить нечего. */
+  /** Подсказки запросов: сервер SearXNG или Google, если человек это включил. */
+  private async phrases(text: string): Promise<string[]> {
+    const { searchEngine, searchHints, googleHints } = this.settings.data;
+    if (searchEngine === NOVA_SEARCH) return searchHints ? this.novaSearch.hints(text) : [];
+    if (searchEngine !== 'google' || !googleHints) return [];
+    // Эти запросы идут напрямую. Если поиск из этой вкладки ушёл бы через Tor, VPN или прокси, набранное наружу не отдаём.
+    const { active } = this.tabs;
+    if (!active) return [];
+    const url = searchUrl(text, this.settings.data);
+    // uses() знает про режим «Всегда», а выбранный выход мог ещё не подключиться.
+    const chosen = active.route !== 'auto' && active.route !== 'off';
+    if (chosen || this.proxy.uses(active, url) || this.tabs.routes(active, url, '')) return [];
+    return this.googleHints.ask(text);
+  }
+
+  /** Список suggest() вместе с подсказками запросов. Пусто: добавить нечего. */
   async hints(query: string, complete = false): Promise<Suggestion[]> {
     const text = query.trim();
-    const { searchEngine, searchHints } = this.settings.data;
-    // Адреса серверу не отправляем: в них бывает личное.
-    if (text.length < 2 || !searchHints || searchEngine !== NOVA_SEARCH || toUrl(text)) return [];
-    const phrases = await this.novaSearch.hints(text);
+    // Адреса и почту не отправляем: в них бывает личное.
+    if (text.length < 2 || toUrl(text) || /:\/|[@/\\]|^www\./i.test(text)) return [];
+    const phrases = await this.phrases(text);
     if (!phrases.length) return [];
     const base = this.suggest(text, complete);
     const known = new Set(base.map((s) => s.title.toLowerCase()).concat(text.toLowerCase()));
     const fresh = phrases
       .filter((p) => !known.has(p.toLowerCase()))
       .map((p): Suggestion => ({ type: 'search', title: p, value: `?${p}` }));
-    const at = base.findLastIndex((s) => s.type === 'search' || s.type === 'recent') + 1;
-    return [...base.slice(0, at), ...fresh.slice(0, 6), ...base.slice(at)].slice(0, 10);
+    // Место под подсказки: прежних строк остаётся меньше, а порядок у них тот же.
+    let [links, recent] = [0, 0];
+    const kept = base.filter((s) => (s.type === 'recent' ? ++recent <= 2 : s.type === 'history' || s.type === 'bookmark' ? ++links <= 3 : true));
+    const at = kept.findIndex((s) => s.type === 'search') + 1;
+    return [...kept.slice(0, at), ...fresh.slice(0, 5), ...kept.slice(at)].slice(0, 10);
   }
 
   async clearData(what: string): Promise<void> {
