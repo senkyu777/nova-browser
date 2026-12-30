@@ -40,6 +40,8 @@ export class Contour {
   private energy = 0;
   private beat = 0;
   private phase = 0;
+  /** Вкладка внизу переходит в панель (стиль Glass): линии там не проводим. */
+  private open = false;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!;
@@ -61,6 +63,7 @@ export class Contour {
       canvas.height = h;
     }
     const round = Number.parseFloat(getComputedStyle(canvas.parentElement!).borderTopLeftRadius) || 0;
+    this.open = getComputedStyle(canvas).getPropertyValue('--viz-open').trim() === '1';
     this.trace(Math.min(round, this.height / 2, this.width / 2));
     this.shade = this.mask();
 
@@ -89,19 +92,31 @@ export class Contour {
       }
     };
     const [x1, y1, mid] = [x0 + w, y0 + h, x0 + w / 2];
-    line(mid, y1, x0 + r, y1, 0, -1);
-    corner(x0 + r, y1 - r, Math.PI / 2);
-    line(x0, y1 - r, x0, y0 + r, 1, 0);
+    const { open } = this;
+    const foot = open ? this.canvas.clientHeight : y1 - r;
+    if (!open) {
+      line(mid, y1, x0 + r, y1, 0, -1);
+      corner(x0 + r, y1 - r, Math.PI / 2);
+    }
+    line(x0, foot, x0, y0 + r, 1, 0);
     corner(x0 + r, y0 + r, Math.PI);
     line(x0 + r, y0, x1 - r, y0, 0, 1);
     corner(x1 - r, y0 + r, -Math.PI / 2);
-    line(x1, y0 + r, x1, y1 - r, -1, 0);
-    corner(x1 - r, y1 - r, 0);
-    line(x1 - r, y1, mid, y1, 0, -1);
+    line(x1, y0 + r, x1, foot, -1, 0);
+    if (!open) {
+      corner(x1 - r, y1 - r, 0);
+      line(x1 - r, y1, mid, y1, 0, -1);
+    }
     this.points = Float32Array.from(out);
     this.count = out.length / 4;
     this.outline = new Path2D();
-    this.outline.roundRect(x0 + 1, y0 + 1, w - 2, h - 2, Math.max(0, r - 1));
+    const inner = Math.max(0, r - 1);
+    if (open) {
+      this.outline.moveTo(x0 + 1, foot);
+      this.outline.arcTo(x0 + 1, y0 + 1, x0 + 1 + inner, y0 + 1, inner);
+      this.outline.arcTo(x1 - 1, y0 + 1, x1 - 1, y0 + 1 + inner, inner);
+      this.outline.lineTo(x1 - 1, foot);
+    } else this.outline.roundRect(x0 + 1, y0 + 1, w - 2, h - 2, inner);
   }
 
   /** Пятно с мягким краем там, где название и кнопки. */
@@ -160,7 +175,19 @@ export class Contour {
     ctx.shadowBlur = 0;
     ctx.globalCompositeOperation = 'destination-out';
     ctx.drawImage(this.shade!, 0, 0);
+    if (this.open && settings.style !== 'bottom') this.melt();
     ctx.globalCompositeOperation = 'source-over';
+  }
+
+  /** Рисунок растворяется к низу вкладки, где начинается панель. */
+  private melt(): void {
+    const { ctx, canvas, dpr } = this;
+    const from = canvas.height - 17 * dpr;
+    const fade = ctx.createLinearGradient(0, from, 0, canvas.height - 6 * dpr);
+    fade.addColorStop(0, 'transparent');
+    fade.addColorStop(1, '#000');
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, from, canvas.width, canvas.height - from);
   }
 
   /** Контур, который звук вдавливает внутрь, а волна несёт от басов к высоким. */
@@ -175,7 +202,7 @@ export class Contour {
       if (i) path.lineTo(x, y);
       else path.moveTo(x, y);
     }
-    path.closePath();
+    if (!this.open) path.closePath();
     return path;
   }
 
@@ -247,7 +274,10 @@ export class Contour {
         sparks.splice(n, 1);
         continue;
       }
-      s.at = (s.at + s.speed * (0.4 + 1.6 * energy) * dt + count) % count;
+      const at = s.at + s.speed * (0.4 + 1.6 * energy) * dt;
+      // У открытого контура концы далеко друг от друга: искра гаснет, а не перескакивает.
+      if (this.open && (at < 0 || at >= count)) s.life = 0;
+      s.at = (at + count) % count;
       s.depth += s.drift * dt * 0.9;
       const i = Math.floor(s.at) % count;
       const x = points[i * 4]! + points[i * 4 + 2]! * s.depth;
@@ -280,6 +310,7 @@ export class Contour {
   private bottom(levels: ArrayLike<number>, reach: number): void {
     const { ctx, width, height } = this;
     const floor = ROOM.top + height;
+    if (this.open) return this.haze(levels, reach);
     ctx.save();
     ctx.clip(this.outline);
     const path = new Path2D();
@@ -305,6 +336,33 @@ export class Contour {
     ctx.moveTo(ROOM.left + width * 0.12, floor - 1);
     ctx.lineTo(ROOM.left + width * 0.88, floor - 1);
     ctx.stroke();
+  }
+
+  /** То же свечение у вкладки без низа: мягкий свет под названием, который гаснет во все стороны. */
+  private haze(levels: ArrayLike<number>, reach: number): void {
+    const { ctx, width, height, energy, dpr } = this;
+    const middle = ROOM.top + height - 4;
+    const n = 32;
+    const top: [number, number][] = [];
+    const low: [number, number][] = [];
+    for (let i = 0; i <= n; i++) {
+      const way = Math.abs(i / n - 0.5) * 2;
+      const at = way * (BANDS - 2);
+      const k = Math.floor(at);
+      const level = levels[k]! + (levels[k + 1]! - levels[k]!) * (at - k);
+      const x = ROOM.left + 16 + ((width - 32) * i) / n;
+      const thin = Math.sqrt(1 - way * way);
+      top.push([x, middle - (1 + level * reach * 1.7) * thin]);
+      low.unshift([x, middle + (0.5 + level * 1.5) * thin]);
+    }
+    const path = new Path2D();
+    [...top, ...low].forEach(([x, y], i) => (i ? path.lineTo(x, y) : path.moveTo(x, y)));
+    path.closePath();
+    ctx.filter = `blur(${2.5 * dpr}px)`;
+    ctx.globalAlpha = 0.55 + 0.45 * energy;
+    ctx.fill(path);
+    ctx.fill(path);
+    ctx.filter = 'none';
   }
 
   /** Середина: басы, к краям частоты растут. */

@@ -26,6 +26,7 @@
 dialog,
 #customize-panel,
 #customize,
+#music,
 #recent {
   background: var(--pane);
   backdrop-filter: var(--glass-filter);
@@ -209,6 +210,10 @@ body:has(> #top > #sections) {
 .tab.playing .active::after {
   left: 100%;
   background: radial-gradient(circle at 100% 0, transparent 11.5px, var(--lens) 12px);
+}
+/* Низа у выбранной вкладки нет: рисунок музыки там растворяется. */
+.tab[aria-selected='true']:not(.dragging) .viz {
+  --viz-open: 1;
 }
 /* Пока вкладку тянут, она отрывается от полосы и снова становится капсулой. */
 .tab.dragging .active {
