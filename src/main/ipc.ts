@@ -130,7 +130,7 @@ export function installIpc(b: Browser): void {
       tab.popup = null;
       if (action === 'open' || action === 'always') {
         if (action === 'always') b.settings.setException(site, 'popups', true);
-        if (/^https?:/.test(url)) b.tabs.create({ url, index: b.tabs.list.indexOf(tab) + 1 });
+        if (/^https?:/.test(url)) b.tabs.create({ url, index: b.tabs.list.indexOf(tab) + 1, route: b.tabs.passed(tab) });
       }
       b.touch();
     },
@@ -167,6 +167,7 @@ export function installIpc(b: Browser): void {
       if (b.tabs.active) b.proxy.look(b.tabs.active);
     },
     clearSite: () => (b.tabs.active ? b.clearSite(b.tabs.active) : undefined),
+    vpnServer: (id) => b.proxy.pickVpn(str(id)),
     torRenew: () => {
       if (b.tabs.active) b.proxy.renewTor(b.tabs.active);
     },
@@ -222,6 +223,7 @@ export function installIpc(b: Browser): void {
     update: b.updates.view(),
     drm: b.drm.view(),
     tor: b.tor(),
+    vpn: b.proxy.vpnView(),
   });
 
   const common: Record<string, Handler> = {
@@ -229,7 +231,7 @@ export function installIpc(b: Browser): void {
   };
   const open = (tab: Tab, url: string, newTab: boolean): void => {
     if (!/^https?:/i.test(str(url))) return;
-    if (newTab) b.tabs.create({ url, index: b.tabs.list.indexOf(tab) + 1, background: true });
+    if (newTab) b.tabs.create({ url, index: b.tabs.list.indexOf(tab) + 1, background: true, route: b.tabs.passed(tab) });
     else b.tabs.load(tab, url);
   };
 
@@ -369,6 +371,17 @@ export function installIpc(b: Browser): void {
           typeof password === 'string' ? password : null,
         );
       },
+      vpnImport: async () => {
+        const { filePaths } = await dialog.showOpenDialog(b.shell.win, {
+          properties: ['openFile', 'multiSelections'],
+          title: 'Файлы WireGuard из кабинета Proton',
+          filters: [{ name: 'WireGuard', extensions: ['conf'] }],
+        });
+        return filePaths.length ? b.proxy.addVpn(filePaths) : null;
+      },
+      vpnServer: (_t, id: string) => b.proxy.pickVpn(str(id)),
+      vpnRemove: (_t, id: string) => b.proxy.removeVpn(str(id)),
+      vpnTest: () => b.proxy.testVpn(),
       proxyTest: (_t, kind: string) => b.proxy.test(kind === 'warp' ? 'warp' : 'custom'),
       style: (_t, name: string) => b.appearance.setStyle(str(name)),
       customize: () => runCommand(b, 'customize'),
@@ -479,6 +492,8 @@ export function installIpc(b: Browser): void {
       torAccept: () => b.proxy.acceptTor(),
       torRefuse: () => b.proxy.setTor({ on: false }),
       torCancel: (tab) => b.proxy.cancelTor(tab),
+      vpn: () => b.proxy.vpnView(),
+      vpnOff: (tab) => b.proxy.setTab(tab, 'off'),
       back: (tab) => {
         const nav = tab.wc.navigationHistory;
         if (nav.canGoBack()) nav.goBack();

@@ -29,6 +29,7 @@ const sound = (id: number): void => {
 strip.onSound = sound;
 const shield = $('#shield');
 const proxy = $('#proxy');
+const vpn = $('#vpn');
 const proxyName = proxy.appendChild(h('span', { class: 'exit' }));
 const keys = $('#keys');
 const reload = $('#reload');
@@ -78,6 +79,11 @@ proxy.addEventListener('click', () => {
   pops.open('proxy-pop');
   renderProxy(state, proxy, pops);
   void call('proxyLook');
+});
+vpn.addEventListener('click', () => {
+  if (!state) return;
+  if (!state.proxy.vpn.list.length) command('proxy-settings');
+  else void call('proxyTab', state.proxy.vpn.on ? 'off' : 'vpn');
 });
 const puzzle = $('#puzzle');
 puzzle.addEventListener('click', () => {
@@ -213,7 +219,23 @@ function render(s: UiState): void {
   const { exit, waiting, place, broken } = s.proxy;
   const where = place ? countryName(place.country) : '';
   proxy.classList.toggle('via', exit !== '' || waiting >= 0);
-  proxyName.textContent = waiting >= 0 ? `Tor ${waiting}%` : exit ? EXIT_LABELS[exit].short + (place ? ` · ${place.country}` : '') : '';
+  proxyName.textContent = waiting >= 0 ? `Tor ${waiting}%` : exit && exit !== 'vpn' ? EXIT_LABELS[exit].short + (place ? ` · ${place.country}` : '') : '';
+  const { status: link, problem, on: tunnelled, list: servers } = s.proxy.vpn;
+  const down = tunnelled && (link === 'failed' || link === 'lost');
+  vpn.textContent = exit === 'vpn' && place ? `VPN · ${place.country}` : 'VPN';
+  vpn.classList.toggle('on', tunnelled && !down);
+  vpn.classList.toggle('joining', tunnelled && link === 'starting');
+  vpn.classList.toggle('down', down);
+  vpn.setAttribute('aria-pressed', String(tunnelled));
+  vpn.title = !servers.length
+    ? 'VPN не настроен. Нажмите, чтобы добавить файл WireGuard'
+    : !tunnelled
+      ? 'Включить VPN в этой вкладке'
+      : down
+        ? `${problem} Напрямую эта вкладка не выходит. Нажмите, чтобы выключить VPN`
+        : link === 'starting'
+          ? 'Подключаю VPN…'
+          : `VPN включён в этой вкладке${where && exit === 'vpn' ? `. Сайты видят страну: ${where}, адрес ${place!.ip}` : ''}. Нажмите, чтобы выключить`;
   // Одна потерянная картинка бывает у всех сайтов, десяток говорит о связи.
   proxy.classList.toggle('broken', broken.count >= 5);
   proxy.classList.toggle('idle', s.proxy.mode === 'off');

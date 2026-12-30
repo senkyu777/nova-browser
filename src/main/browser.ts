@@ -40,9 +40,10 @@ import { BrowserWindowShell } from './window';
 /** Собирает части браузера вместе и рассылает состояние интерфейсу. */
 export class Browser {
   readonly web = session.defaultSession;
-  /** У вкладок с прокси, WARP и Tor свои cookie и данные сайтов, они сохраняются между запусками. */
+  /** У вкладок с прокси, VPN, WARP и Tor свои cookie и данные сайтов, они сохраняются между запусками. */
   readonly exits: Record<Exit, Session> = {
     custom: session.fromPartition('persist:nova-proxy'),
+    vpn: session.fromPartition('persist:nova-vpn'),
     warp: session.fromPartition('persist:nova-warp'),
     tor: session.fromPartition('persist:nova-tor'),
   };
@@ -148,6 +149,12 @@ export class Browser {
       this.sendPages('tor', 'error');
       this.sendPages('settings', 'settings');
     });
+    this.proxy.vpn.on('change', () => {
+      this.touch();
+      this.sendPages('vpn', 'error');
+      this.sendPages('settings', 'settings');
+    });
+    this.proxy.busy = () => this.downloads.summary().active > 0;
     this.tabs.on('activated', () => this.closeFind());
     this.tabs.on('change', () => this.touch());
     this.settings.on('change', () => {

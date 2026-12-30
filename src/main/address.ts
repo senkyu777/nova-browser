@@ -80,7 +80,8 @@ export const errorPageUrl = (kind: string, url: string, detail = '', tried = '')
   `nova://error/?${new URLSearchParams({ kind, url, detail, ...(tried ? { tried } : {}) })}`;
 
 /** Страница «Подключаюсь через Tor…». */
-export const isTorPage = (url: string): boolean => url.startsWith('nova://error/?kind=tor&');
+/** Страница, на которой вкладка ждёт Tor или VPN. */
+export const isWaitPage = (url: string): boolean => /^nova:\/\/error\/\?kind=(tor|vpn)&/.test(url);
 
 /** Режим чтения хранит адрес статьи так же. */
 export const isReaderPage = (url: string): boolean => url.startsWith('nova://reader/');

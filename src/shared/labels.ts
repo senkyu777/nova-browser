@@ -9,6 +9,7 @@ export const PROXY_LABELS: Record<ProxyMode, { title: string; hint: string }> = 
 /** short: в адресной строке, by: «открыт через …». */
 export const EXIT_LABELS: Record<Exit, { title: string; short: string; by: string }> = {
   custom: { title: 'Свой прокси', short: 'Прокси', by: 'ваш прокси' },
+  vpn: { title: 'VPN (WireGuard)', short: 'VPN', by: 'VPN' },
   warp: { title: 'Cloudflare WARP', short: 'WARP', by: 'WARP' },
   tor: { title: 'Tor', short: 'Tor', by: 'Tor' },
 };

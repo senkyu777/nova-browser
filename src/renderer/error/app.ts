@@ -1,5 +1,5 @@
 import { TOR_WARNING } from '../../shared/labels';
-import type { TorView } from '../../shared/types';
+import type { TorView, VpnView } from '../../shared/types';
 import { $, h, icon, type IconName } from '../shared/dom';
 import { call, onChange, watchPrefs } from '../shared/page';
 
@@ -71,7 +71,7 @@ const CERTS: Record<string, string> = {
   ERR_CERT_REVOKED: 'Сертификат сайта отозван.',
 };
 
-const NAMES: Record<string, string> = { custom: 'ваш прокси', warp: 'WARP', tor: 'Tor' };
+const NAMES: Record<string, string> = { custom: 'ваш прокси', vpn: 'VPN', warp: 'WARP', tor: 'Tor' };
 
 /** Честный отчёт: что пробовали и чем кончилось. */
 function attempts(): string {
@@ -111,6 +111,39 @@ function connecting(): void {
   const load = (): void => void call<TorView>('tor').then(draw);
   onChange((topic) => {
     if (topic === 'tor') load();
+  });
+  load();
+  watchPrefs();
+}
+
+/** Страница ожидания VPN. Пока связи нет, адрес не открывается и напрямую не уходит. */
+function joining(): void {
+  const root = $('#root');
+  root.className = 'warning';
+  const title = h('h1', {});
+  const text = h('p', { role: 'status' });
+  const bar = h('progress', { 'aria-label': 'Подключение к VPN' });
+  const actions = h('div', { class: 'actions' });
+  root.append(icon('shield'), title, text, bar, actions);
+  const draw = (v: VpnView): void => {
+    const bad = v.status === 'failed' || v.status === 'lost' || !v.installed;
+    const name = v.list.find((s) => s.id === v.active)?.name;
+    document.title = title.textContent = bad ? 'VPN не подключён' : 'Подключаю VPN…';
+    bar.hidden = v.status === 'failed' || !v.installed;
+    text.replaceChildren(
+      ...(bad ? [`${v.problem || 'В этой сборке нет программы wireproxy.'} `] : []),
+      site(),
+      bad ? ' не открыт: без VPN эта вкладка в интернет не выходит.' : ` откроется через ${name ?? 'VPN'}, как только будет связь.`,
+    );
+    actions.replaceChildren(
+      ...(v.status === 'failed' ? [button('Попробовать снова', 'retry', true)] : []),
+      button('Открыть без VPN', 'vpnOff'),
+      ...(bad ? [button('Настройки VPN', 'proxySettings')] : []),
+    );
+  };
+  const load = (): void => void call<VpnView>('vpn').then(draw);
+  onChange((topic) => {
+    if (topic === 'vpn') load();
   });
   load();
   watchPrefs();
@@ -175,6 +208,14 @@ function content(): { icon: IconName; title: string; body: (Node | string)[]; ac
       actions: [button('Загрузить снова', 'retry', true)],
     };
   }
+  if (proxyError && tried.includes('vpn')) {
+    return {
+      icon: 'globe',
+      title: 'Сайт не открылся через VPN',
+      body: ['VPN подключён, но ', site(), ' через него не ответил. Проверьте адрес или выберите другой сервер VPN. Напрямую Nova его не открывала.'],
+      actions: [button('Попробовать снова', 'retry', true), button('Вернуться назад', 'back')],
+    };
+  }
   if (proxyError && !tried.includes('tor')) {
     return {
       icon: 'globe',
@@ -192,6 +233,7 @@ function content(): { icon: IconName; title: string; body: (Node | string)[]; ac
 }
 
 if (kind === 'tor') connecting();
+else if (kind === 'vpn') joining();
 else show();
 
 function show(): void {

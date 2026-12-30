@@ -241,6 +241,11 @@ export class TabManager extends EventEmitter<TabEvents> {
     return this.settings.data.homeUrl || HOME;
   }
 
+  /** Ссылка из вкладки с VPN открывается тоже через VPN, а не напрямую. */
+  passed(tab: Tab): ProxyRoute {
+    return tab.route === 'vpn' ? 'vpn' : 'auto';
+  }
+
   // ---------- Открытие, закрытие, порядок ----------
 
   private newView(exit: Exit | '', adopt?: WebContents): WebContentsView {
@@ -296,7 +301,7 @@ export class TabManager extends EventEmitter<TabEvents> {
       tab.asleep = { entries: o.closed.entries, active: o.closed.active };
       tab.title = o.closed.entries[o.closed.active]?.title || tab.title;
     } else if (o.closed && this.gate(tab, exit, start)) {
-      // Tor ещё подключается: страница откроется, когда он будет готов.
+      // Tor или VPN ещё подключается: страница откроется, когда он будет готов.
     } else if (o.closed) {
       void tab.wc.navigationHistory
         .restore({ entries: o.closed.entries, index: o.closed.active })
@@ -509,7 +514,7 @@ export class TabManager extends EventEmitter<TabEvents> {
     const { active } = this;
     if (!active || id === active.id) return;
     const index = this.list.indexOf(active) + 1;
-    const other = this.byId(id) ?? this.create({ index, group: active.group, background: true, ...(url ? { url } : {}) });
+    const other = this.byId(id) ?? this.create({ index, group: active.group, background: true, ...(url ? { url, route: this.passed(active) } : {}) });
     this.split = { left: active.id, right: other.id, ratio: 0.5 };
     this.activate(other.id);
   }
@@ -906,9 +911,10 @@ export class TabManager extends EventEmitter<TabEvents> {
       tab.gestureAt = 0;
       const place = { index: this.list.indexOf(tab) + 1, group: tab.group, background: disposition === 'background-tab' };
       // Новой вкладке нужен другой путь: открываем её отдельно, без связи с этой страницей.
-      const other = /^https?:/.test(url) && this.routes({ id: 0, exit: tab.exit, route: 'auto' }, url, from) !== tab.exit;
+      const route = this.passed(tab);
+      const other = /^https?:/.test(url) && this.routes({ id: 0, exit: tab.exit, route }, url, from) !== tab.exit;
       if (other && !postBody) {
-        this.create({ ...place, url });
+        this.create({ ...place, url, route });
         return { action: 'deny' };
       }
       return {
@@ -917,7 +923,7 @@ export class TabManager extends EventEmitter<TabEvents> {
         overrideBrowserWindowOptions: { webPreferences: { ...WEB_PREFERENCES, ...(tab.exit ? QUIET : {}) } },
         createWindow: (options) => {
           const adopt = (options as { webContents?: WebContents }).webContents;
-          return this.create({ ...place, ...(adopt ? { adopt, exit: tab.exit } : { url }) }).wc;
+          return this.create({ ...place, route, ...(adopt ? { adopt, exit: tab.exit } : { url }) }).wc;
         },
       };
     });

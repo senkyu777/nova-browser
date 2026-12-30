@@ -35,6 +35,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => app.quit());
   app.on('will-quit', () => {
     browser?.proxy.tor.stop();
+    browser?.proxy.vpn.stop();
     flushStores();
   });
 
@@ -44,7 +45,7 @@ if (!app.requestSingleInstanceLock()) {
     void browser.adblock.load();
     void browser.drm.start();
     // Расширения готовы раньше первой страницы: иначе она откроется без них.
-    for (const exit of browser.proxy.exits) if (exit !== 'tor') await browser.extensions.openExit(exit);
+    for (const exit of browser.proxy.exits) if (exit !== 'tor' && exit !== 'vpn') await browser.extensions.openExit(exit);
     await browser.extensions.start();
 
 

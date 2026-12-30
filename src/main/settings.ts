@@ -48,7 +48,7 @@ const DEFAULTS: Settings = {
   siteTheme: 'browser',
   darkenSites: false,
   darkenExcept: [],
-  proxy: { mode: 'auto', servers: { custom: null, warp: null }, sites: {}, never: [], tor: { on: true, accepted: false, bridges: false } },
+  proxy: { mode: 'auto', servers: { custom: null, warp: null }, sites: {}, never: [], tor: { on: true, accepted: false, bridges: false }, vpn: { list: [], active: '' } },
   homeUrl: '',
   animations: true,
   splash: true,
@@ -132,6 +132,13 @@ function reviveProxy(raw: unknown): ProxySettings {
   }
   if (Array.isArray(raw.never)) out.never = raw.never.filter((x): x is string => typeof x === 'string');
   if (isObject(raw.tor)) for (const k of ['on', 'accepted', 'bridges'] as const) if (typeof raw.tor[k] === 'boolean') out.tor[k] = raw.tor[k];
+  if (isObject(raw.vpn) && Array.isArray(raw.vpn.list)) {
+    out.vpn.list = raw.vpn.list
+      .filter((v): v is Record<string, string> => isObject(v) && ['id', 'name', 'country'].every((k) => typeof v[k] === 'string'))
+      .map((v) => ({ id: v.id!, name: v.name!, country: v.country! }));
+    const { active } = raw.vpn;
+    out.vpn.active = out.vpn.list.find((v) => v.id === active)?.id ?? out.vpn.list[0]?.id ?? '';
+  }
   return out;
 }
 

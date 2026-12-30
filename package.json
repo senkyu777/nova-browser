@@ -11,10 +11,11 @@
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
     "tor": "node scripts/tor.mjs",
+    "wireproxy": "node scripts/wireproxy.mjs",
     "vmp": "node scripts/vmp.cjs",
-    "start": "npm run tor && npm run build && electron .",
-    "dist": "npm run typecheck && npm run tor && npm run build && node scripts/dist.mjs",
-    "release": "npm run typecheck && npm run tor && npm run build && node scripts/dist.mjs --publish"
+    "start": "npm run tor && npm run wireproxy && npm run build && electron .",
+    "dist": "npm run typecheck && npm run tor && npm run wireproxy && npm run build && node scripts/dist.mjs",
+    "release": "npm run typecheck && npm run tor && npm run wireproxy && npm run build && node scripts/dist.mjs --publish"
   },
   "devDependencies": {
     "@ghostery/adblocker-electron": "2.20.3",

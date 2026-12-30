@@ -2,4 +2,6 @@ node_modules/
 dist/
 release/
 vendor/
+# Файлы WireGuard: в них закрытые ключи
+*.conf
 searxng/.env

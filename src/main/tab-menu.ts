@@ -28,6 +28,9 @@ export function tabMenu(b: Browser, id: number): void {
     ...(b.proxy.exits.length && mode !== 'always'
       ? [{ label: tab.exit ? 'Выключить прокси в этой вкладке' : 'Включить прокси в этой вкладке', click: () => void b.proxy.setTab(tab, tab.exit ? 'off' : 'on') }]
       : []),
+    ...(b.settings.data.proxy.vpn.list.length
+      ? [{ label: tab.route === 'vpn' || tab.exit === 'vpn' ? 'Выключить VPN в этой вкладке' : 'Включить VPN в этой вкладке', click: () => void b.proxy.setTab(tab, tab.route === 'vpn' || tab.exit === 'vpn' ? 'off' : 'vpn') }]
+      : []),
     { type: 'separator' },
     { label: 'Добавить в новую группу', click: () => b.sendPanel('edit-group', tabs.newGroup(id)) },
     ...(groups.length

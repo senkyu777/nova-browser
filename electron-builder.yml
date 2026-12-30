@@ -14,6 +14,9 @@ extraFiles:
 extraResources:
   - from: vendor/tor
     to: tor
+  # wireproxy и её лицензия, их скачивает и проверяет scripts/wireproxy.mjs.
+  - from: vendor/wireproxy
+    to: wireproxy
   # Файлы для запуска SearXNG: их сохраняет кнопка в настройках поиска.
   - from: searxng
     to: searxng

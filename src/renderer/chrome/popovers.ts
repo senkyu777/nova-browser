@@ -317,7 +317,7 @@ export function renderSite(state: UiState, anchor: HTMLElement, pops: Popovers, 
 // ---------- Прокси ----------
 
 export function renderProxy(state: UiState, anchor: HTMLElement, pops: Popovers, erasing = false): void {
-  const { mode, exits, exit, waiting, site, route, listed, never, place: seen, looking, wanted, broken } = state.proxy;
+  const { mode, exits, exit, waiting, site, route, listed, never, place: seen, looking, wanted, broken, vpn } = state.proxy;
   const settings = (): void => {
     pops.close();
     command('proxy-settings');
@@ -325,7 +325,7 @@ export function renderProxy(state: UiState, anchor: HTMLElement, pops: Popovers,
   const el = $('#proxy-pop');
   const line = (text: string, control: HTMLElement): HTMLElement => h('div', { class: 'row' }, h('span', { class: 'grow' }, text), control);
   const status = !exits.length
-    ? 'Обход не настроен. Включите Tor или добавьте свой прокси.'
+    ? 'Обход не настроен. Включите Tor, добавьте файл WireGuard или свой прокси.'
     : waiting >= 0
       ? `Подключаюсь через Tor… ${waiting}%`
       : !site
@@ -337,7 +337,7 @@ export function renderProxy(state: UiState, anchor: HTMLElement, pops: Popovers,
   const on = exit !== '' || waiting >= 0 || manual;
   const chosen = waiting >= 0 ? 'tor' : exit || route;
   el.replaceChildren(
-    h('h2', {}, 'Прокси и Tor'),
+    h('h2', {}, 'Прокси, VPN и Tor'),
     h('p', { role: 'status' }, status),
     ...(exit
       ? [
@@ -352,7 +352,22 @@ export function renderProxy(state: UiState, anchor: HTMLElement, pops: Popovers,
       : []),
     ...(exit === 'warp' ? [h('p', { class: 'warn' }, WARP_WARNING)] : []),
     ...(seen && wanted && wanted !== seen.country
-      ? [h('p', { class: 'warn' }, `В настройках у этого прокси указана другая страна: ${countryName(wanted)}.`)]
+      ? [h('p', { class: 'warn' }, exit === 'vpn' ? `По названию файла ожидалась другая страна: ${countryName(wanted)}.` : `В настройках у этого прокси указана другая страна: ${countryName(wanted)}.`)]
+      : []),
+    ...(vpn.on && vpn.problem ? [h('p', { class: 'warn' }, `${vpn.problem} Напрямую эта вкладка не выходит.`)] : []),
+    ...(vpn.on && vpn.list.length > 1
+      ? [
+          h(
+            'label',
+            { class: 'row' },
+            h('span', { class: 'grow' }, 'Сервер VPN'),
+            h(
+              'select',
+              { class: 'field', onchange: (e: Event) => void call('vpnServer', (e.currentTarget as HTMLSelectElement).value) },
+              ...vpn.list.map((v) => h('option', { value: v.id, selected: v.id === vpn.active }, v.name)),
+            ),
+          ),
+        ]
       : []),
     ...(broken.count > 0
       ? [
@@ -413,7 +428,7 @@ export function renderProxy(state: UiState, anchor: HTMLElement, pops: Popovers,
     ...(exit && mode !== 'always' ? [h('p', {}, 'У таких вкладок свои cookie: на сайты в них нужно войти отдельно.')] : []),
     h('hr'),
     ...(site ? siteEraser(state, pops, erasing, (asking) => renderProxy(state, anchor, pops, asking)) : []),
-    h('button', { class: 'row', onclick: settings }, icon('settings'), h('span', { class: 'grow' }, 'Настройки прокси и Tor')),
+    h('button', { class: 'row', onclick: settings }, icon('settings'), h('span', { class: 'grow' }, 'Настройки прокси, VPN и Tor')),
   );
   place(el, anchor);
 }

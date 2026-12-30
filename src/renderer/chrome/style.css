@@ -1391,6 +1391,50 @@ body {
   background: var(--accent);
 }
 
+/* VPN в этой вкладке. */
+#vpn {
+  flex: none;
+  height: 26px;
+  margin: 0 2px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: calc(13px * var(--round));
+  background: none;
+  color: var(--text-3);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.2s, background 0.2s, box-shadow 0.3s;
+}
+#vpn:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+#vpn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+#vpn.on {
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 0 6px var(--accent-glow), 0 0 16px var(--accent-glow);
+}
+#vpn.joining {
+  animation: aura 0.8s ease-in-out infinite alternate;
+}
+#vpn.down {
+  box-shadow: inset 0 0 0 1.5px currentcolor;
+  color: var(--text);
+}
+#proxy-pop select {
+  max-width: 180px;
+  height: 32px;
+}
+
 /* Через что идёт вкладка: прокси, WARP или Tor. */
 #proxy .exit:empty {
   display: none;

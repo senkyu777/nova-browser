@@ -1,10 +1,13 @@
 import { app, net, session, type Session } from 'electron';
+import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { readFile, stat } from 'node:fs/promises';
 import { connect } from 'node:net';
+import { basename } from 'node:path';
 import { getDomain } from 'tldts';
 import { countryName } from '../shared/labels';
-import { EXITS, PROXY_MODES, type Exit, type ExitPlace, type ProxyMode, type ProxyServer, type ProxyState } from '../shared/types';
-import { errorPageUrl, errorTarget, hostOf, isErrorPage, isLocalHost, isSignIn, isTorPage } from './address';
+import { EXITS, PROXY_MODES, type Exit, type ExitPlace, type ProxyMode, type ProxyServer, type ProxyState, type VpnServer, type VpnView } from '../shared/types';
+import { errorPageUrl, errorTarget, hostOf, isErrorPage, isLocalHost, isSignIn, isWaitPage } from './address';
 import { ExitPlaces, readTrace, TRACE_URL } from './exit-place';
 import type { SecretStore } from './secrets';
 import type { LostRequests } from './security/broken-loads';
@@ -12,8 +15,13 @@ import type { SettingsStore } from './settings';
 import { SocksDoor } from './socks-door';
 import { addressOf, type Failure, type Tab, type TabManager } from './tabs';
 import { Tor } from './tor';
+import { Vpn } from './vpn';
+import { readWireGuard, type WireGuard } from './wireguard';
 
 const PASSWORD = 'proxy-password';
+const vpnSecret = (id: string): string => `vpn-${id}`;
+/** Сколько держать VPN, когда им никто не пользуется: в Proton Free одно подключение на аккаунт. */
+const VPN_IDLE_MS = 60_000;
 const TEST_MS = 12_000;
 /** Сколько ждать первого ответа сайта, прежде чем попробовать прокси. */
 const SILENCE_MS = 12_000;
@@ -89,6 +97,10 @@ interface Attempt {
  */
 export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, number]; retry: [number, number] }> {
   readonly tor = new Tor();
+  readonly vpn = new Vpn();
+  /** Идут ли загрузки: пока идут, VPN не выключаем, даже если вкладку закрыли. */
+  busy: () => boolean = () => false;
+  private vpnIdle = 0;
   readonly places = new ExitPlaces(async (from, url) => request(from, url, this.data.servers.custom?.user ?? '', await this.secrets.get(PASSWORD)));
   /** Вход на свой SOCKS5 с паролем. */
   private password = '';
@@ -96,11 +108,13 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
   private doorPort = 0;
   private lostTimer: NodeJS.Timeout | null = null;
   private readonly trying = new Map<number, Attempt>();
-  /** Вкладки, которые ждут подключения к Tor: вкладка -> адрес. */
-  private readonly waiting = new Map<number, string>();
+  /** Вкладки, которые ждут подключения к Tor или VPN. */
+  private readonly waiting = new Map<number, { url: string; exit: 'tor' | 'vpn' }>();
   private readonly timers = new Map<number, NodeJS.Timeout>();
   private readonly authTries = new Map<string, number>();
-  private applied = '';
+  /** Что уже настроено: сессия -> её прокси. */
+  private readonly applied = new Map<string, string>();
+  private doorFor = '';
   private applying: Promise<void> = Promise.resolve();
 
   constructor(
@@ -140,6 +154,9 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
     tabs.gate = (tab, exit, url) => this.gate(tab, exit, url);
     this.tor.on('ready', () => void this.torReady());
     this.tor.on('failed', () => this.torFailed());
+    this.vpn.on('ready', () => void this.vpnReady());
+    this.vpn.on('failed', () => void this.vpnFailed());
+    setInterval(() => this.restVpn(), VPN_IDLE_MS).unref();
 
     app.on('login', (event, _wc, details, auth, callback) => {
       const server = this.data.servers.custom;
@@ -161,7 +178,9 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
   /** Настроенные выходы в том порядке, в котором Nova их пробует. */
   get exits(): Exit[] {
     const { servers, tor } = this.data;
-    return EXITS.filter((e) => (e === 'tor' ? tor.on && this.tor.installed : servers[e] !== null));
+    return EXITS.filter((e) =>
+      e === 'tor' ? tor.on && this.tor.installed : e === 'vpn' ? this.data.vpn.list.length > 0 && this.vpn.installed : servers[e] !== null,
+    );
   }
 
   /** Сервер, через который идут все вкладки в режиме «Всегда». Tor для этого не подходит. */
@@ -183,6 +202,8 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
     const { exits } = this;
     const attempt = this.trying.get(tab.id);
     if (tab.route === 'off') return '';
+    // Человек сам включил VPN: даже если файл удалён, напрямую такая вкладка не идёт.
+    if (tab.route === 'vpn') return 'vpn';
     // В режиме «Всегда» через прокси идёт сама обычная сессия, переносить некуда.
     if (this.always) return tab.route === 'tor' && exits.includes('tor') ? 'tor' : '';
     if (tab.route === 'on') return attempt?.exit ?? exits[0] ?? '';
@@ -192,6 +213,7 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
     if (never.includes(site)) return '';
     if (attempt?.sites.has(site)) return attempt.exit;
     const saved = Object.hasOwn(sites, site) ? sites[site]! : null;
+    if (saved?.manual && saved.exit === 'vpn') return 'vpn';
     if (saved) return saved.exit && exits.includes(saved.exit) ? saved.exit : (exits[0] ?? '');
     if (!tab.exit || !from) return '';
     // Вход через другой сайт не рвём: иначе его cookie остались бы в другой сессии.
@@ -213,15 +235,16 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
       mode,
       exits: this.exits,
       exit: this.uses(tab),
-      waiting: this.waiting.has(tab.id) ? this.tor.percent : -1,
+      waiting: this.waiting.get(tab.id)?.exit === 'tor' ? this.tor.percent : -1,
       site,
       route: tab.route,
       listed: Object.hasOwn(sites, site),
       never: never.includes(site),
       place: this.placeOf(tab),
       looking: this.uses(tab) !== '' && this.places.busy(this.uses(tab) as Exit),
-      wanted: this.uses(tab) === 'custom' ? (this.data.servers.custom?.country ?? '') : '',
+      wanted: this.uses(tab) === 'custom' ? (this.data.servers.custom?.country ?? '') : this.uses(tab) === 'vpn' ? (this.vpnServer?.country ?? '') : '',
       broken: tab.wc.isDestroyed() ? { count: 0, hosts: [] } : this.lost.of(tab.wc.id),
+      vpn: { ...this.vpnView(), on: tab.route === 'vpn' || tab.exit === 'vpn' || this.waiting.get(tab.id)?.exit === 'vpn' },
     };
   }
 
@@ -269,7 +292,8 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
     }
     this.data.servers[server.kind] = server;
     // Пароль мог смениться при том же адресе.
-    this.applied = '';
+    this.applied.clear();
+    this.doorFor = '';
     await Promise.all([this.web.clearAuthCache(), this.sessions[server.kind].clearAuthCache()]);
     await this.changed();
     return this.test(server.kind);
@@ -299,16 +323,21 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
     if (typeof patch.on === 'boolean') tor.on = patch.on;
     if (tor.on) return this.changed();
     this.tor.stop();
-    for (const id of [...this.waiting.keys()]) this.giveUp(id);
+    for (const [id, w] of [...this.waiting]) if (w.exit === 'tor') this.giveUp(id);
     await this.dropped('tor');
   }
 
   /** Решение человека для одной вкладки. auto: снова выбирает Nova. */
   setTab(tab: Tab, route: Tab['route']): string | null {
+    if (route === 'vpn' && !this.exits.includes('vpn')) return 'Сначала добавьте файл WireGuard в настройках';
     if (route !== 'auto' && route !== 'off' && !this.exits.length) return 'Сначала включите Tor или настройте прокси';
     tab.route = route;
     this.trying.delete(tab.id);
-    this.refresh(tab);
+    const waited = this.waiting.get(tab.id);
+    if (waited && route !== waited.exit && this.waits(tab.id)) {
+      this.waiting.delete(tab.id);
+      this.tabs.load(tab, waited.url);
+    } else this.refresh(tab);
     this.emit('change');
     return null;
   }
@@ -404,8 +433,8 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
   private rescue(tab: Tab, url: string, error: string): true | Failure | null {
     this.unwatch(tab);
     const reason = clean(error);
-    // Tor закрылся или ещё не запускался.
-    if (tab.exit === 'tor' && isProxyError(error) && this.gate(tab, 'tor', url)) return true;
+    // Tor или VPN закрылся или ещё не запускался.
+    if (this.gate(tab, tab.exit, url)) return true;
     const known = this.trying.get(tab.id);
     if (!tab.exit) {
       if (!this.mayRescue(tab, url) || !UNREACHABLE.has(reason) || !this.exits.length) return null;
@@ -527,23 +556,173 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
     this.timers.delete(tab.id);
   }
 
-  // ---------- Tor ----------
+  // ---------- Tor и VPN ----------
 
-  /** Tor ещё не готов: вкладка показывает страницу ожидания, а адрес откроется потом. */
+  /** Tor или VPN ещё не готов: вкладка показывает страницу ожидания, а адрес откроется потом. */
   private gate(tab: Tab, exit: Exit | '', url: string): boolean {
-    if (exit !== 'tor') {
+    if (exit !== 'tor' && exit !== 'vpn') {
       if (exit) this.waiting.delete(tab.id);
       return false;
     }
-    if (this.tor.status === 'ready') return false;
-    const again = this.waiting.get(tab.id) === url && isTorPage(tab.wc.getURL());
-    this.waiting.set(tab.id, url);
-    if (!again) this.tabs.transfer(tab, '', errorPageUrl('tor', url, this.trying.get(tab.id)?.error));
+    if (this[exit].status === 'ready') return false;
+    const last = this.waiting.get(tab.id);
+    const again = last?.url === url && last.exit === exit && isWaitPage(tab.wc.getURL());
+    this.waiting.set(tab.id, { url, exit });
+    if (!again) this.tabs.transfer(tab, '', errorPageUrl(exit, url, this.trying.get(tab.id)?.error));
+    if (exit === 'vpn') void this.startVpn();
     // Первый раз Tor запускается только после согласия на странице ожидания.
-    if (this.data.tor.accepted) this.tor.start(this.data.tor.bridges);
+    else if (this.data.tor.accepted) this.tor.start(this.data.tor.bridges);
     this.emit('change');
     return true;
   }
+
+  // ---------- VPN ----------
+
+  private get vpnServer(): VpnServer | undefined {
+    const { list, active } = this.data.vpn;
+    return list.find((v) => v.id === active);
+  }
+
+  vpnView(): VpnView {
+    const { installed, status, problem } = this.vpn;
+    return { installed, status, problem, ...this.data.vpn };
+  }
+
+  private async startVpn(): Promise<void> {
+    const server = this.vpnServer;
+    if (!server) return this.vpn.refuse('Файл WireGuard не добавлен. Импортируйте его в настройках прокси.');
+    let conf: WireGuard;
+    try {
+      conf = JSON.parse(await this.secrets.get(vpnSecret(server.id))) as WireGuard;
+    } catch {
+      return this.vpn.refuse(`Не удалось расшифровать «${server.name}». Удалите этот сервер в настройках и добавьте файл заново.`);
+    }
+    if (this.vpnServer === server) this.vpn.start(conf);
+  }
+
+  /** Добавляет файлы, которые выбрал человек. Ключи сразу шифруются, в настройках остаётся только название. */
+  async addVpn(files: string[]): Promise<{ ok: boolean; text: string }> {
+    const { vpn } = this.data;
+    const bad: string[] = [];
+    let added = 0;
+    for (const file of files.slice(0, 50)) {
+      const title = basename(file);
+      try {
+        const found = (await stat(file)).size > 64_000 ? 'слишком большой файл' : readWireGuard(await readFile(file, 'utf8'), title);
+        if (typeof found === 'string') {
+          bad.push(`${title}: ${found}.`);
+          continue;
+        }
+        // Новый файл того же сервера заменяет прежний: ключ мог смениться.
+        const same = vpn.list.find((v) => v.name === found.name);
+        const id = same?.id ?? randomUUID();
+        await this.secrets.set(vpnSecret(id), JSON.stringify(found.conf));
+        if (!same) vpn.list.push({ id, name: found.name, country: found.country });
+        else if (id === vpn.active) this.vpn.stop();
+        vpn.active ||= id;
+        added++;
+      } catch {
+        bad.push(`${title}: не удалось прочитать или зашифровать.`);
+      }
+    }
+    await this.changed();
+    this.rejoinVpn();
+    const text = [added ? `Добавлено: ${added}. Ключи сохранены зашифрованными, сами файлы .conf можно удалить.` : '', ...bad].filter(Boolean).join(' ');
+    return { ok: !bad.length, text };
+  }
+
+  async pickVpn(id: string): Promise<void> {
+    const { vpn } = this.data;
+    if (id === vpn.active || !vpn.list.some((v) => v.id === id)) return;
+    vpn.active = id;
+    this.vpn.stop();
+    await this.changed();
+    this.rejoinVpn();
+  }
+
+  async removeVpn(id: string): Promise<void> {
+    const { vpn } = this.data;
+    vpn.list = vpn.list.filter((v) => v.id !== id);
+    await this.secrets.set(vpnSecret(id), '');
+    if (vpn.active !== id) return this.changed();
+    vpn.active = vpn.list[0]?.id ?? '';
+    this.vpn.stop();
+    for (const [tab, a] of this.trying) if (a.exit === 'vpn') this.trying.delete(tab);
+    await this.changed();
+    this.rejoinVpn();
+  }
+
+  /** Сервер сменился: вкладки с VPN ждут нового и открываются через него. */
+  private rejoinVpn(): void {
+    if (this.vpn.status !== 'off') return;
+    this.places.forget('vpn');
+    for (const tab of [...this.tabs.list]) {
+      if (tab.asleep || tab.wc.isDestroyed()) continue;
+      const waited = this.waiting.get(tab.id);
+      if (tab.exit === 'vpn') this.gate(tab, 'vpn', targetOf(tab));
+      else if (waited?.exit === 'vpn' && this.waits(tab.id)) this.gate(tab, 'vpn', waited.url);
+    }
+  }
+
+  private async vpnReady(): Promise<void> {
+    this.vpnIdle = 0;
+    await this.apply();
+    if (this.vpn.status !== 'ready') return;
+    this.open('vpn');
+  }
+
+  /** Вкладки остаются на странице с причиной. Дальше идут только те, которым путь выбирает Nova. */
+  private async vpnFailed(): Promise<void> {
+    await this.apply();
+    for (const [id, { exit, url }] of [...this.waiting]) {
+      const tab = this.waits(id);
+      const attempt = this.trying.get(id);
+      if (exit !== 'vpn' || !tab || !attempt || tab.route === 'vpn' || !this.mayRescue(tab, url)) continue;
+      this.waiting.delete(id);
+      const over = this.advance(tab);
+      if (over) this.tabs.load(tab, errorPageUrl('network', attempt.url, over.error, over.tried));
+    }
+    this.emit('change');
+  }
+
+  private restVpn(): void {
+    const { status } = this.vpn;
+    if (status !== 'ready' && status !== 'lost') return;
+    const used = this.busy() || [...this.waiting.values()].some((w) => w.exit === 'vpn') || this.tabs.list.some((t) => t.exit === 'vpn' && !t.asleep);
+    if (used) this.vpnIdle = 0;
+    else if (++this.vpnIdle > 1) {
+      this.vpn.stop();
+      void this.apply();
+    }
+  }
+
+  /** Подключается и спрашивает у Cloudflare, какой адрес и страну видят сайты. */
+  async testVpn(): Promise<{ ok: boolean; text: string }> {
+    if (this.vpn.status !== 'ready') {
+      const done = new Promise<void>((resolve) => {
+        const end = (): void => {
+          this.vpn.off('ready', end).off('failed', end);
+          resolve();
+        };
+        this.vpn.on('ready', end).on('failed', end);
+      });
+      await this.startVpn();
+      if (this.vpn.status !== 'failed') await done;
+    }
+    if (this.vpn.status !== 'ready') return { ok: false, text: this.vpn.problem };
+    await this.apply();
+    this.places.forget('vpn');
+    await this.places.look('vpn', this.sessions.vpn);
+    const place = this.places.of('vpn');
+    if (!place) return { ok: false, text: 'VPN подключился, но интернет через него не открылся. Попробуйте другой сервер.' };
+    const wanted = this.vpnServer?.country;
+    const text = `Сайты видят страну: ${countryName(place.country)}, адрес ${place.ip}`;
+    return wanted && wanted !== place.country
+      ? { ok: false, text: `VPN работает. ${text}. По названию файла ожидалась другая страна: ${countryName(wanted)}` }
+      : { ok: true, text: `Работает. ${text}` };
+  }
+
+  // ---------- Tor ----------
 
   /** Открывает страницу заново через другие узлы Tor. */
   private anotherCircuit(tab: Tab, url: string, sites: Set<string>): void {
@@ -571,27 +750,33 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
       this.settings.touch();
     }
     await this.apply();
-    for (const [id, url] of [...this.waiting]) {
+    this.open('tor');
+  }
+
+  /** Связь есть: открываем адреса, которые её ждали. */
+  private open(exit: 'tor' | 'vpn'): void {
+    for (const [id, w] of [...this.waiting]) {
+      if (w.exit !== exit) continue;
       const tab = this.waits(id);
       this.waiting.delete(id);
-      if (tab) this.tabs.transfer(tab, 'tor', url);
+      if (tab) this.tabs.transfer(tab, exit, w.url);
     }
     this.emit('change');
   }
 
   private torFailed(): void {
-    for (const id of [...this.waiting.keys()]) this.giveUp(id, true);
+    for (const [id, w] of [...this.waiting]) if (w.exit === 'tor') this.giveUp(id, true);
   }
 
   /** Вкладка, которая всё ещё показывает страницу ожидания. */
   private waits(id: number): Tab | undefined {
     const tab = this.tabs.list.find((t) => t.id === id);
-    return tab && !tab.wc.isDestroyed() && (isTorPage(tab.wc.getURL()) || isTorPage(tab.moving)) ? tab : undefined;
+    return tab && !tab.wc.isDestroyed() && (isWaitPage(tab.wc.getURL()) || isWaitPage(tab.moving)) ? tab : undefined;
   }
 
   /** Ждать Tor больше незачем: показываем, почему сайт не открылся сразу. */
   private giveUp(id: number, broken = false): void {
-    const url = this.waiting.get(id);
+    const url = this.waiting.get(id)?.url;
     const tab = this.waits(id);
     this.waiting.delete(id);
     const attempt = this.trying.get(id);
@@ -625,30 +810,42 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
     const { servers } = this.data;
     const { always } = this;
     const port = this.tor.status === 'ready' ? this.tor.port : 0;
-    const key = JSON.stringify([servers, always, port]);
-    if (key === this.applied) return;
-    this.applied = key;
-    this.places.forget(...EXITS);
-    this.password = await this.secrets.get(PASSWORD);
     const { custom } = servers;
-    if (custom && needsDoor(custom)) this.doorPort = await this.door.listen(custom.host, custom.port);
-    else this.door.close();
+    const door = custom && needsDoor(custom) ? JSON.stringify(custom) : 'нет';
+    if (door !== this.doorFor) {
+      this.doorFor = door;
+      this.password = await this.secrets.get(PASSWORD);
+      if (custom && needsDoor(custom)) this.doorPort = await this.door.listen(custom.host, custom.port);
+      else this.door.close();
+    }
     // Запасного прямого соединения нет намеренно: при отказе прокси сайт не откроется в обход него
     // незаметно. Выход, которого сейчас нет, ведёт в никуда.
     const through = (s: ProxyServer | null): Electron.ProxyConfig =>
       s ? { mode: 'fixed_servers', proxyRules: this.rulesOf(s), proxyBypassRules: BYPASS } : NOWHERE;
-    await this.sessions.custom.setProxy(through(servers.custom));
-    await this.sessions.warp.setProxy(through(servers.warp));
+    await this.direct('custom', this.sessions.custom, through(servers.custom));
+    await this.direct('warp', this.sessions.warp, through(servers.warp));
     // Имена сайтов по SOCKS5 узнаёт сам Tor. Локальные адреса тоже идут в него: иначе страница
     // могла бы обратиться к домашней сети в обход.
-    await this.sessions.tor.setProxy(port ? { ...NOWHERE, proxyRules: `socks5://127.0.0.1:${port}` } : NOWHERE);
+    const local = (p: number): Electron.ProxyConfig => (p ? { ...NOWHERE, proxyRules: `socks5://127.0.0.1:${p}` } : NOWHERE);
+    await this.direct('tor', this.sessions.tor, local(port));
+    // С VPN то же самое. Программа закрылась: порт становится нулём, и вкладка никуда не ходит.
+    await this.direct('vpn', this.sessions.vpn, local(this.vpn.port));
     const main: Electron.ProxyConfig = always ? through(always) : { mode: 'system' };
-    await this.web.setProxy(main);
+    await this.direct('web', this.web, main);
     // Служебные запросы не умеют отвечать на запрос пароля, при прокси с логином они идут напрямую.
     for (const s of this.services) await s.setProxy(always && (!always.user || needsDoor(always)) ? main : { mode: 'system' });
-    // Открытые соединения иначе продолжили бы идти прежним путём.
-    await Promise.all([this.web, ...Object.values(this.sessions)].map((s) => s.closeAllConnections()));
     for (const tab of this.tabs.list) this.setLeakPolicy(tab);
+  }
+
+  /** Меняет путь только той сессии, у которой он другой: остальные вкладки ничего не заметят. */
+  private async direct(name: Exit | 'web', from: Session, config: Electron.ProxyConfig): Promise<void> {
+    const key = JSON.stringify(config);
+    if (this.applied.get(name) === key) return;
+    this.applied.set(name, key);
+    if (name !== 'web') this.places.forget(name);
+    await from.setProxy(config);
+    // Открытые соединения иначе продолжили бы идти прежним путём.
+    await from.closeAllConnections();
   }
 
   private rulesOf(s: ProxyServer): string {

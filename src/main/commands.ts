@@ -283,7 +283,7 @@ export function attachContextMenu(b: Browser, tab: Tab): void {
       items.push(
         {
           label: 'Открыть ссылку в новой вкладке',
-          click: () => b.tabs.create({ url: p.linkURL, index, group: tab.group, background: true }),
+          click: () => b.tabs.create({ url: p.linkURL, index, group: tab.group, background: true, route: b.tabs.passed(tab) }),
         },
         { label: 'Открыть ссылку рядом', click: () => b.tabs.openBeside(0, p.linkURL) },
         { label: 'Копировать адрес ссылки', click: () => clipboard.writeText(p.linkURL) },
@@ -328,7 +328,7 @@ export function attachContextMenu(b: Browser, tab: Tab): void {
         {
           label: `Искать «${short.replaceAll('&', '&&')}»`,
           click: () =>
-            b.tabs.create({ url: b.search(text), index: b.tabs.list.indexOf(tab) + 1 }),
+            b.tabs.create({ url: b.search(text), index: b.tabs.list.indexOf(tab) + 1, route: b.tabs.passed(tab) }),
         },
       );
       separator();

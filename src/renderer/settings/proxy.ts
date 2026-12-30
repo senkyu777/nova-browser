@@ -51,6 +51,8 @@ let busy = false;
 /** Выбранная, но ещё не сохранённая страна. Поля ввода страница настроек сохраняет сама. */
 let country: string | null = null;
 let result: Result | null = null;
+let vpnBusy = false;
+let vpnResult: Result | null = null;
 let siteNote = '';
 let modeNote = '';
 
@@ -61,8 +63,8 @@ export function proxy(page: Page): Child[] {
     if (servers.custom) type = servers.custom.type;
   }
   const modes = section(
-    'Прокси и Tor',
-    h('p', {}, 'Помогают открыть сайт, который не работает в вашей сети. Nova пробует по порядку: свой прокси, WARP, затем Tor.'),
+    'Прокси, VPN и Tor',
+    h('p', {}, 'Помогают открыть сайт, который не работает в вашей сети. Nova пробует по порядку: свой прокси, VPN, WARP, затем Tor.'),
     h(
       'div',
       { class: 'levels', role: 'radiogroup', 'aria-label': 'Режим прокси' },
@@ -81,7 +83,54 @@ export function proxy(page: Page): Child[] {
     note(modeNote, true),
     note('Такая вкладка светится, а в адресной строке видно, через что она идёт. Cookie и входы на сайты у неё свои, отдельно от обычных.'),
   );
-  return blocks([modes, tor(page)], [connection(page, servers[kind])], [sites(page)]);
+  return blocks([modes, vpn(page), tor(page)], [connection(page, servers[kind])], [sites(page)]);
+}
+
+function vpn(page: Page): HTMLElement {
+  const { installed, list, active, status, problem } = page.view.vpn;
+  const run = async (text: string, work: Promise<Result | null>): Promise<void> => {
+    vpnBusy = true;
+    vpnResult = { ok: true, text };
+    page.render();
+    try {
+      vpnResult = await work;
+    } catch {
+      vpnResult = { ok: false, text: 'Не получилось. Попробуйте ещё раз.' };
+    } finally {
+      vpnBusy = false;
+    }
+    await page.refresh();
+  };
+  const add = button('Импортировать .conf', () => void run('Читаю файлы…', call<Result | null>('vpnImport')));
+  add.classList.add('primary');
+  const check = button('Проверить', () => void run('Подключаюсь…', call<Result>('vpnTest')));
+  add.disabled = vpnBusy || !installed;
+  check.disabled = vpnBusy;
+  const now = { off: 'Выбран. Подключится, когда понадобится.', starting: 'Подключается…', ready: 'Подключён.', lost: problem, failed: problem }[status];
+  return section(
+    'VPN на вкладку',
+    h('p', {}, 'Работает с Proton VPN Free и любым другим сервером WireGuard. Через VPN идёт только та вкладка, где он включён кнопкой «VPN» в адресной строке. Остальные вкладки и программы работают как обычно.'),
+    installed ? null : note('В этой сборке нет программы wireproxy, VPN не заработает.', true),
+    list.length
+      ? group(
+          ...list.map((v) => {
+            const pick = h('input', { type: 'radio', name: 'vpn', checked: v.id === active, 'aria-label': `Использовать ${v.name}` });
+            pick.addEventListener('change', () => void call('vpnServer', v.id).then(() => ((vpnResult = null), page.refresh())));
+            const where = v.country ? countryName(v.country) : 'Страну покажет проверка';
+            return row(v.name, v.id === active ? `${where}. ${now}` : `${where}.`, h('span', { style: 'display:flex;align-items:center;gap:10px' }, pick, trash(`Удалить ${v.name}`, () => void call('vpnRemove', v.id).then(() => ((vpnResult = null), page.refresh())))));
+          }),
+        )
+      : h(
+          'ol',
+          { class: 'steps' },
+          h('li', {}, 'Войдите в кабинет на account.protonvpn.com в любом браузере. Пароль Proton Nova не нужен.'),
+          h('li', {}, 'Откройте «Downloads», затем «WireGuard configuration». Введите любое имя, выберите сервер и нажмите «Create», потом «Download».'),
+          h('li', {}, 'Вернитесь сюда и импортируйте скачанный файл .conf. Можно выбрать несколько: по одному на страну.'),
+        ),
+    h('div', { class: 'form', style: 'margin-top:12px' }, add, list.length ? check : null),
+    vpnResult ? note(vpnResult.text, !vpnResult.ok) : null,
+    note('Ключи из файла хранятся на этом компьютере зашифрованными. Если VPN отключится, вкладка не перейдёт на прямое соединение. Там, где сеть закрывает WireGuard, такой VPN не подключится.'),
+  );
 }
 
 function tor(page: Page): HTMLElement {

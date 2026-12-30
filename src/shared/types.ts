@@ -278,7 +278,7 @@ export interface BrokenLoads {
 }
 
 /** Чем вкладка может обойти блокировку, в порядке, в котором Nova это пробует. */
-export const EXITS = ['custom', 'warp', 'tor'] as const;
+export const EXITS = ['custom', 'vpn', 'warp', 'tor'] as const;
 export type Exit = (typeof EXITS)[number];
 
 export interface ProxySite {
@@ -303,6 +303,28 @@ export interface ProxySettings {
     /** Подключаться сразу через мосты: обычный вход в Tor закрыт. */
     bridges: boolean;
   };
+  vpn: { list: VpnServer[]; /** id выбранного сервера. */ active: string };
+}
+
+/** Файл WireGuard, который добавил человек. Сами ключи хранятся отдельно, в зашифрованном виде. */
+export interface VpnServer {
+  id: string;
+  name: string;
+  /** Страна по названию файла, двумя буквами. Пусто: по названию не понять. */
+  country: string;
+}
+
+/** lost: программа работает, но сервер перестал отвечать. */
+export type VpnStatus = 'off' | 'starting' | 'ready' | 'lost' | 'failed';
+
+/** VPN глазами панели, настроек и страницы ожидания. */
+export interface VpnView {
+  installed: boolean;
+  status: VpnStatus;
+  /** Почему не получилось, простыми словами. */
+  problem: string;
+  list: VpnServer[];
+  active: string;
 }
 
 /** Прокси глазами открытой вкладки. */
@@ -327,6 +349,8 @@ export interface ProxyState {
   /** Страна, которую человек указал для своего прокси. */
   wanted: string;
   broken: BrokenLoads;
+  /** on: человек включил VPN в этой вкладке или она уже идёт через него. */
+  vpn: VpnView & { on: boolean };
 }
 
 /** Tor глазами страницы ожидания и настроек. */
@@ -417,6 +441,7 @@ export interface SettingsView {
   update: UpdateView;
   drm: DrmView;
   tor: TorView;
+  vpn: VpnView;
 }
 
 export interface HistoryEntry {
