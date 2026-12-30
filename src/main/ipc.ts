@@ -2,6 +2,7 @@ import { app, clipboard, dialog, ipcMain, shell } from 'electron';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import type { Background } from '../shared/background';
 import type { AiMessage, AiProvider, Exit, ProxyRoute, ProxyServer, SearchKind, SyncKind, TwitchSettings } from '../shared/types';
+import { exitCountries } from './tor-bridges';
 import { proxyRule } from './twitch';
 import { themeFromFile, themeToFile } from './appearance';
 import {
@@ -180,6 +181,9 @@ export function installIpc(b: Browser): void {
     },
     detour: (direct) => {
       if (b.tabs.active) b.proxy.settleDetour(b.tabs.active, direct === true);
+    },
+    vpnOffer: (yes) => {
+      if (b.tabs.active) b.proxy.settleOffer(b.tabs.active, yes === true);
     },
     proxyNever: (on) => {
       const url = b.tabs.active ? displayUrl(b.tabs.active.wc.getURL()) : '';
@@ -368,7 +372,12 @@ export function installIpc(b: Browser): void {
       proxyMode: (_t, mode: string) => b.proxy.setMode(str(mode)),
       proxySite: (_t, site: string, on: boolean, exit: Exit) => b.proxy.setSite(str(site), on === true, EXITS.includes(exit) ? exit : ''),
       proxyNever: (_t, site: string, on: boolean) => b.proxy.setNever(str(site), on === true),
-      tor: (_t, patch: { on?: boolean; bridges?: boolean }) => b.proxy.setTor(patch ?? {}),
+      tor: (_t, patch: Parameters<typeof b.proxy.setTor>[0] | null) => b.proxy.setTor(patch ?? {}),
+      torStart: () => b.proxy.acceptTor(),
+      torLook: () => b.proxy.lookTor(),
+      torRenew: () => b.proxy.renewAllTor(),
+      torBridges: () => void b.proxy.checkBridges(),
+      torCountries: () => exitCountries(),
       proxyServer: (_t, s: (Partial<ProxyServer> & { remove?: boolean }) | null, password: string | null) => {
         if (!s || s.remove) return b.proxy.removeServer(s?.kind === 'warp' ? 'warp' : 'custom');
         const warp = s.kind === 'warp';

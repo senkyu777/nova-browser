@@ -1,5 +1,5 @@
 import { EXIT_LABELS, PROXY_LABELS, TOR_WARNING, WARP_WARNING, countryName } from '../../shared/labels';
-import { EXITS, PROXY_MODES, type ProxyServer } from '../../shared/types';
+import { EXITS, PROXY_MODES, type ProxyServer, type TorBridge } from '../../shared/types';
 import { h, toggle } from '../shared/dom';
 import { call } from '../shared/page';
 import { twitch } from './twitch';
@@ -135,29 +135,130 @@ function vpn(page: Page): HTMLElement {
   );
 }
 
+const BRIDGES: Record<TorBridge, string> = {
+  auto: 'Авто: только если Tor закрыт',
+  off: 'Без мостов',
+  obfs4: 'obfs4',
+  snowflake: 'Snowflake',
+  meek: 'meek',
+  best: 'Лучший по проверке',
+  own: 'Свои мосты',
+};
+
+let countries: { code: string; count: number }[] | null = null;
+let torNote = '';
+let ownShown = false;
+let looked = false;
+
 function tor(page: Page): HTMLElement {
   const { tor: saved } = page.view.settings.proxy;
   const { tor: now } = page.view;
+  const ready = now.status === 'ready';
+  if (countries === null) {
+    countries = [];
+    void call<typeof countries>('torCountries').then((list) => {
+      countries = list ?? [];
+      page.render();
+    });
+  }
+  // Адрес узнаём один раз, когда открыли раздел, дальше Nova спрашивает сама.
+  if (ready && !looked && !now.place && !now.looking) {
+    looked = true;
+    void call('torLook');
+  }
+  const set = async (patch: object): Promise<void> => {
+    torNote = (await call<string | null>('tor', patch)) ?? '';
+    await page.refresh();
+  };
+  const place = now.place ? `${countryName(now.place.country)}, ${now.place.ip}${now.place.ms ? `, задержка ${now.place.ms} мс` : ''}` : now.looking ? 'Узнаю страну и адрес…' : 'Страна и адрес пока не известны.';
   const status = !now.installed
     ? 'В этой сборке программы Tor нет.'
     : {
         off: 'Запустится сам, когда понадобится, и закроется вместе с Nova.',
-        starting: `Подключается: ${now.percent}%.`,
+        starting: `Подключается${now.bridged ? ' через мосты' : ''}: ${now.percent}%.`,
         ready: now.bridged ? 'Подключён через мосты.' : 'Подключён.',
-        failed: 'Последнее подключение не удалось.',
+        failed: saved.country ? 'Подключиться не удалось. Попробуйте страну «Авто» или другие мосты.' : 'Последнее подключение не удалось. Попробуйте другие мосты.',
       }[now.status];
-  const flag = (key: 'on' | 'bridges', title: string, hint: string): HTMLElement => {
-    const el = toggle(saved[key], title, (on) => void call('tor', { [key]: on }));
-    el.disabled = !now.installed || (key === 'bridges' && !saved.on);
+  const flag = (key: 'on' | 'early', title: string, hint: string): HTMLElement => {
+    const el = toggle(saved[key], title, (on) => void set({ [key]: on }));
+    el.disabled = !now.installed || (key === 'early' && !saved.on);
     return row(title, hint, el);
   };
+  const pick = (label: string, value: string, options: [string, string][], change: (v: string) => void): HTMLSelectElement => {
+    const el = h('select', { class: 'field', 'aria-label': label, disabled: !now.installed || !saved.on }, ...options.map(([v, text]) => h('option', { value: v, selected: v === value }, text)));
+    el.addEventListener('change', () => change(el.value));
+    return el;
+  };
+  // Пока Tor ни разу не подключался, числа узлов нет: предлагаем страны, где их всегда много.
+  const known = countries.length ? countries : ['DE', 'NL', 'US', 'SE', 'FR', 'AT', 'CH', 'PL'].map((code) => ({ code, count: 0 }));
+  const list = known.some((c) => c.code === saved.country) || !saved.country ? known : [{ code: saved.country, count: 0 }, ...known];
+  const country = pick('Страна выхода Tor', saved.country, [['', 'Авто'], ...list.map((c): [string, string] => [c.code, `${countryName(c.code)}${c.count ? ` (${c.count})` : ''}`])], (v) => void set({ country: v }));
+  const few = list.find((c) => c.code === saved.country)?.count ?? 0;
+  const bridge = pick(
+    'Мосты Tor',
+    saved.bridge,
+    (Object.keys(BRIDGES) as TorBridge[]).filter((b) => (b !== 'best' || saved.best) && (b !== 'own' || saved.own.length || saved.bridge === 'own')).map((b): [string, string] => [b, BRIDGES[b]]),
+    (v) => void set({ bridge: v }),
+  );
+  const own = h('textarea', { class: 'field lines', rows: 3, placeholder: 'obfs4 192.0.2.1:443 ОТПЕЧАТОК cert=… iat-mode=0', spellcheck: 'false', 'aria-label': 'Свои мосты' });
+  own.defaultValue = saved.own.join('\n');
+  const renew = button('Сменить сервер', () => void call('torRenew'));
+  renew.disabled = !ready;
+  const connect = button('Подключить', () => void call('torStart'));
+  const { check } = now;
+  const test = button(check.running ? 'Остановить' : 'Проверить мосты', () => void call('torBridges'));
+  test.disabled = !now.installed || !saved.on;
   return section(
     'Tor',
     group(
       flag('on', 'Открывать заблокированные сайты через Tor', status),
-      flag('bridges', 'Подключаться через мосты', 'Нужны там, где закрыт сам Tor. Если обычное подключение не удастся, Nova включит их сама.'),
+      ready
+        ? row('Сейчас сайты видят', place, renew)
+        : saved.on && now.installed && now.status !== 'starting'
+          ? row('Tor не подключён', 'Можно подключить заранее, не дожидаясь первой вкладки.', connect)
+          : null,
+      row(
+        'Страна выхода',
+        saved.country
+          ? `Чем меньше узлов, тем медленнее и тем легче вас узнать${few && few < 20 ? `. Здесь их всего ${few}` : ''}. Анонимнее всего «Авто».`
+          : 'Tor сам выбирает узлы по всему миру. В скобках число узлов в стране.',
+        country,
+      ),
+      row('Мосты', 'Нужны там, где закрыт сам Tor: мост прячет, что вы им пользуетесь.', bridge),
+      flag('early', 'Подключать вместе с Nova', 'Первая вкладка с Tor не ждёт подключения. Работает, если вы уже соглашались на Tor.'),
     ),
+    note(torNote, true),
+    h(
+      'details',
+      { open: ownShown || saved.bridge === 'own', ontoggle: (e: Event) => void (ownShown = (e.target as HTMLDetailsElement).open) },
+      h('summary', {}, 'Свои мосты'),
+      h('p', {}, 'Возьмите строки на bridges.torproject.org или у бота @GetBridgesBot в Telegram, по одной на строку.'),
+      h(
+        'form',
+        {
+          class: 'form',
+          onsubmit: (e: Event) => {
+            e.preventDefault();
+            void set({ own: own.value, ...(own.value.trim() ? { bridge: 'own' } : {}) });
+          },
+        },
+        own,
+        h('button', { class: 'btn' }, 'Сохранить'),
+      ),
+    ),
+    h('h3', {}, 'Скорость мостов'),
+    h('p', {}, 'Nova подключится через каждый мост по очереди, измерит задержку и скорость и включит лучший. Это занимает до трёх минут, вкладки с Tor при этом работают.'),
+    h('div', { class: 'form' }, test),
+    check.running ? note(`Проверено ${check.rows.length} из ${check.total}…`) : note(now.verdict, now.verdict.startsWith('Ни один')),
+    check.rows.length
+      ? group(
+          ...check.rows.map((r) =>
+            row(r.name, r.ok ? `Задержка ${r.ms} мс, ${r.speed ? `скорость ${(r.speed / 125_000).toLocaleString('ru', { maximumFractionDigits: 1 })} Мбит/с` : 'файл не загрузился'}.` : 'Не подключился.', r.best ? h('span', { class: 'chip' }, 'Лучший') : null),
+          ),
+        )
+      : null,
     note(TOR_WARNING),
+    h('p', { class: 'note' }, 'Видео через Tor часто тормозит. Если у вас настроен VPN, Nova предложит перевести такую вкладку на него, но сама ничего не переключит.'),
   );
 }
 

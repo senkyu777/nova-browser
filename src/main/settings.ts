@@ -8,6 +8,7 @@ import {
   SITE_FEATURES,
   SITE_THEMES,
   SLEEP_MINUTES,
+  TOR_BRIDGES,
   TWITCH_WAYS,
   type AiProvider,
   type Exit,
@@ -23,8 +24,10 @@ import {
   type SiteFeature,
   type SiteSound,
   type SiteTheme,
+  type TorBridge,
   type TwitchSettings,
 } from '../shared/types';
+import { readBridges } from './tor-bridges';
 import { SKY, cleanBackground } from '../shared/background';
 import { GLASS, cleanGlass } from '../shared/glass';
 import { STYLES, type StyleName } from '../shared/styles';
@@ -54,7 +57,7 @@ const DEFAULTS: Settings = {
   siteTheme: 'browser',
   darkenSites: false,
   darkenExcept: [],
-  proxy: { mode: 'auto', servers: { custom: null, warp: null }, sites: {}, never: [...DIRECT], directSet: true, tor: { on: true, accepted: false, bridges: false }, vpn: { list: [], active: '' } },
+  proxy: { mode: 'auto', servers: { custom: null, warp: null }, sites: {}, never: [...DIRECT], directSet: true, tor: { on: true, accepted: false, bridges: false, bridge: 'auto', own: [], best: '', country: '', early: true }, vpn: { list: [], active: '' } },
   homeUrl: '',
   animations: true,
   splash: true,
@@ -146,7 +149,14 @@ function reviveProxy(raw: unknown): ProxySettings {
   const own = Array.isArray(raw.never) ? raw.never.filter((x): x is string => typeof x === 'string') : [];
   // Готовый список добавляем один раз: удалённое человеком не возвращается, выбранное им «в обход» не меняется.
   out.never = raw.directSet === true ? own : [...new Set([...own, ...DIRECT.filter((site) => !out.sites[site]?.manual)])];
-  if (isObject(raw.tor)) for (const k of ['on', 'accepted', 'bridges'] as const) if (typeof raw.tor[k] === 'boolean') out.tor[k] = raw.tor[k];
+  if (isObject(raw.tor)) {
+    const t = raw.tor;
+    for (const k of ['on', 'accepted', 'bridges', 'early'] as const) if (typeof t[k] === 'boolean') out.tor[k] = t[k];
+    if (TOR_BRIDGES.includes(t.bridge as TorBridge)) out.tor.bridge = t.bridge as TorBridge;
+    if (typeof t.country === 'string' && /^[A-Z]{2}$/.test(t.country)) out.tor.country = t.country;
+    out.tor.own = readBridges(Array.isArray(t.own) ? t.own.join('\n') : '') ?? [];
+    out.tor.best = readBridges(typeof t.best === 'string' ? t.best : '')?.[0] ?? '';
+  }
   if (isObject(raw.vpn) && Array.isArray(raw.vpn.list)) {
     out.vpn.list = raw.vpn.list
       .filter((v): v is Record<string, string> => isObject(v) && ['id', 'name', 'country'].every((k) => typeof v[k] === 'string'))

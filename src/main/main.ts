@@ -41,6 +41,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('window-all-closed', () => app.quit());
   app.on('will-quit', () => {
+    browser?.proxy.bench.stop();
     browser?.proxy.tor.stop();
     browser?.proxy.vpn.stop();
     flushStores();
@@ -72,5 +73,7 @@ if (!app.requestSingleInstanceLock()) {
     await shell.showWhenPainted();
     shell.started = true;
     browser.sendPanel('start');
+    // Не мешаем первым вкладкам загрузиться.
+    setTimeout(() => browser?.proxy.warmTor(), 2500).unref();
   });
 }

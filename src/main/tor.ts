@@ -1,10 +1,10 @@
-import { app } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { SocksDoor } from './socks-door';
+import { bridgeArgs, torData, torFolder } from './tor-bridges';
 
 /** Столько Tor может стоять на одном проценте, прежде чем мы решим, что его не пускают. */
 const STUCK_MS = 35_000;
@@ -12,7 +12,18 @@ const STUCK_BRIDGES_MS = 75_000;
 
 export type TorStatus = 'off' | 'starting' | 'ready' | 'failed';
 
-const folder = (): string => (app.isPackaged ? join(process.resourcesPath, 'tor') : join(app.getAppPath(), 'vendor', 'tor'));
+const folder = torFolder;
+
+/** Как подключаться. */
+export interface TorPlan {
+  bridges: string[];
+  /** Сразу через мосты, обычный вход не пробовать. */
+  straight: boolean;
+  /** Обычный вход закрыт: можно ли самим перейти на мосты. */
+  fallback: boolean;
+  /** Страна выхода, пусто: любая. */
+  country: string;
+}
 
 /**
  * Фоновая программа Tor из официального Tor Expert Bundle. Окон у неё нет, она
@@ -29,6 +40,8 @@ export class Tor extends EventEmitter<{ change: []; ready: []; failed: [] }> {
   private circuit = 1;
   private readonly door = new SocksDoor(() => [`nova-${this.circuit}`, 'x']);
   bridged = false;
+  /** Мосты и страну выбирает человек, спрашиваем перед каждым запуском. */
+  plan: () => TorPlan = () => ({ bridges: [], straight: false, fallback: false, country: '' });
   private child: ChildProcess | null = null;
   private stuck: NodeJS.Timeout | null = null;
 
@@ -37,16 +50,25 @@ export class Tor extends EventEmitter<{ change: []; ready: []; failed: [] }> {
     return existsSync(join(folder(), 'tor.exe'));
   }
 
-  start(bridges: boolean): void {
+  start(): void {
     if (this.status === 'starting' || this.status === 'ready') return;
     if (!this.installed) return this.fail();
-    void this.run(bridges);
+    void this.run(this.plan().straight);
   }
 
-  private async run(bridges: boolean): Promise<void> {
+  /** Выбор человека изменился. Остановленный Tor узнает о нём при запуске. */
+  restart(): void {
+    if (this.status === 'off') return;
+    this.kill();
+    this.status = 'off';
+    this.start();
+  }
+
+  private async run(bridged: boolean): Promise<void> {
+    const plan = this.plan();
     this.set('starting', 0);
-    this.bridged = bridges;
-    const data = join(app.getPath('userData'), 'Tor');
+    this.bridged = bridged;
+    const data = torData();
     await mkdir(data, { recursive: true }).catch(() => {});
     if (this.status !== 'starting') return;
     const options: string[][] = [
@@ -55,7 +77,8 @@ export class Tor extends EventEmitter<{ change: []; ready: []; failed: [] }> {
       ['--defaults-torrc', join(data, 'torrc-defaults')],
       ['--DataDirectory', data],
       // Только этот компьютер, порт выбирает Tor.
-      ['--SocksPort', '127.0.0.1:auto'],
+      // Цепочку, которой пользуются, Tor не меняет посреди работы. Так же настроен Tor Browser.
+      ['--SocksPort', '127.0.0.1:auto KeepAliveIsolateSOCKSAuth'],
       ['--ControlPort', '0'],
       ['--ClientOnly', '1'],
       ['--AvoidDiskWrites', '1'],
@@ -63,7 +86,8 @@ export class Tor extends EventEmitter<{ change: []; ready: []; failed: [] }> {
       ['--Log', 'notice stdout'],
       // Tor закроется сам, даже если Nova завершится аварийно.
       ['--__OwningControllerProcess', String(process.pid)],
-      ...(bridges ? this.bridges() : []),
+      ...(plan.country ? [['--ExitNodes', `{${plan.country.toLowerCase()}}`], ['--StrictNodes', '1'], ['--GeoIPFile', 'geoip'], ['--GeoIPv6File', 'geoip6']] : []),
+      ...(bridged ? bridgeArgs(plan.bridges) : []),
     ];
     // Относительный путь к мостам не зависит от пробелов и русских букв в пути установки.
     const child = spawn(join(folder(), 'tor.exe'), options.flat(), { cwd: folder(), windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
@@ -119,23 +143,11 @@ export class Tor extends EventEmitter<{ change: []; ready: []; failed: [] }> {
   private wait(): void {
     this.quiet();
     this.stuck = setTimeout(() => {
-      if (this.bridged || !this.bridges().length) return this.fail();
+      const { fallback, bridges } = this.plan();
+      if (this.bridged || !fallback || !bridges.length) return this.fail();
       this.kill();
       void this.run(true);
     }, this.bridged ? STUCK_BRIDGES_MS : STUCK_MS);
-  }
-
-  /** Мосты, которые Tor Project кладёт в свой пакет. */
-  private bridges(): string[][] {
-    try {
-      const { bridges } = JSON.parse(readFileSync(join(folder(), 'pt_config.json'), 'utf8')) as { bridges: Record<string, string[]> };
-      const list = [...(bridges.obfs4 ?? []), ...(bridges.snowflake ?? [])];
-      if (!list.length || !existsSync(join(folder(), 'lyrebird.exe'))) return [];
-      // Плюс добавляет строку к списку, без него осталась бы только последняя.
-      return [['--UseBridges', '1'], ['--ClientTransportPlugin', 'obfs4,snowflake exec lyrebird.exe'], ...list.map((b) => ['+Bridge', b])];
-    } catch {
-      return [];
-    }
   }
 
   private quiet(): void {

@@ -661,7 +661,7 @@ function render(): void {
   const focused = document.activeElement;
   const label = focused === lookFor ? null : focused?.getAttribute('aria-label');
   const drafts = new Map(
-    [...root.querySelectorAll('input')].map((i) => [i.getAttribute('aria-label'), [i.value, i.defaultValue] as const]),
+    [...root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].map((i) => [i.getAttribute('aria-label'), [i.value, i.defaultValue] as const]),
   );
   const open = PAGES.find(([id]) => id === current())!;
   const nav = h(
@@ -674,7 +674,7 @@ function render(): void {
   root.className = 'with-nav';
   const content = h('div', { class: 'content' }, ...(query ? found() : contents(open[2]())).filter((x) => x !== null));
   smoothly(root, () => root.replaceChildren(nav, content));
-  for (const i of root.querySelectorAll('input')) {
+  for (const i of root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')) {
     if (i === lookFor) continue;
     const [value, initial] = drafts.get(i.getAttribute('aria-label')) ?? ['', ''];
     // Ключи после отправки в поле не возвращаем, цвета хранит сам редактор темы.

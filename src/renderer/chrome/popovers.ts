@@ -345,7 +345,7 @@ export function renderProxy(state: UiState, anchor: HTMLElement, pops: Popovers,
             'p',
             { class: 'seen' },
             ...(seen
-              ? ['Сайты видят страну: ', h('b', {}, countryName(seen.country)), seen.ip ? `, адрес ${seen.ip}` : '']
+              ? ['Сайты видят страну: ', h('b', {}, countryName(seen.country)), seen.ip ? `, адрес ${seen.ip}` : '', seen.ms ? `, задержка ${seen.ms} мс` : '']
               : [looking ? 'Узнаю страну выхода…' : 'Страну выхода узнать не удалось.']),
           ),
         ]

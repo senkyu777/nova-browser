@@ -220,8 +220,9 @@ export class Browser {
 
   /** Сколько осталось до Tor: страница ожидания спрашивает сама и по событию. */
   tor(): TorView {
-    const { installed, status, percent, bridged } = this.proxy.tor;
-    return { installed, status, percent, bridged, accepted: this.settings.data.proxy.tor.accepted };
+    const { tor, places, bench, verdict } = this.proxy;
+    const { installed, status, percent, bridged } = tor;
+    return { installed, status, percent, bridged, accepted: this.settings.data.proxy.tor.accepted, place: places.of('tor'), looking: places.busy('tor'), check: bench.view, verdict };
   }
 
   /** Отложенная отправка состояния: много событий подряд дают одно обновление. */
@@ -290,7 +291,7 @@ export class Browser {
     const reader = isReaderPage(real);
     const web = !reader && /^https?:/.test(url);
     const login = this.passwords.offer(tab);
-    this.shell.setBar(this.find !== null || tab.popup !== null || login !== null || this.notice !== null || this.proxy.detour(tab) !== null);
+    this.shell.setBar(this.find !== null || tab.popup !== null || login !== null || this.notice !== null || this.proxy.detour(tab) !== null || this.proxy.vpnOffer(tab));
     const { split } = this.tabs;
     return {
       tabs: this.tabs.list.map((t) => ({
@@ -319,6 +320,7 @@ export class Browser {
       reader,
       readable: web && !error && tab.readable,
       detour: this.proxy.detour(tab),
+      vpnOffer: this.proxy.vpnOffer(tab),
       notice: this.notice ? { text: this.notice.text, folder: this.notice.path !== '' } : null,
       url,
       host: web ? host : '',

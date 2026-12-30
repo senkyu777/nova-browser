@@ -296,6 +296,8 @@ export interface ProxyServer {
 export interface ExitPlace {
   country: string;
   ip: string;
+  /** Задержка запроса через этот выход, мс. 0: не измерена. */
+  ms: number;
 }
 
 /** Запросы страницы, которые оборвала сеть. hosts: какие серверы чаще всего. */
@@ -329,8 +331,18 @@ export interface ProxySettings {
     on: boolean;
     /** Человек прочитал предупреждение о Tor и согласился. */
     accepted: boolean;
-    /** Подключаться сразу через мосты: обычный вход в Tor закрыт. */
+    /** Nova заметила, что обычный вход в Tor закрыт, и сразу идёт через мосты. */
     bridges: boolean;
+    /** Какими мостами пользоваться. */
+    bridge: TorBridge;
+    /** Строки своих мостов. */
+    own: string[];
+    /** Мост, который победил в последней проверке. */
+    best: string;
+    /** Страна выхода двумя буквами. Пусто: выбирает Tor. */
+    country: string;
+    /** Подключаться вместе с запуском браузера. */
+    early: boolean;
   };
   vpn: { list: VpnServer[]; /** id выбранного сервера. */ active: string };
 }
@@ -382,6 +394,26 @@ export interface ProxyState {
   vpn: VpnView & { on: boolean };
 }
 
+/** auto: только если обычный вход закрыт. off: никогда. */
+export const TOR_BRIDGES = ['auto', 'off', 'obfs4', 'snowflake', 'meek', 'best', 'own'] as const;
+export type TorBridge = (typeof TOR_BRIDGES)[number];
+
+export interface BridgeResult {
+  name: string;
+  ok: boolean;
+  /** Задержка, мс. */
+  ms: number;
+  /** Байт в секунду. */
+  speed: number;
+  best: boolean;
+}
+
+export interface BridgeCheck {
+  running: boolean;
+  total: number;
+  rows: BridgeResult[];
+}
+
 /** Tor глазами страницы ожидания и настроек. */
 export interface TorView {
   installed: boolean;
@@ -390,6 +422,11 @@ export interface TorView {
   /** Подключение идёт через мосты. */
   bridged: boolean;
   accepted: boolean;
+  place: ExitPlace | null;
+  looking: boolean;
+  check: BridgeCheck;
+  /** Чем закончилась проверка мостов. */
+  verdict: string;
 }
 
 /** on: первое, что сработает. Имя выхода: только он. */
@@ -600,6 +637,8 @@ export interface UiState {
   notice: { text: string; folder: boolean } | null;
   /** Сайт из списка «Всегда напрямую» открыт через прокси или VPN. */
   detour: { site: string; exit: Exit } | null;
+  /** Во вкладке с Tor играет видео, а VPN настроен: предлагаем перейти на него. */
+  vpnOffer: boolean;
   /** Адрес для показа, пустой на главной странице. */
   url: string;
   host: string;

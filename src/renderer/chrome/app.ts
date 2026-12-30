@@ -123,7 +123,9 @@ function renderBar(s: UiState): void {
           ? `notice:${s.notice.text}`
           : s.detour
             ? `detour:${s.activeId}:${s.detour.site}:${s.detour.exit}`
-            : '';
+            : s.vpnOffer
+              ? `vpn:${s.activeId}`
+              : '';
   if (kind !== barKind) {
     barKind = kind;
     bar.hidden = !kind;
@@ -163,6 +165,14 @@ function renderBar(s: UiState): void {
         h('span', { class: 'text' }, `${s.detour.site} в списке «Всегда напрямую», а эта вкладка идёт через ${by}. Каталог и цены могут быть другими.`),
         h('button', { class: 'btn quiet', onclick: act(false) }, `Оставить ${EXIT_LABELS[s.detour.exit].short}`),
         h('button', { class: 'btn primary', onclick: act(true) }, 'Открыть напрямую'),
+      );
+    } else if (s.vpnOffer) {
+      const act = (yes: boolean) => () => void call('vpnOffer', yes);
+      bar.replaceChildren(
+        icon('route'),
+        h('span', { class: 'text' }, 'Видео через Tor грузится медленно. Перевести эту вкладку на VPN? Сайт увидит адрес VPN, входить на него придётся заново.'),
+        h('button', { class: 'btn quiet', onclick: act(false) }, 'Оставить Tor'),
+        h('button', { class: 'btn primary', onclick: act(true) }, 'Включить VPN'),
       );
     }
   }

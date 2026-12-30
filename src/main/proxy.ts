@@ -6,7 +6,7 @@ import { connect } from 'node:net';
 import { basename } from 'node:path';
 import { getDomain } from 'tldts';
 import { countryName } from '../shared/labels';
-import { EXITS, PROXY_MODES, type Exit, type ExitPlace, type ProxyMode, type ProxyServer, type ProxyState, type VpnServer, type VpnView } from '../shared/types';
+import { EXITS, PROXY_MODES, TOR_BRIDGES, type Exit, type ExitPlace, type ProxyMode, type ProxyServer, type ProxyState, type TorBridge, type VpnServer, type VpnView } from '../shared/types';
 import { errorPageUrl, errorTarget, hostOf, isErrorPage, isLocalHost, isSignIn, isWaitPage } from './address';
 import { ExitPlaces, readTrace, TRACE_URL } from './exit-place';
 import type { SecretStore } from './secrets';
@@ -14,7 +14,8 @@ import type { LostRequests } from './security/broken-loads';
 import type { SettingsStore } from './settings';
 import { SocksDoor } from './socks-door';
 import { addressOf, type Failure, type Tab, type TabManager } from './tabs';
-import { Tor } from './tor';
+import { Tor, type TorPlan } from './tor';
+import { BridgeBench, bridgeLines, readBridges } from './tor-bridges';
 import { Vpn } from './vpn';
 import { readWireGuard, type WireGuard } from './wireguard';
 
@@ -97,6 +98,9 @@ interface Attempt {
  */
 export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, number]; retry: [number, number] }> {
   readonly tor = new Tor();
+  readonly bench = new BridgeBench();
+  /** Чем закончилась проверка мостов. */
+  verdict = '';
   readonly vpn = new Vpn();
   /** Идут ли загрузки: пока идут, VPN не выключаем, даже если вкладку закрыли. */
   busy: () => boolean = () => false;
@@ -111,6 +115,9 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
   /** Вкладки, которые ждут подключения к Tor или VPN. */
   /** Вкладки, где человек решил оставить обход и для сайтов из списка «Всегда напрямую». */
   private readonly kept = new Set<number>();
+  /** Вкладки с Tor, где играет видео, и те, где человек уже ответил на предложение VPN. */
+  private readonly videos = new Set<number>();
+  private readonly stay = new Set<number>();
   private readonly waiting = new Map<number, { url: string; exit: 'tor' | 'vpn' }>();
   private readonly timers = new Map<number, NodeJS.Timeout>();
   private readonly authTries = new Map<string, number>();
@@ -135,12 +142,20 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
     for (const [site, s] of Object.entries(sites)) if (!s.manual && Date.now() - s.time > REMEMBER_MS) delete sites[site];
     void this.apply();
     this.places.on('change', () => this.emit('change'));
+    this.bench.on('change', () => this.emit('change'));
+    this.tor.plan = () => this.torPlan();
     lost.notice = () => this.noticeLost();
 
     tabs.on('attach', (tab) => {
       const { wc } = tab;
       wc.on('did-navigate', (_e, url, code) => {
         if (tab.wc === wc) this.onOpened(tab, url, code);
+      });
+      wc.on('media-started-playing', () => {
+        if (tab.wc === wc && tab.exit === 'tor') void this.seeVideo(tab);
+      });
+      wc.on('did-start-navigation', (e) => {
+        if (e.isMainFrame && !e.isSameDocument && this.videos.delete(tab.id)) this.emit('change');
       });
       this.setLeakPolicy(tab);
       const { id } = wc;
@@ -151,6 +166,8 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
       this.trying.delete(tab.id);
       this.waiting.delete(tab.id);
       this.kept.delete(tab.id);
+      this.videos.delete(tab.id);
+      this.stay.delete(tab.id);
     });
     tabs.rescue = (tab, url, error) => this.rescue(tab, url, error);
     tabs.routes = (tab, url, from) => this.routes(tab, url, from);
@@ -256,6 +273,33 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
     this.emit('change');
   }
 
+  /** Видео через Tor тормозит. Сами вкладку не переключаем: сайт увидел бы другой адрес. */
+  vpnOffer(tab: Tab): boolean {
+    return tab.exit === 'tor' && this.videos.has(tab.id) && !this.stay.has(tab.id) && this.exits.includes('vpn') && !tab.wc.isDestroyed() && /^https?:/.test(tab.wc.getURL());
+  }
+
+  /** Музыка через Tor идёт нормально, предлагаем только при настоящем видео. */
+  private async seeVideo(tab: Tab): Promise<void> {
+    const { wc } = tab;
+    const script = "[...document.querySelectorAll('video')].some((v) => !v.paused && v.videoWidth >= 320 && v.clientWidth >= 200)";
+    for (const wait of [1500, 6000]) {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      if (wc.isDestroyed() || tab.exit !== 'tor') return;
+      const frames = wc.mainFrame.framesInSubtree.slice(0, 20);
+      const seen = await Promise.all(frames.map((f) => f.executeJavaScript(script).catch(() => false)));
+      if (!seen.includes(true)) continue;
+      this.videos.add(tab.id);
+      return void this.emit('change');
+    }
+  }
+
+  settleOffer(tab: Tab, yes: boolean): void {
+    if (!this.vpnOffer(tab)) return;
+    this.stay.add(tab.id);
+    if (yes) this.setTab(tab, 'vpn');
+    this.emit('change');
+  }
+
   /** Сайт этого адреса в списке «Всегда напрямую». */
   onlyDirect(url: string): boolean {
     return this.data.never.includes(siteOf(hostOf(url)));
@@ -347,17 +391,78 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
     this.realign();
   }
 
-  async setTor(patch: { on?: boolean; bridges?: boolean }): Promise<void> {
+  async setTor(patch: { on?: boolean; early?: boolean; bridge?: TorBridge; country?: string; own?: string }): Promise<string | null> {
     const { tor } = this.data;
-    if (typeof patch.bridges === 'boolean' && patch.bridges !== tor.bridges) {
-      tor.bridges = patch.bridges;
-      this.tor.stop();
+    const way = (): string => JSON.stringify(this.tor.plan());
+    const before = way();
+    if (typeof patch.own === 'string') {
+      const own = readBridges(patch.own);
+      if (!own) return 'Это не похоже на мосты. Каждая строка выглядит так: obfs4 192.0.2.1:443 ОТПЕЧАТОК cert=… iat-mode=0';
+      tor.own = own;
+      if (!own.length && tor.bridge === 'own') tor.bridge = 'auto';
     }
+    if (patch.bridge && TOR_BRIDGES.includes(patch.bridge)) {
+      tor.bridge = patch.bridge;
+      tor.bridges = false;
+    }
+    if (typeof patch.country === 'string' && /^([A-Z]{2})?$/.test(patch.country)) tor.country = patch.country;
+    if (typeof patch.early === 'boolean') tor.early = patch.early;
     if (typeof patch.on === 'boolean') tor.on = patch.on;
-    if (tor.on) return this.changed();
+    if (tor.on) {
+      // Соединение перестраиваем, только если выбор действительно другой.
+      if (way() !== before) {
+        this.places.forget('tor');
+        this.tor.restart();
+      }
+      await this.changed();
+      return null;
+    }
     this.tor.stop();
     for (const [id, w] of [...this.waiting]) if (w.exit === 'tor') this.giveUp(id);
     await this.dropped('tor');
+    return null;
+  }
+
+  private torPlan(): TorPlan {
+    const { bridge, bridges, own, best, country } = this.data.tor;
+    return { bridges: bridgeLines(bridge, own, best), straight: bridge === 'auto' ? bridges : bridge !== 'off', fallback: bridge === 'auto', country };
+  }
+
+  /** Подключает Tor вместе с браузером, если им уже пользовались. Тогда первая вкладка не ждёт. */
+  warmTor(): void {
+    const { on, accepted, early } = this.data.tor;
+    if (on && accepted && early) this.tor.start();
+  }
+
+  /** Узнаёт страну, адрес и задержку выхода, даже если вкладок с Tor нет. */
+  lookTor(): void {
+    if (this.tor.status === 'ready') void this.places.look('tor', this.sessions.tor);
+  }
+
+  /** «Сменить сервер»: новые узлы сразу для всех вкладок с Tor. */
+  renewAllTor(): void {
+    if (this.tor.status !== 'ready') return;
+    this.tor.renew(() => true);
+    this.places.forget('tor');
+    for (const tab of this.tabs.list) if (tab.exit === 'tor' && !tab.asleep && !tab.wc.isDestroyed() && /^https?:/.test(tab.wc.getURL())) tab.wc.reload();
+    this.lookTor();
+    this.emit('change');
+  }
+
+  /** Меряет мосты и включает лучший. */
+  async checkBridges(): Promise<void> {
+    const { tor } = this.data;
+    if (this.bench.view.running) return this.bench.stop();
+    this.verdict = '';
+    const best = await this.bench.run(tor.own, tor.bridge === 'auto' || tor.bridge === 'off');
+    if (best === null) {
+      this.verdict = this.bench.view.rows.length ? 'Ни один мост не подключился. Прежний выбор остался.' : '';
+      return void this.emit('change');
+    }
+    const row = this.bench.view.rows.find((r) => r.best);
+    this.verdict = best ? `Самый быстрый мост: ${row?.name}. Теперь Tor подключается через него.` : 'Без моста быстрее всего, Tor так и подключается.';
+    if (best) tor.best = best;
+    await this.setTor({ bridge: best ? 'best' : 'auto' });
   }
 
   /** Решение человека для одной вкладки. auto: снова выбирает Nova. */
@@ -604,7 +709,7 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
     if (!again) this.tabs.transfer(tab, '', errorPageUrl(exit, url, this.trying.get(tab.id)?.error));
     if (exit === 'vpn') void this.startVpn();
     // Первый раз Tor запускается только после согласия на странице ожидания.
-    else if (this.data.tor.accepted) this.tor.start(this.data.tor.bridges);
+    else if (this.data.tor.accepted) this.tor.start();
     this.emit('change');
     return true;
   }
@@ -742,7 +847,7 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
   /** Подключает VPN или Tor. Tor без согласия человека не запускается. */
   async wake(exit: 'custom' | 'vpn' | 'tor'): Promise<void> {
     if (exit === 'vpn' && !this.waking('vpn')) await this.startVpn();
-    if (exit === 'tor' && !this.waking('tor') && this.data.tor.on && this.data.tor.accepted) this.tor.start(this.data.tor.bridges);
+    if (exit === 'tor' && !this.waking('tor') && this.data.tor.on && this.data.tor.accepted) this.tor.start();
   }
 
   waking(exit: 'custom' | 'vpn' | 'tor'): boolean {
@@ -797,17 +902,18 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
 
   async acceptTor(): Promise<void> {
     this.data.tor.accepted = true;
-    this.tor.start(this.data.tor.bridges);
+    this.tor.start();
     await this.changed();
   }
 
   private async torReady(): Promise<void> {
-    if (this.tor.bridged && !this.data.tor.bridges) {
+    if (this.tor.bridged && this.data.tor.bridge === 'auto' && !this.data.tor.bridges) {
       this.data.tor.bridges = true;
       this.settings.touch();
     }
     await this.apply();
     this.open('tor');
+    this.lookTor();
   }
 
   /** Связь есть: открываем адреса, которые её ждали. */

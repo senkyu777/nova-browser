@@ -64,7 +64,7 @@ export class ExitPlaces extends EventEmitter<{ change: [] }> {
     try {
       if (exit !== 'tor') {
         const { loc, ip } = readTrace(await this.get(from, TRACE_URL));
-        return isCountry(loc) ? { country: loc, ip: ip ?? '' } : null;
+        return isCountry(loc) ? { country: loc, ip: ip ?? '', ms: await this.delay(from, TRACE_URL) } : null;
       }
       const { IP: ip } = JSON.parse(await this.get(from, TOR_IP_URL)) as { IP?: unknown };
       if (typeof ip !== 'string' || !isIP(ip)) return null;
@@ -72,9 +72,15 @@ export class ExitPlaces extends EventEmitter<{ change: [] }> {
       // Поиск идёт по началу адреса, нужен точно этот.
       const own = relays.find((x) => x.exit_addresses?.includes(ip) || x.or_addresses?.some((a) => a.startsWith(`${ip}:`)));
       const country = own?.country?.toUpperCase();
-      return isCountry(country) ? { country, ip } : null;
+      return isCountry(country) ? { country, ip, ms: await this.delay(from, TOR_IP_URL) } : null;
     } catch {
       return null;
     }
+  }
+
+  /** Соединение уже открыто, поэтому время запроса и есть задержка. */
+  private async delay(from: Session, url: string): Promise<number> {
+    const start = performance.now();
+    return this.get(from, url).then(() => Math.round(performance.now() - start), () => 0);
   }
 }

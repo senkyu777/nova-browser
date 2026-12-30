@@ -471,6 +471,12 @@ main.with-nav {
 .with-nav .content > .divider {
   scroll-margin-top: 20px;
 }
+.field.lines {
+  min-height: 74px;
+  padding-block: 10px;
+  resize: vertical;
+  font: 12px/1.5 Consolas, monospace;
+}
 .with-nav .item.hit {
   border-radius: calc(12px * var(--round));
   background: var(--accent-soft);
