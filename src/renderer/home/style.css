@@ -568,7 +568,8 @@ html:not(.idle) #music.silent .body {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  width: min(640px, calc(100% - 24px));
+  /* Восемь плиток и «Добавить» в один ряд. */
+  width: min(720px, calc(100% - 24px));
   max-height: 208px;
   overflow: hidden;
   transform: translateX(-50%);

@@ -63,6 +63,7 @@ function edit(site: TopSite | null): void {
   const url = h('input', { class: 'field', value: site?.url ?? '', placeholder: 'example.com', autocomplete: 'off', spellcheck: 'false' });
   const name = h('input', { class: 'field', value: site?.name ?? '', placeholder: 'Как подписать плитку', maxlength: 40, autocomplete: 'off' });
   const bad = h('p', { class: 'bad', role: 'alert' });
+  for (const el of [url, name]) el.addEventListener('input', () => (bad.textContent = ''));
   const title = site ? 'Изменить плитку' : 'Новая плитка';
   const shut = (): void => {
     dialog.classList.add('closing');
