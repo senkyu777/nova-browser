@@ -1,8 +1,8 @@
 import { ipcMain, type Session } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
-import { join } from 'node:path';
 import { getDomain } from 'tldts';
 import { hostOf, isSignIn } from '../address';
+import { scriptWhile } from '../page-script';
 import type { SettingsStore } from '../settings';
 
 /** Проверки «вы не робот» сами изучают браузер: искажения они приняли бы за подделку. */
@@ -14,21 +14,8 @@ const CHECKS = /(^|\.)(challenges\.cloudflare\.com|hcaptcha\.com|recaptcha\.net|
  */
 export function installFingerprintGuard(sessions: Session[], settings: SettingsStore): void {
   const secret = randomBytes(16);
-  const ids = new Map<Session, string>();
   // Пока защита выключена, на страницах нет даже этого скрипта.
-  const sync = (): void => {
-    const on = settings.data.protection.fingerprint;
-    for (const s of sessions) {
-      const id = ids.get(s);
-      if (on && !id) ids.set(s, s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'fingerprint.js') }));
-      if (!on && id) {
-        s.unregisterPreloadScript(id);
-        ids.delete(s);
-      }
-    }
-  };
-  settings.on('change', sync);
-  sync();
+  scriptWhile(sessions, settings, 'fingerprint.js', () => settings.data.protection.fingerprint);
 
   /** Число, от которого зависят искажения на этой странице. 0: защита здесь выключена. */
   const seedFor = (own: string, page: string): number => {

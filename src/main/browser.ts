@@ -1,4 +1,4 @@
-import { session, type Session } from 'electron';
+import { ipcMain, session, type Session } from 'electron';
 import type { Exit, PagePrefs, SideSection, Suggestion, TorView, UiState } from '../shared/types';
 import { EXIT_LABELS } from '../shared/labels';
 import { EXITS, levelOf } from '../shared/types';
@@ -103,24 +103,6 @@ export class Browser {
   notice: { text: string; path: string } | null = null;
   private noticeTimer: NodeJS.Timeout | null = null;
 
-  /** Пока листать историю боковыми кнопками мыши не разрешили, это отменяет скрипт на страницах. */
-  private freeSideButtons(): void {
-    const ids = new Map<Session, string>();
-    const sync = (): void => {
-      for (const s of this.sites) {
-        const id = ids.get(s);
-        if (this.settings.data.sideButtons === (id === undefined)) continue;
-        if (id === undefined) ids.set(s, s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'mouse.js') }));
-        else {
-          s.unregisterPreloadScript(id);
-          ids.delete(s);
-        }
-      }
-    };
-    this.settings.on('change', sync);
-    sync();
-  }
-
   constructor() {
     // Помощника ИИ больше нет: его ключи на компьютере не нужны.
     for (const old of ['gemini', 'openrouter']) if (this.secrets.has(old)) void this.secrets.set(old, '');
@@ -128,20 +110,17 @@ export class Browser {
     this.safeBrowsing.init();
     this.safeBrowsing.lists.start();
     installFingerprintGuard(this.sites, this.settings);
-    this.freeSideButtons();
+    ipcMain.on('nova:side-buttons', (e) => void (e.returnValue = this.settings.data.sideButtons));
     // Защита, пароли и загрузки во всех сессиях одинаковые.
     this.twitch.serve(this.web);
     for (const s of this.sites) {
       introduce(s);
-      s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'page.js') });
-      s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'volume.js') });
-      s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'media.js') });
-      s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'google-answer.js') });
+      s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'site.js') });
       installRequestFilter(s, this.settings, this.adblock, this.safeBrowsing, this.tabs, this.proxy, this.lost, this.twitch);
       installPermissions(s, this.settings, this.tabs);
       this.downloads.attach(s, this.tabs, EXITS.find((exit) => this.exits[exit] === s) ?? '');
     }
-    this.adblock.attach(...this.sites);
+    this.adblock.attach(this.sites);
     this.tabs.background = this.appearance.native().bg;
     this.shell = new BrowserWindowShell(this.tabs, this.appearance.native(), this.web);
     this.playing = new NowPlaying(this);
@@ -157,8 +136,6 @@ export class Browser {
       this.sendPages('settings');
     });
     installIpc(this);
-    // И во вкладках с прокси, VPN и Tor: иначе кнопка «Установить» там не работает.
-    for (const s of this.sites) s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'webstore.js') });
     serveStorePage(this.extensions, this.tabs);
     this.extensions.on('action', () => this.touch());
     this.extensions.on('change', () => {

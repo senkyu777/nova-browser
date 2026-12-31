@@ -29,8 +29,10 @@ const extensionsPreloadPath = {
         /function resolvePreloadPath\(modulePath\) \{[\s\S]*?\n\}\n/,
         "function resolvePreloadPath() {\n  return path3.join(__dirname, '..', 'preload', 'extensions.js');\n}\n",
       );
-      if (contents === source) throw new Error('electron-chrome-extensions изменился, проверьте scripts/build.mjs');
-      return { contents, loader: 'js' };
+      // Рамки получают этот код из preload/site.js, отдельный файл нужен только фоновым скриптам расширений.
+      const single = contents.replace(/session2\.registerPreloadScript\(\{\s*id: "crx-mv2-preload",[\s\S]*?\}\);/, '');
+      if (contents === source || single === contents) throw new Error('electron-chrome-extensions изменился, проверьте scripts/build.mjs');
+      return { contents: single, loader: 'js' };
     });
   },
 };
@@ -62,12 +64,8 @@ results.push(await build({
   ...common,
   entryPoints: {
     chrome: join(src, 'preload/chrome.ts'),
-    page: join(src, 'preload/page.ts'),
+    site: join(src, 'preload/site.ts'),
     guard: join(src, 'preload/guard.ts'),
-    volume: join(src, 'preload/volume.ts'),
-    mouse: join(src, 'preload/mouse.ts'),
-    media: join(src, 'preload/media.ts'),
-    'google-answer': join(src, 'preload/google-answer.ts'),
     fingerprint: join(src, 'preload/fingerprint.ts'),
   },
   outdir: join(dist, 'preload'),
@@ -78,6 +76,11 @@ results.push(await build({
 }));
 
 const modules = join(root, 'node_modules');
+/** Код, который нужен только на некоторых адресах. На остальных Chromium до него не доходит. */
+const onlyAt = async (condition, code) => {
+  const site = join(dist, 'preload/site.js');
+  await writeFile(site, `${await readFile(site, 'utf8')}\nif (${condition}) (() => {\n${code}\n})();\n`);
+};
 // Переводчик: код для страницы и движок Mozilla, который запускается отдельным процессом.
 results.push(await build({ ...common, entryPoints: { 'translate-page': join(src, 'main/translate/page.ts') }, outdir: join(dist, 'main'), platform: 'browser', format: 'iife', target: 'chrome140' }));
 for (const file of ['translator-worker.js', 'bergamot-translator-worker.js', 'bergamot-translator-worker.wasm']) {
@@ -98,6 +101,7 @@ for (const file of ['translator-worker.js', 'bergamot-translator-worker.js', 'be
   // В Chrome объект не заморожен, и часть расширений дописывает в него своё.
   fixed = swap(fixed, 'Object.freeze(chrome);', '');
   await writeFile(join(dist, 'preload/extensions.js'), fixed);
+  await onlyAt("location.protocol === 'chrome-extension:'", fixed);
 }
 {
   // Точное сравнение вместо начала адреса: иначе подходит и сайт с похожим именем.
@@ -110,7 +114,7 @@ for (const file of ['translator-worker.js', 'bergamot-translator-worker.js', 'be
     // Пакет выдаёт браузер за Chrome на Mac. Магазин работает и с настоящим User-Agent.
     .replace('function overrideUserAgent() {', 'function overrideUserAgent() { return;');
   if (!fixed.includes('location.origin === "https://chromewebstore') || !fixed.includes('function updateBranding() { return;') || !fixed.includes('function overrideUserAgent() { return;')) throw new Error('electron-chrome-web-store изменился, проверьте scripts/build.mjs');
-  await writeFile(join(dist, 'preload/webstore.js'), fixed);
+  await onlyAt("location.origin === 'https://chromewebstore.google.com'", fixed);
 }
 
 const renderer = join(src, 'renderer');

@@ -1,5 +1,6 @@
 import { WebContentsView, ipcMain, type Session, type WebContents, type WebFrameMain } from 'electron';
 import { EventEmitter } from 'node:events';
+import { freemem, totalmem } from 'node:os';
 import { GROUP_HUES, type PermissionKind, type PermissionPrompt, type Exit, type ProxyRoute, type SiteSound, type TabGroup } from '../shared/types';
 import { HOME, errorPageUrl, errorTarget, hostOf, isErrorPage } from './address';
 import type { HistoryStore } from './library';
@@ -16,6 +17,9 @@ const ICON_TRIES = 6;
 const ICON_RETRY_MS = 5 * 60_000;
 const ERR_ABORTED = -3;
 const SWEEP_MS = 20_000;
+/** Памяти компьютера осталось мало: вкладки засыпают раньше, чем выбрано в настройках. */
+const LOW_MEMORY = 0.12;
+const LOW_MEMORY_MINUTES = 5;
 const SPLIT_MIN = 0.2;
 /** Chromium снимает отметку «звучит» в каждой паузе между нотами, а вкладка молчит только после двух секунд. */
 const HUSH_MS = 2000;
@@ -812,8 +816,9 @@ export class TabManager extends EventEmitter<TabEvents> {
   }
 
   private async sweep(): Promise<void> {
-    const minutes = this.settings.data.sleepAfter;
-    if (!minutes) return;
+    const chosen = this.settings.data.sleepAfter;
+    if (!chosen) return;
+    const minutes = freemem() / totalmem() < LOW_MEMORY ? Math.min(chosen, LOW_MEMORY_MINUTES) : chosen;
     for (const tab of [...this.list]) {
       if (Date.now() - tab.seenAt < minutes * 60_000 || !this.canSleep(tab)) continue;
       if (this.settings.data.sleepExcept.includes(this.siteOf(tab))) continue;

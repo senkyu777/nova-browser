@@ -2,10 +2,11 @@ import { ElectronBlocker } from '@ghostery/adblocker-electron';
 import { app, ipcMain, utilityProcess, type IpcMainEvent, type IpcMainInvokeEvent, type Session } from 'electron';
 import { EventEmitter } from 'node:events';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { getDomain } from 'tldts';
 import { hostOf, isSignIn } from '../address';
+import { scriptWhile } from '../page-script';
 import type { SettingsStore } from '../settings';
 import { JsonStore } from '../store';
 import { LISTS, RESOURCES, TRACKERS, type FilterJob } from './filter-lists';
@@ -15,6 +16,8 @@ const RETRY_MS = 60_000;
 const FETCH_MS = 60_000;
 
 type Details = Electron.OnBeforeRequestListenerDetails;
+/** Полный набор фильтров или только трекеры. */
+type Kind = 'full' | 'trackers';
 type BlockResult = { cancel?: boolean; redirectURL?: string };
 
 /** Что страница получает до запуска своих скриптов. */
@@ -41,13 +44,14 @@ export class Adblock extends EventEmitter<{ change: [] }> {
   error: string | null = null;
   updatedAt: number | null = null;
   updating = false;
-  private engine: ElectronBlocker | null = null;
-  /** Только трекеры: для тех, у кого реклама не блокируется. */
-  private trackers: ElectronBlocker | null = null;
+  /**
+   * Наборы в памяти: полный и только трекеры, для тех, у кого реклама не блокируется.
+   * Обычно нужен один из двух, поэтому каждый читается с диска при первом обращении.
+   */
+  private kept: Partial<Record<Kind, ElectronBlocker>> = {};
   private timer: NodeJS.Timeout | null = null;
   private readonly dir = join(app.getPath('userData'), 'nova', 'filters');
-  private readonly cache = join(this.dir, 'engine.bin');
-  private readonly light = join(this.dir, 'trackers.bin');
+  private readonly files: Record<Kind, string> = { full: join(this.dir, 'engine.bin'), trackers: join(this.dir, 'trackers.bin') };
   private readonly stats = new JsonStore('adblock-stats', { total: 0 }, (raw, d) => {
     const total = Number((raw as { total?: unknown } | null)?.total);
     return Number.isFinite(total) && total >= 0 ? { total } : d;
@@ -58,6 +62,27 @@ export class Adblock extends EventEmitter<{ change: [] }> {
     private readonly service: Session,
   ) {
     super();
+    // Выключенный набор память не занимает.
+    settings.on('change', () => {
+      const { adblock, trackers } = settings.data.protection;
+      if (!adblock) delete this.kept.full;
+      if (!trackers) delete this.kept.trackers;
+    });
+  }
+
+  private set(kind: Kind): ElectronBlocker | null {
+    const kept = this.kept[kind];
+    if (kept || !this.ready || !existsSync(this.files[kind])) return kept ?? null;
+    try {
+      return (this.kept[kind] = ElectronBlocker.deserialize(readFileSync(this.files[kind])));
+    } catch (e) {
+      // Файл испорчен или от другой версии: собираем заново.
+      console.error('Фильтры на диске:', e);
+      this.ready = false;
+      this.kept = {};
+      void this.refresh();
+      return null;
+    }
   }
 
   get total(): number {
@@ -70,10 +95,8 @@ export class Adblock extends EventEmitter<{ change: [] }> {
   }
 
   /** Подключает скрытие рекламных блоков и скрипты фильтров. */
-  attach(...sessions: Session[]): void {
-    for (const session of sessions) {
-      session.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'guard.js') });
-    }
+  attach(sessions: Session[]): void {
+    scriptWhile(sessions, this.settings, 'guard.js', () => this.settings.data.protection.adblock);
     // Ответ синхронный: страница ждёт его и не успевает прочитать рекламу раньше фильтров.
     ipcMain.on('nova:guard', (event, url: unknown, top: unknown) => {
       let answer = NOTHING;
@@ -85,9 +108,10 @@ export class Adblock extends EventEmitter<{ change: [] }> {
       event.returnValue = answer;
     });
     ipcMain.handle('nova:guard-more', (event, url: unknown, found: PageFeatures) => {
-      if (!this.engine || !this.allowed(event, String(url), false)) return '';
+      const engine = this.allowed(event, String(url), false) ? this.set('full') : null;
+      if (!engine) return '';
       const { hostname, domain } = names(String(url));
-      return this.engine.getCosmeticsFilters({
+      return engine.getCosmeticsFilters({
         url: String(url),
         hostname,
         domain,
@@ -121,13 +145,14 @@ export class Adblock extends EventEmitter<{ change: [] }> {
 
   /** Полный набор фильтров включает и трекеры. */
   private engineFor(page: string): ElectronBlocker | null {
-    if (this.hides(page)) return this.engine;
-    return !isSignIn(page) && this.settings.isOn('trackers', hostOf(page)) ? this.trackers : null;
+    if (this.hides(page)) return this.set('full');
+    return !isSignIn(page) && this.settings.isOn('trackers', hostOf(page)) ? this.set('trackers') : null;
   }
 
   private guard(event: IpcMainEvent, url: string, top: boolean): PageGuard {
-    if (!this.engine || !this.allowed(event, url, top)) return NOTHING;
-    const { active, styles, scripts } = this.engine.getCosmeticsFilters({
+    const engine = this.allowed(event, url, top) ? this.set('full') : null;
+    if (!engine) return NOTHING;
+    const { active, styles, scripts } = engine.getCosmeticsFilters({
       url,
       ...names(url),
       getBaseRules: true,
@@ -139,20 +164,18 @@ export class Adblock extends EventEmitter<{ change: [] }> {
     return active ? { css: styles, scripts } : NOTHING;
   }
 
-  /** Сохранённые фильтры читаются сразу, до первой вкладки: иначе она откроется с рекламой. */
+  /** Сохранённые фильтры готовы до первой вкладки: иначе она откроется с рекламой. */
   async load(): Promise<void> {
-    if (!this.engine) {
-      try {
-        this.use(ElectronBlocker.deserialize(readFileSync(this.cache)), null, statSync(this.cache).mtimeMs);
-        // После обновления Nova этого файла ещё нет: сразу собираем заново.
-        if (existsSync(this.light)) this.trackers = ElectronBlocker.deserialize(readFileSync(this.light));
-        else this.updatedAt = 0;
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') await unlink(this.cache).catch(() => {});
-      }
-      // Фильтры версии 1.4: в них не было RU AdList.
-      void rm(join(this.dir, '..', 'adblock-engine.bin'), { force: true }).catch(() => {});
+    if (!this.ready && existsSync(this.files.full)) {
+      // После обновления Nova второго файла ещё нет: сразу собираем заново.
+      const whole = existsSync(this.files.trackers);
+      this.ready = true;
+      this.error = null;
+      this.updatedAt = whole ? statSync(this.files.full).mtimeMs : 0;
+      this.emit('change');
     }
+    // Фильтры версии 1.4: в них не было RU AdList.
+    void rm(join(this.dir, '..', 'adblock-engine.bin'), { force: true }).catch(() => {});
     if (this.updatedAt && Date.now() - this.updatedAt < REFRESH_MS) this.schedule(REFRESH_MS - (Date.now() - this.updatedAt));
     else await this.refresh();
   }
@@ -179,17 +202,21 @@ export class Adblock extends EventEmitter<{ change: [] }> {
       if (!(await this.download(RESOURCES, resources))) failed++;
       if (!texts.length) throw new Error('Списки не скачались');
       if (!(await stat(resources).catch(() => null))) await writeFile(resources, '{"scriptlets":[],"redirects":[]}');
-      const out = `${this.cache}.tmp`;
-      const light = `${this.light}.tmp`;
+      const out = `${this.files.full}.tmp`;
+      const light = `${this.files.trackers}.tmp`;
       await this.compile({ texts: texts.sort(), resources, out, trackers: texts.filter((f) => TRACKERS.test(f)), light });
-      const engine = ElectronBlocker.deserialize(await readFile(out));
+      // Оба набора проверяются, а в памяти остаётся тот, что нужен сейчас.
+      const full = ElectronBlocker.deserialize(await readFile(out));
       const trackers = ElectronBlocker.deserialize(await readFile(light));
-      await rename(out, this.cache);
-      await rename(light, this.light);
-      this.use(engine, trackers, Date.now());
+      await rename(out, this.files.full);
+      await rename(light, this.files.trackers);
+      this.kept = this.settings.data.protection.adblock ? { full } : { trackers };
+      this.ready = true;
+      this.error = null;
+      this.updatedAt = Date.now();
       this.schedule(failed ? RETRY_MS * 10 : REFRESH_MS);
     } catch (e) {
-      this.error = this.engine ? null : 'Не удалось загрузить списки фильтров';
+      this.error = this.ready ? null : 'Не удалось загрузить списки фильтров';
       console.error('Списки фильтров:', e);
       this.schedule(RETRY_MS);
     } finally {
@@ -218,15 +245,6 @@ export class Adblock extends EventEmitter<{ change: [] }> {
       child.once('exit', (code) => (code === 0 ? resolve() : reject(new Error(`Разбор списков закончился с кодом ${code}`))));
       child.postMessage(job);
     });
-  }
-
-  private use(engine: ElectronBlocker, trackers: ElectronBlocker | null, updatedAt: number): void {
-    this.engine = engine;
-    this.trackers = trackers;
-    this.ready = true;
-    this.error = null;
-    this.updatedAt = updatedAt;
-    this.emit('change');
   }
 
   private schedule(ms: number): void {
