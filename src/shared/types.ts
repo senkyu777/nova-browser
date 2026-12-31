@@ -633,7 +633,9 @@ export interface TabGroup {
 
 /** Вкладка засыпает, как только открыли другую. */
 export const SLEEP_NOW = -1;
-export const SLEEP_MINUTES = [0, SLEEP_NOW, 5, 10, 15, 30, 60, 120, 180];
+/** До минуты включительно: вкладку только что смотрели, поэтому к остановленной музыке и непрочитанным страницам правила мягче. */
+export const SLEEP_SOON = 1;
+export const SLEEP_MINUTES = [0, SLEEP_NOW, 0.5, 1, 5, 10, 15, 30, 60, 120, 180];
 
 export const SIDE_SECTIONS = ['tabs', 'bookmarks', 'history', 'downloads'] as const;
 export type SideSection = (typeof SIDE_SECTIONS)[number];

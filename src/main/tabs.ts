@@ -1,7 +1,7 @@
 import { WebContentsView, ipcMain, type Session, type WebContents, type WebFrameMain } from 'electron';
 import { EventEmitter } from 'node:events';
 import { freemem, totalmem } from 'node:os';
-import { SLEEP_NOW, GROUP_HUES, type PermissionKind, type PermissionPrompt, type Exit, type ProxyRoute, type SiteSound, type TabGroup } from '../shared/types';
+import { SLEEP_NOW, SLEEP_SOON, GROUP_HUES, type PermissionKind, type PermissionPrompt, type Exit, type ProxyRoute, type SiteSound, type TabGroup } from '../shared/types';
 import { HOME, errorPageUrl, errorTarget, hostOf, isErrorPage } from './address';
 import type { HistoryStore } from './library';
 import { siteOf } from './proxy';
@@ -438,7 +438,8 @@ export class TabManager extends EventEmitter<TabEvents> {
     const { visible } = this;
     for (const t of before) t.left = !visible.includes(t);
     for (const t of visible) t.left = false;
-    if (this.settings.data.sleepAfter === SLEEP_NOW && before.some((t) => t.left)) setTimeout(() => void this.sweep(), LEAVE_MS).unref();
+    const wait = this.sleepSoon();
+    if (wait && before.some((t) => t.left)) setTimeout(() => void this.sweep(), wait).unref();
     const group = this.groups.get(tab.group);
     if (group) group.collapsed = false;
     for (const t of this.visible) this.wake(t);
@@ -835,15 +836,22 @@ export class TabManager extends EventEmitter<TabEvents> {
     void wc.navigationHistory.restore({ entries, index: active }).catch(() => {});
   }
 
+  /** Через сколько миллисекунд усыплять вкладку, с которой ушли. 0: срок длинный, хватает обычного обхода. */
+  private sleepSoon(): number {
+    const chosen = this.settings.data.sleepAfter;
+    if (chosen === SLEEP_NOW) return LEAVE_MS;
+    return chosen <= SLEEP_SOON ? chosen * 60_000 : 0;
+  }
+
   private async sweep(): Promise<void> {
     const chosen = this.settings.data.sleepAfter;
     if (!chosen) return;
-    const now = chosen === SLEEP_NOW;
+    const soon = this.sleepSoon();
     const minutes = freemem() / totalmem() < LOW_MEMORY ? Math.min(chosen, LOW_MEMORY_MINUTES) : chosen;
     for (const tab of [...this.list]) {
       const away = (Date.now() - tab.seenAt) / 60_000;
-      const calm = now && away < CALM_MINUTES;
-      if (now ? (calm && !tab.left) || away * 60_000 < LEAVE_MS - 50 : away < minutes) continue;
+      const calm = soon > 0 && away < CALM_MINUTES;
+      if (soon ? (calm && !tab.left) || away * 60_000 < soon - 50 : away < minutes) continue;
       if (!this.canSleep(tab) || this.settings.data.sleepExcept.includes(this.siteOf(tab))) continue;
       await this.sleep(tab, calm);
     }

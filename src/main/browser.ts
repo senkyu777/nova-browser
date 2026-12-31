@@ -443,7 +443,8 @@ export class Browser {
       value: `?${text}`,
     };
     const url = toUrl(text);
-    const usual = complete ? this.links.complete(text) : null;
+    // Пробел после слова значит, что запрос пишут дальше: «google» дописываем до google.com, а «google » уже нет.
+    const usual = complete && query === text ? this.links.complete(text) : null;
     const first: Suggestion[] = usual ? [usual] : [];
     if (url && (!usual || bare(usual.value) !== bare(url))) first.push({ type: 'url', title: text, value: url });
     const known = new Set(first.map((s) => bare(s.value)));
@@ -488,7 +489,7 @@ export class Browser {
     if (text.length < 2 || toUrl(text) || /:\/|[@/\\]|^www\./i.test(text)) return [];
     const phrases = await this.phrases(text);
     if (!phrases.length) return [];
-    const base = this.suggest(text, complete);
+    const base = this.suggest(query, complete);
     const known = new Set(base.map((s) => s.title.toLowerCase()).concat(text.toLowerCase()));
     const fresh = phrases
       .filter((p) => !known.has(p.toLowerCase()))

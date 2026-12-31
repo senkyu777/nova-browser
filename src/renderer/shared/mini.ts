@@ -21,11 +21,14 @@ export const bars = (n: number): HTMLElement =>
 export const tab = (name: string, cls = '', mark: IconName | null = null, back: C = null, part = ''): HTMLElement =>
   h('span', { class: `m-tab ${cls}`, 'data-part': part || null }, back, mark ? icon(mark) : null, h('span', { class: 'up' }, name));
 
+/** Сроки до минуты: «30 секунд», «1 минуту». */
+const short = (m: number): string => (m < 1 ? `${m * 60} секунд` : '1 минуту');
+
 export const sleepText = (minutes: number): string =>
-  !minutes ? 'не засыпают' : minutes === SLEEP_NOW ? 'засыпают сразу, как открыть другую' : minutes < 60 ? `засыпают через ${minutes} минут` : minutes === 60 ? 'засыпают через час' : `засыпают через ${minutes / 60} часа`;
+  !minutes ? 'не засыпают' : minutes === SLEEP_NOW ? 'засыпают сразу, как открыть другую' : minutes <= 1 ? `засыпают через ${short(minutes)}` : minutes < 60 ? `засыпают через ${minutes} минут` : minutes === 60 ? 'засыпают через час' : `засыпают через ${minutes / 60} часа`;
 export const sleepOptions = SLEEP_MINUTES;
 /** То же для выпадающего списка. */
-export const sleepLabel = (m: number): string => (!m ? 'Никогда' : m === SLEEP_NOW ? 'Сразу' : m < 60 ? `Через ${m} минут` : m === 60 ? 'Через час' : `Через ${m / 60} часа`);
+export const sleepLabel = (m: number): string => (!m ? 'Никогда' : m === SLEEP_NOW ? 'Сразу' : m <= 1 ? `Через ${short(m)}` : m < 60 ? `Через ${m} минут` : m === 60 ? 'Через час' : `Через ${m / 60} часа`);
 
 /** Маленькое окно Nova, которое показывает настройки такими, какие они есть сейчас. */
 export function miniWindow(s: Settings): HTMLElement {
