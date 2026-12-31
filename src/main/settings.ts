@@ -35,6 +35,7 @@ import { TITLE, cleanTitle } from '../shared/title';
 import { GLASS, cleanGlass } from '../shared/glass';
 import { STYLES, type StyleName } from '../shared/styles';
 import { cleanPalette, isPalette, type Theme } from '../shared/theme';
+import { EQ_FLAT, cleanEqSettings } from '../shared/eq';
 import { VISUALIZER, cleanVisualizer } from '../shared/visualizer';
 import { validSearchTemplate } from './address';
 import { JsonStore } from './store';
@@ -82,6 +83,7 @@ const DEFAULTS: Settings = {
   savePasswords: true,
   fillPasswords: true,
   visualizer: VISUALIZER,
+  equalizer: { last: EQ_FLAT, sites: {}, mine: [] },
   volume: 100,
   siteVolumes: {},
 };
@@ -246,6 +248,7 @@ function revive(raw: unknown, defaults: Settings): Settings {
   }
   out.glass = cleanGlass(raw.glass);
   out.visualizer = cleanVisualizer(raw.visualizer);
+  out.equalizer = cleanEqSettings(raw.equalizer);
   out.background = cleanBackground(raw.background);
   out.title = cleanTitle(raw.title);
   if (SITE_THEMES.includes(raw.siteTheme as SiteTheme)) out.siteTheme = raw.siteTheme as SiteTheme;

@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <title>Nova</title>
     <link rel="stylesheet" href="/shared/base.css" />
+    <link rel="stylesheet" href="/shared/downloads.css" />
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="/shared/look.css" id="look" />
   </head>
@@ -45,6 +46,7 @@
         </div>
         <div id="extensions"></div>
         <button id="puzzle" class="ib" title="Расширения" aria-label="Расширения" data-icon="puzzle" hidden></button>
+        <button id="eq" class="ib" title="Эквалайзер" aria-label="Эквалайзер" aria-haspopup="dialog" data-icon="equalizer"></button>
         <button id="downloads" class="ib" title="Загрузки (Ctrl+J)" aria-label="Загрузки" data-icon="download">
           <svg id="ring" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" pathLength="100" /></svg>
         </button>
@@ -68,6 +70,8 @@
     <div id="cmd-pop" class="pop" role="dialog" aria-label="Командная строка" hidden></div>
     <div id="group-pop" class="pop" role="dialog" aria-label="Группа вкладок" hidden></div>
     <div id="ext-pop" class="pop" role="dialog" aria-label="Расширения" hidden></div>
+    <div id="dl-pop" class="pop" role="dialog" aria-label="Загрузки" hidden></div>
+    <div id="eq-pop" class="pop" role="dialog" aria-label="Эквалайзер" hidden></div>
     <div id="sound-pop" class="pop" role="dialog" aria-label="Вкладка и её громкость" hidden></div>
     <div id="ask-pop" class="pop" role="alertdialog" aria-labelledby="ask-title" hidden></div>
     <div id="keys-pop" class="pop" role="dialog" aria-label="Пароли для этого сайта" hidden></div>

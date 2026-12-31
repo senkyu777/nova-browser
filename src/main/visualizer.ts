@@ -10,18 +10,8 @@ export class Visualizer {
   private sent = '';
 
   constructor(private readonly b: Browser) {
-    const { win, panel } = b.shell;
+    const { win } = b.shell;
     for (const event of ['minimize', 'restore', 'show', 'hide'] as const) win.on(event as 'show', () => this.update());
-    b.web.setDisplayMediaRequestHandler((request, give) => {
-      const own = panel.webContents.mainFrame;
-      const { frame } = request;
-      const tab = b.tabs.byId(this.tab);
-      // Сайтам захват закрыт ещё в permissions.ts, здесь вторая проверка.
-      const allowed = frame !== null && frame.processId === own.processId && frame.routingId === own.routingId;
-      if (!allowed || request.videoRequested || !tab || tab.wc.isDestroyed()) return give({});
-      // enableLocalEcho: вкладка продолжает звучать сама, второй раз звук никто не играет.
-      give({ audio: tab.wc.mainFrame, enableLocalEcho: true });
-    });
   }
 
   /** Панель загрузилась заново и ничего не помнит. */

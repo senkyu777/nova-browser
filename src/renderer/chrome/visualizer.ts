@@ -2,6 +2,7 @@ import type { VisualizerSettings } from '../../shared/visualizer';
 import { BANDS, Contour } from '../shared/contour';
 import { still } from '../shared/motion';
 import { call } from './api';
+import { grab } from './capture';
 import { SIZE, Spectrum } from './spectrum';
 import type { TabStrip } from './tabstrip';
 
@@ -55,14 +56,8 @@ export class Visualizer {
     this.stop();
     const run = this.run;
     if (!tab || still()) return;
-    let stream: MediaStream | null = null;
-    try {
-      // Обработка голоса портит музыку, а без latency буфер вчетверо длиннее.
-      const audio: MediaTrackConstraints & { latency: number } = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, latency: 0.01 };
-      stream = await navigator.mediaDevices.getDisplayMedia({ audio, video: false });
-    } catch {
-      /* ниже: дыхание вместо ритма */
-    }
+    // null: ниже дыхание вместо ритма.
+    const stream = await grab(tab, true);
     if (run !== this.run) return stream?.getTracks().forEach((t) => t.stop());
     this.sealed = !stream;
     if (stream) this.sound = new Spectrum(stream);

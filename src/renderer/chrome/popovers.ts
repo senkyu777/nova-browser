@@ -17,7 +17,7 @@ interface PageShot {
 /** Столько меню тает, столько же в style.css (.pop). */
 const CLOSE_MS = 150;
 
-export type PopName = 'login-pop' | 'suggest' | 'menu' | 'site' | 'prompt' | 'proxy-pop' | 'keys-pop' | 'ext-pop' | 'ask-pop' | 'cmd-pop' | 'group-pop' | 'sound-pop' | 'account-pop';
+export type PopName = 'eq-pop' | 'dl-pop' | 'login-pop' | 'suggest' | 'menu' | 'site' | 'prompt' | 'proxy-pop' | 'keys-pop' | 'ext-pop' | 'ask-pop' | 'cmd-pop' | 'group-pop' | 'sound-pop' | 'account-pop';
 
 /**
  * Одновременно открыта одна панель. На это время верхний слой растягивается

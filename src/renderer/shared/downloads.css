@@ -1,0 +1,168 @@
+/* Строка загрузки: одна и та же на странице и в окне у кнопки. */
+.dl {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 9px 10px 9px 12px;
+  overflow: hidden;
+  border-radius: calc(12px * var(--round));
+}
+.dl::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--accent-soft);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s;
+}
+.dl:hover::before {
+  opacity: 0.5;
+}
+.dl > * {
+  position: relative;
+}
+.dl .dl-graph {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  height: 70%;
+  pointer-events: none;
+}
+.dl:not([data-state='progress'], [data-state='paused']) :is(.dl-graph, .dl-track) {
+  display: none;
+}
+.dl-face {
+  display: grid;
+  flex: none;
+  place-items: center;
+  align-content: center;
+  width: 44px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: calc(10px * var(--round));
+  background: var(--surface-3);
+  color: var(--accent);
+}
+.dl-face svg.i {
+  width: 18px;
+  height: 18px;
+}
+.dl-face b {
+  font: 700 10px/12px var(--font-ui, inherit);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-2);
+}
+.dl-face img {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+.dl-face.photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.dl-text {
+  flex: 1;
+  min-width: 0;
+}
+.dl-name {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+.dl-name:not(:disabled):hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.dl-name:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.dl[data-state='gone'] .dl-name {
+  text-decoration: line-through;
+}
+.dl:is([data-state='gone'], [data-state='cancelled'], [data-state='failed']) :is(.dl-name, .dl-face) {
+  opacity: 0.6;
+}
+.dl-hint {
+  margin-top: 2px;
+  overflow: hidden;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-2);
+}
+.dl[data-state='blocked'] .dl-hint {
+  white-space: normal;
+  color: var(--text);
+}
+.dl-track {
+  height: 5px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface-3);
+}
+.dl-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.4s linear;
+}
+.dl[data-state='paused'] .dl-track i {
+  background: var(--text-3);
+}
+/* Размер неизвестен: полоска бегает. */
+.dl-track.unknown i {
+  width: 30%;
+  animation: dl-run 1.3s ease-in-out infinite alternate;
+}
+@keyframes dl-run {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translateX(233%);
+  }
+}
+.no-motion .dl-track i {
+  animation: none;
+  transition: none;
+}
+.dl-tools {
+  display: flex;
+  flex: none;
+}
+.dl-tools .ib {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: calc(9px * var(--round));
+  color: var(--text-2);
+}
+.dl-tools .ib:hover {
+  color: var(--text);
+}
+/* Кнопки готового файла видны при наведении, у идущей загрузки всегда. */
+.dl:not([data-state='progress'], [data-state='paused']) .dl-tools {
+  opacity: 0.45;
+  transition: opacity 0.18s;
+}
+.dl:is(:hover, :focus-within) .dl-tools {
+  opacity: 1;
+}

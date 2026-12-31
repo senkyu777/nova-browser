@@ -62,6 +62,12 @@ export function installIpc(b: Browser): void {
     b.settings.update({ darkenExcept: on ? rest : [...rest, site] });
   };
 
+  const files = {
+    list: () => b.downloads.list(),
+    action: (_t: unknown, id: number, action: string) => (action === 'again' ? b.downloadAgain(num(id)) : b.downloads.action(num(id), str(action), b.shell.win)),
+    picture: (_t: unknown, id: number) => b.downloads.picture(num(id)),
+  };
+
   // ---------- Верхняя панель ----------
 
   const panel: Record<string, (...a: unknown[]) => unknown> = {
@@ -89,6 +95,17 @@ export function installIpc(b: Browser): void {
       b.tellLevels();
     },
     levels: (raw) => b.playing.levels(raw),
+    downloadList: () => b.downloads.list().slice(0, 6),
+    downloadSeen: () => b.downloads.seen(),
+    downloadMissing: () => b.downloads.missing(),
+    downloadPicture: (id) => b.downloads.picture(num(id)),
+    download: (id, action) => (action === 'again' ? b.downloadAgain(num(id)) : b.downloads.action(num(id), str(action), b.shell.win)),
+    grab: (id, echo) => b.capture.grab(num(id), echo === true),
+    eq: (id, sound) => b.equalizer.set(num(id), sound),
+    eqBind: (id, on) => b.equalizer.bind(num(id), on === true),
+    eqKeep: (name, sound) => b.equalizer.keep(str(name), sound),
+    eqForget: (name) => b.equalizer.forget(str(name)),
+    eqSilent: (id) => b.equalizer.silent(num(id)),
     overlay: (on, ms) => b.shell.setOverlay(on === true, num(ms)),
     command: (name, arg) => runCommand(b, str(name), typeof arg === 'number' ? arg : undefined),
     activate: (id) => b.tabs.activate(num(id)),
@@ -340,8 +357,10 @@ export function installIpc(b: Browser): void {
       remove: (_t, id: number) => b.bookmarks.remove(num(id)),
     },
     downloads: {
-      list: () => b.downloads.list(),
-      action: (_t, id: number, action: string) => b.downloads.action(num(id), str(action), b.shell.win),
+      ...files,
+      seen: () => b.downloads.seen(),
+      missing: () => b.downloads.missing(),
+      folder: () => void shell.openPath(app.getPath('downloads')),
       clear: () => b.downloads.clearFinished(),
     },
     settings: {

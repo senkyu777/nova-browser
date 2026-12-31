@@ -1,7 +1,7 @@
 import { session, type Session } from 'electron';
 import type { Exit, PagePrefs, SideSection, Suggestion, TorView, UiState } from '../shared/types';
 import { EXIT_LABELS } from '../shared/labels';
-import { levelOf } from '../shared/types';
+import { EXITS, levelOf } from '../shared/types';
 import { Account } from './cloud/account';
 import { Appearance } from './appearance';
 import { HomeBackground } from './background';
@@ -39,6 +39,8 @@ import { TabManager, addressOf, permissionPromptView, type Tab } from './tabs';
 import { saveForRestart } from './restart';
 import { Updates } from './updates';
 import { NowPlaying } from './now-playing';
+import { Capture } from './capture';
+import { Equalizer } from './equalizer';
 import { Visualizer } from './visualizer';
 import { BrowserWindowShell } from './window';
 
@@ -90,6 +92,8 @@ export class Browser {
   readonly shell: BrowserWindowShell;
   readonly playing: NowPlaying;
   readonly visualizer: Visualizer;
+  readonly capture: Capture;
+  readonly equalizer = new Equalizer(this);
   private find: { active: number; total: number } | null = null;
   private pending: NodeJS.Timeout | null = null;
   /** Страницы, открытые в режиме чтения: адрес -> исходный HTML. */
@@ -114,12 +118,13 @@ export class Browser {
       s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'google-answer.js') });
       installRequestFilter(s, this.settings, this.adblock, this.safeBrowsing, this.tabs, this.proxy, this.lost, this.twitch);
       installPermissions(s, this.settings, this.tabs);
-      this.downloads.attach(s, this.tabs);
+      this.downloads.attach(s, this.tabs, EXITS.find((exit) => this.exits[exit] === s) ?? '');
     }
     this.adblock.attach(...this.sites);
     this.tabs.background = this.appearance.native().bg;
     this.shell = new BrowserWindowShell(this.tabs, this.appearance.native(), this.web);
     this.playing = new NowPlaying(this);
+    this.capture = new Capture(this);
     this.visualizer = new Visualizer(this);
     if (this.shell.side) attachShortcuts(this, this.shell.side.webContents);
     this.appearance.on('change', () => {
@@ -328,6 +333,7 @@ export class Browser {
         volume: t.volume,
         site: t.wc.isDestroyed() ? '' : this.tabs.siteOf(t),
         remembered: t.soundOf !== '',
+        eq: this.equalizer.view(t),
         group: t.group,
         asleep: t.asleep !== null,
         pinned: t.pinned,
@@ -366,6 +372,7 @@ export class Browser {
       downloads: this.downloads.summary(),
       animations,
       visualizer: this.settings.data.visualizer,
+      eq: { last: this.settings.data.equalizer.last, mine: this.settings.data.equalizer.mine },
       look: this.appearance.key,
       proxy: this.proxy.state(tab, /^https?:/.test(url) ? host : ''),
       logins: web && !error ? this.passwords.forSite(url) : [],
@@ -450,6 +457,17 @@ export class Browser {
     // uses() знает про режим «Всегда», а выбранный выход мог ещё не подключиться.
     const chosen = tab.route !== 'auto' && tab.route !== 'off';
     return !chosen && !tab.exit && !this.proxy.uses(tab, url) && !this.tabs.routes(tab, url, '');
+  }
+
+  /** Качает файл ещё раз, тем же путём, что и раньше. */
+  downloadAgain(id: number): void {
+    const info = this.downloads.find(id);
+    if (!info || info.via === undefined || !/^https?:/.test(info.url)) return;
+    // Правила могли поменяться: сайт, которому теперь положен VPN, напрямую не откроется.
+    const exit = info.via || this.tabs.routes({ id: 0, exit: '', route: 'auto' }, info.url, '');
+    if (exit && !this.proxy.exits.includes(exit)) return this.say(`Этот файл качали через ${EXIT_LABELS[exit].by}. Сначала включите его`);
+    void this.downloads.action(id, 'remove', this.shell.win);
+    (exit ? this.exits[exit] : this.web).downloadURL(info.url);
   }
 
   /** Список suggest() вместе с подсказками запросов. Пусто: добавить нечего. */

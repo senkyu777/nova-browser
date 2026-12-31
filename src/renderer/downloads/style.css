@@ -1,0 +1,55 @@
+.kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 22px;
+}
+.kinds[hidden] {
+  display: none;
+}
+.kind {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: calc(10px * var(--round));
+  background: var(--surface-3);
+  color: var(--text);
+  font-size: 13.5px;
+}
+.kind span {
+  font-size: 12px;
+  color: var(--text-2);
+}
+.kind:hover {
+  background: var(--accent-soft);
+}
+.kind.on {
+  background: var(--accent);
+}
+.kind.on,
+.kind.on span {
+  color: var(--on-accent);
+}
+.head .btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.head [hidden] {
+  display: none;
+}
+.days h2 {
+  margin: 22px 6px 8px;
+  font: 600 15px/1.3 var(--font-display);
+  color: var(--text-2);
+}
+.days section:first-child h2 {
+  margin-top: 0;
+}
+@media (max-width: 720px) {
+  .head {
+    flex-wrap: wrap;
+  }
+}

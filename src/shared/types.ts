@@ -3,6 +3,7 @@ import type { Background } from './background';
 import type { Glass } from './glass';
 import type { StyleName } from './styles';
 import type { HomeTitle } from './title';
+import type { EqSettings, TabEq } from './eq';
 import type { VisualizerSettings } from './visualizer';
 import type { Theme } from './theme';
 
@@ -97,6 +98,7 @@ export interface Settings {
   sleepExcept: string[];
   savePasswords: boolean;
   fillPasswords: boolean;
+  equalizer: EqSettings;
   visualizer: VisualizerSettings;
   /** Общая громкость браузера, 0–100. */
   volume: number;
@@ -567,6 +569,10 @@ export interface DownloadInfo {
   total: number;
   state: DownloadState;
   time: number;
+  /** Через что качали. Нет у старых записей: повторить такую загрузку нельзя, адрес мог бы выйти наружу. */
+  via?: Exit | '';
+  /** Стоит не по просьбе человека: пропала связь. */
+  cut?: boolean;
 }
 
 export interface TabInfo {
@@ -584,6 +590,8 @@ export interface TabInfo {
   site: string;
   /** Громкость этого сайта сохранена. */
   remembered: boolean;
+  /** Эквалайзер вкладки, null: выключен. */
+  eq: TabEq | null;
   /** id группы, 0: вне групп. */
   group: number;
   asleep: boolean;
@@ -690,8 +698,10 @@ export interface UiState {
   siteLogin: SiteLoginPrompt | null;
   popup: { site: string; url: string } | null;
   find: { active: number; total: number } | null;
-  downloads: { active: number; progress: number };
+  /** fresh: сколько файлов скачалось, пока список не открывали. */
+  downloads: { active: number; progress: number; fresh: number };
   animations: boolean;
+  eq: Pick<EqSettings, 'last' | 'mine'>;
   visualizer: VisualizerSettings;
   look: string;
   proxy: ProxyState;

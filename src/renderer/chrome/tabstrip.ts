@@ -28,6 +28,7 @@ interface TabView {
   title: HTMLElement;
   sound: HTMLElement;
   country: HTMLElement;
+  eq: HTMLElement;
   /** Что сейчас нарисовано вместо значка: картинка или буква. */
   face: string | undefined;
 }
@@ -142,11 +143,12 @@ export class TabStrip {
     const title = h('span', { class: 'title' });
     const sound = h('button', { class: 'sound', tabindex: -1, hidden: true }, h('span', {}, icon('sound')), h('span', {}, icon('mute')));
     const country = h('span', { class: 'country', 'aria-hidden': 'true' });
+    const eq = h('span', { class: 'eq', hidden: true, title: 'На этой вкладке включён эквалайзер' }, icon('equalizer'));
     const close = h('button', { class: 'x', title: 'Закрыть (Ctrl+W)', 'aria-label': 'Закрыть вкладку' }, icon('close'));
     const root = h(
       'div',
       { class: 'tab', role: 'tab', 'data-id': id },
-      h('div', { class: 'body' }, h('span', { class: 'active' }), h('span', { class: 'hover' }), h('span', { class: 'aura' }), ico, title, country, sound, close),
+      h('div', { class: 'body' }, h('span', { class: 'active' }), h('span', { class: 'hover' }), h('span', { class: 'aura' }), ico, title, country, eq, sound, close),
     );
     close.addEventListener('click', (e) => {
       // detail 0: нажали с клавиатуры. У последней вкладки справа держать нечего.
@@ -192,7 +194,7 @@ export class TabStrip {
     root.addEventListener('pointerup', () => this.endDrag(root));
     root.addEventListener('pointercancel', () => this.endDrag(root));
     this.box.append(root);
-    return { root, ico, title, sound, country, face: undefined };
+    return { root, ico, title, sound, country, eq, face: undefined };
   }
 
   private paint(v: TabView, t: TabInfo, active: boolean): void {
@@ -209,6 +211,7 @@ export class TabStrip {
     if (v.title.textContent !== t.title) v.title.textContent = t.title;
     const hint = t.title + (t.exit ? ` (через ${EXIT_LABELS[t.exit].by}${t.country ? `, ${countryName(t.country)}` : ''})` : '') + (t.asleep ? ' (спит)' : '');
     if (v.root.title !== hint) v.root.title = hint;
+    v.eq.hidden = !t.eq;
     const audible = t.audible || t.muted;
     v.sound.hidden = !audible;
     v.root.classList.toggle('sounding', audible);

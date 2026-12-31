@@ -9,6 +9,9 @@ import { call, command, listen } from './api';
 import { openTab, updateSound } from './sound';
 import { Palette, type PaletteMode } from './palette';
 import { Popovers, renderActions, renderAsk, renderExtensions, renderGroup, renderKeys, renderMenu, renderPrompt, renderProxy, renderSite, renderSiteLogin } from './popovers';
+import { DownloadPanel } from './downloads';
+import { EqPanel } from './eq';
+import { EqEngine } from './eq-engine';
 import { LaunchCheck } from './launch-check';
 import { playSplash, prepareSplash, skipSplash } from './splash';
 import type { HomeTitle } from '../../shared/title';
@@ -23,6 +26,9 @@ const pops = new Popovers();
 const strip = new TabStrip();
 const visualizer = new Visualizer(strip);
 const address = new AddressBar(pops);
+const files = new DownloadPanel(pops);
+const engine = new EqEngine();
+const equalizer = new EqPanel(engine, pops, () => state);
 const palette = new Palette(pops, () => state);
 const tabWindow = (id: number): void => void openTab(() => state, id, strip.tab(id), pops);
 strip.onMenu = tabWindow;
@@ -47,7 +53,6 @@ for (const [id, name] of [
   ['forward', 'forward'],
   ['home', 'home'],
   ['star', 'bookmark'],
-  ['downloads', 'downloads'],
   ['zoom', 'zoom-reset'],
   ['side-button', 'side'],
   ['reader', 'reader'],
@@ -216,6 +221,8 @@ function render(s: UiState): void {
   setLook(s.look);
   strip.update(s);
   visualizer.setup(s.visualizer);
+  engine.update(s.tabs);
+  equalizer.update(s);
   visualizer.share = s.url === '';
   $('#panel').classList.toggle('focus', s.focus);
   $('#focus-bar').hidden = !s.focus;
@@ -272,9 +279,7 @@ function render(s: UiState): void {
   menu.classList.toggle('news', s.update !== '');
   menu.title = s.update ? `Меню. Есть новая версия Nova: ${s.update}` : 'Меню';
   menu.setAttribute('aria-label', menu.title);
-  const downloads = $('#downloads');
-  downloads.classList.toggle('busy', s.downloads.active > 0);
-  downloads.style.setProperty('--done', String(Math.max(6, s.downloads.progress * 100)));
+  files.update(s);
 
   renderBar(s);
   drawAccount(s, pops);

@@ -1,9 +1,10 @@
-import { app, dialog, shell, type BaseWindow, type DownloadItem, type Session } from 'electron';
+import { app, dialog, nativeImage, shell, type BaseWindow, type DownloadItem, type Session } from 'electron';
 import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
 import { basename, extname, join, parse } from 'node:path';
-import type { DownloadInfo } from '../shared/types';
+import { kindOf, type DownloadView } from '../shared/downloads';
+import type { DownloadInfo, Exit } from '../shared/types';
 import { hostOf } from './address';
 import type { SafeBrowsing } from './security/safe-browsing';
 import type { SettingsStore } from './settings';
@@ -11,6 +12,8 @@ import { JsonStore, reviveArray } from './store';
 import type { TabManager } from './tabs';
 
 const LIMIT = 300;
+/** Через сколько пробовать снова, когда связь оборвалась. */
+const RETRY_MS = [1000, 2000, 4000];
 /** Файлы, которые выполняют код: перед открытием спрашиваем. */
 const RISKY = new Set(
   ('.exe .msi .msix .appx .bat .cmd .com .scr .pif .ps1 .psm1 .vbs .vbe .js .jse .wsf .wsh .hta .jar ' +
@@ -23,6 +26,9 @@ export class Downloads extends EventEmitter<{ change: [] }> {
   /** Загрузка -> страница, которая её начала. */
   private readonly sources = new Map<number, number>();
 
+  /** Скачались, но человек их ещё не видел. */
+  private readonly fresh = new Set<number>();
+
   constructor(
     private readonly settings: SettingsStore,
     private readonly safeBrowsing: SafeBrowsing,
@@ -32,7 +38,7 @@ export class Downloads extends EventEmitter<{ change: [] }> {
     for (const d of this.store.data) if (d.state === 'progress' || d.state === 'paused') d.state = 'failed';
   }
 
-  attach(session: Session, tabs: TabManager): void {
+  attach(session: Session, tabs: TabManager, via: Exit | ''): void {
     session.on('will-download', (_e, item, wc) => {
       const id = Math.max(0, ...this.store.data.map((d) => d.id)) + 1;
       if (this.settings.data.askDownloadPath) {
@@ -49,6 +55,7 @@ export class Downloads extends EventEmitter<{ change: [] }> {
         total: item.getTotalBytes(),
         state: 'progress',
         time: Date.now(),
+        via,
       };
       this.store.data.unshift(info);
       this.store.data.length = Math.min(this.store.data.length, LIMIT);
@@ -65,17 +72,34 @@ export class Downloads extends EventEmitter<{ change: [] }> {
         info.received = item.getReceivedBytes();
         info.total = item.getTotalBytes();
       };
+      let tries = 0;
+      let best = 0;
+      let gaveUp = false;
       item.on('updated', (_ev, state) => {
         sync();
-        info.state = item.isPaused() || state === 'interrupted' ? 'paused' : 'progress';
+        // Начатый сначала файл снова проходит те же байты, это не продвижение.
+        if (info.received > best) {
+          if (best) tries = 0;
+          best = info.received;
+        }
+        info.cut = state === 'interrupted';
+        info.state = item.isPaused() || info.cut ? 'paused' : 'progress';
         this.changed();
+        if (!info.cut) return;
+        // Связь оборвалась: пробуем сами, потом решает человек.
+        const pause = RETRY_MS[tries++];
+        if (pause) setTimeout(() => this.items.has(id) && info.cut && item.resume(), pause);
+        else if (!item.canResume()) {
+          gaveUp = true;
+          item.cancel();
+        }
       });
       item.once('done', (_ev, state) => {
         sync();
         this.items.delete(id);
         this.sources.delete(id);
         if (state === 'completed') void this.finish(info, checked);
-        else if (info.state !== 'blocked') info.state = state === 'cancelled' ? 'cancelled' : 'failed';
+        else if (info.state !== 'blocked') info.state = state === 'cancelled' && !gaveUp ? 'cancelled' : 'failed';
         this.changed();
       });
 
@@ -106,6 +130,7 @@ export class Downloads extends EventEmitter<{ change: [] }> {
     const dangerous = await checked;
     if (dangerous) await rm(info.path, { force: true }).catch((e) => console.error('Опасный файл не удалился:', e));
     info.state = dangerous ? 'blocked' : 'done';
+    this.fresh.add(info.id);
     this.changed();
   }
 
@@ -125,8 +150,39 @@ export class Downloads extends EventEmitter<{ change: [] }> {
     return path;
   }
 
-  list(): DownloadInfo[] {
-    return this.store.data;
+  list(): DownloadView[] {
+    return this.store.data.map((d) => {
+      const item = d.state === 'progress' ? this.items.get(d.id) : undefined;
+      return { ...d, speed: item?.getCurrentBytesPerSecond() ?? 0, again: d.via !== undefined && /^https?:/.test(d.url) && (d.state === 'failed' || d.state === 'cancelled') };
+    });
+  }
+
+  find(id: number): DownloadInfo | undefined {
+    return this.store.data.find((d) => d.id === id);
+  }
+
+  /** Список открыли: точка на кнопке больше не нужна. */
+  seen(): void {
+    if (!this.fresh.size) return;
+    this.fresh.clear();
+    this.emit('change');
+  }
+
+  /** Скачанные файлы, которых на диске уже нет. */
+  missing(): number[] {
+    return this.store.data.filter((d) => d.state === 'done' && !existsSync(d.path)).map((d) => d.id);
+  }
+
+  /** Уменьшенная картинка или значок, который показывает Windows. */
+  async picture(id: number): Promise<{ url: string; photo: boolean } | null> {
+    const info = this.find(id);
+    if (info?.state !== 'done' || !existsSync(info.path)) return null;
+    if (['image', 'video'].includes(kindOf(info.name))) {
+      const small = await nativeImage.createThumbnailFromPath(info.path, { width: 128, height: 128 }).catch(() => null);
+      if (small && !small.isEmpty()) return { url: small.toDataURL(), photo: true };
+    }
+    const own = await app.getFileIcon(info.path, { size: 'large' }).catch(() => null);
+    return own && !own.isEmpty() ? { url: own.toDataURL(), photo: false } : null;
   }
 
   /** Качает ли что-нибудь эта страница. */
@@ -134,12 +190,12 @@ export class Downloads extends EventEmitter<{ change: [] }> {
     return [...this.items.keys()].some((id) => this.sources.get(id) === contents);
   }
 
-  summary(): { active: number; progress: number } {
+  summary(): { active: number; progress: number; fresh: number } {
     const active = this.store.data.filter((d) => this.items.has(d.id));
     const known = active.filter((d) => d.total > 0);
     const total = known.reduce((s, d) => s + d.total, 0);
     const received = known.reduce((s, d) => s + d.received, 0);
-    return { active: active.length, progress: total ? received / total : 0 };
+    return { active: active.length, progress: total ? received / total : 0, fresh: this.fresh.size };
   }
 
   async action(id: number, action: string, win: BaseWindow): Promise<void> {
@@ -151,7 +207,11 @@ export class Downloads extends EventEmitter<{ change: [] }> {
     else if (action === 'cancel') item?.cancel();
     else if (action === 'folder' && info.path) shell.showItemInFolder(info.path);
     else if (action === 'open' && info.state === 'done') await this.open(info, win);
-    else if (action === 'remove' && !item) this.store.data = this.store.data.filter((d) => d.id !== id);
+    else if (action === 'trash' && !item && info.path) {
+      // Файл уходит в корзину Windows, оттуда его можно вернуть.
+      const gone = !existsSync(info.path) || (await shell.trashItem(info.path).then(() => true, () => false));
+      if (gone) this.store.data = this.store.data.filter((d) => d.id !== id);
+    } else if (action === 'remove' && !item) this.store.data = this.store.data.filter((d) => d.id !== id);
     this.changed();
   }
 
