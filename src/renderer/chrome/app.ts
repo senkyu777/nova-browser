@@ -338,7 +338,7 @@ const launch = new LaunchCheck(() => skipSplash(true));
 const splashThen = (play: boolean): void => playSplash(play, launch, (ms) => call('splashLeave', ms), () => call('splashDone'));
 const ready = call<{ splash: boolean; started: boolean; state: UiState | null; title: HomeTitle }>('ready');
 void ready.then((r) => {
-  if (!r.started) applyTitle([...document.querySelectorAll<HTMLElement>('.wordmark > *')], r.title);
+  if (!r.started) applyTitle([...document.querySelectorAll<HTMLElement>('.wordmark :is(.sharp, .blur)')], r.title);
   prepareSplash(r.splash && !r.started);
   if (r.state && !state) render(r.state);
   // Панель загрузилась заново после сбоя: заставка уже была.

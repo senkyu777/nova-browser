@@ -55,7 +55,7 @@ dialog,
 
 /* Слово «Nova» как неоновая трубка, одинаково на заставке и на главной. */
 .wordmark .sharp,
-body > main > h1:first-child:has(+ #search) {
+body > main > h1:first-child:has(+ #music) {
   font-weight: 300;
   color: var(--title);
   -webkit-text-stroke: 1px var(--accent);
