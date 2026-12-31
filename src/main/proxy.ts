@@ -127,7 +127,7 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
     (host) => this.bypasses(host),
   );
   /** Сайты, для которых обход пробуем прямо сейчас, и ошибка, с которой всё началось. */
-  private readonly learning = new Map<string, string>();
+  private readonly learning = new Map<string, { error: string; at: number }>();
   private readonly useless = new Map<string, number>();
   /** Отказы серверов сайта во вкладке с Tor и сколько узлов из-за них уже сменили. */
   private readonly refusals = new Map<number, { site: string; since: number; count: number; circuits: number }>();
@@ -603,7 +603,7 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
 
   /** Обход не помог: запоминаем это и возвращаем ошибку, с которой всё началось. */
   private bypassFailed(site: string): string {
-    const first = this.learning.get(site) ?? 'ERR_CONNECTION_RESET';
+    const first = this.learning.get(site)?.error ?? 'ERR_CONNECTION_RESET';
     this.learning.delete(site);
     delete this.data.bypass.sites[site];
     this.useless.set(site, Date.now());
@@ -625,19 +625,20 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
     const site = siteOf(host);
     if (!tab || tab.exit || times < 2 || isLocalHost(host)) return;
     if (this.bypasses(host)) {
-      if (this.learning.has(site)) this.bypassFailed(site);
+      // Запросы страницы, открытой ещё без обхода, о нём ничего не говорят.
+      if (since >= (this.learning.get(site)?.at ?? Infinity)) this.bypassFailed(site);
       return;
     }
     const url = tab.wc.getURL();
     if (!this.mayLearn(site, clean(error)) || !this.mayRescue(tab, url)) return;
-    this.learning.set(site, clean(error));
+    this.learning.set(site, { error: clean(error), at: Date.now() });
     void this.apply().then(() => {
       if (!tab.wc.isDestroyed() && tab.wc.getURL() === url && Date.now() - since < YOUNG_MS) tab.wc.reload();
     });
   }
 
   private onAnswered(contents: number, host: string, code: number, since: number): void {
-    if (this.learning.size) this.bypassHelped(siteOf(host));
+    if (since >= (this.learning.get(siteOf(host))?.at ?? Infinity)) this.bypassHelped(siteOf(host));
     if (code !== 403 && code !== 429) return;
     const tab = this.tabs.byContents(contents);
     if (tab?.exit !== 'tor' || Date.now() - since > YOUNG_MS) return;
@@ -679,7 +680,7 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
       const site = siteOf(hostOf(url));
       if (this.bypasses(site)) reason = this.bypassFailed(site);
       else if (url.startsWith('https:') && this.mayLearn(site, reason)) {
-        this.learning.set(site, reason);
+        this.learning.set(site, { error: reason, at: Date.now() });
         void this.apply().then(() => !tab.wc.isDestroyed() && this.tabs.load(tab, url));
         return true;
       }
