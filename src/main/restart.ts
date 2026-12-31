@@ -2,6 +2,7 @@ import { app } from 'electron';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { SettingsStore } from './settings';
+import { ENGINES } from './address';
 import type { SavedTabs, TabManager } from './tabs';
 
 const file = (): string => join(app.getPath('userData'), 'nova', 'restart.json');
@@ -52,12 +53,18 @@ export function keepTabs(tabs: TabManager, settings: SettingsStore): { flush(): 
   return { flush };
 }
 
+/** Страницы результатов Nova Search больше нет: вкладка с ней откроет тот же запрос в Google. */
+function modern(e: Electron.NavigationEntry): Electron.NavigationEntry {
+  if (!e.url.startsWith('nova://search/')) return e;
+  return { url: ENGINES[0]!.url.replace('%s', () => encodeURIComponent(new URL(e.url).searchParams.get('q') ?? '')), title: e.title };
+}
+
 export function takeTabs(): SavedTabs | null {
   let saved: SavedTabs | null = null;
   try {
     const raw = JSON.parse(readFileSync(file(), 'utf8')) as SavedTabs;
     const whole = Array.isArray(raw.tabs) && Array.isArray(raw.groups) && raw.tabs.every((t) => Array.isArray(t.entries) && t.entries.length);
-    if (whole) saved = raw;
+    if (whole) saved = { ...raw, tabs: raw.tabs.map((t) => ({ ...t, entries: t.entries.map(modern) })) };
   } catch {
     /* обычный запуск, файла нет */
   }

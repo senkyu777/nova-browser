@@ -2,7 +2,7 @@ import type { AccountDevice } from '../../shared/types';
 import { confirmDialog } from '../shared/confirm';
 import { h } from '../shared/dom';
 import { call, dayLabel, timeLabel } from '../shared/page';
-import { button, group, iconButton, note, row, section, type Child, type Page } from './ui';
+import { button, group, iconButton, note, row, section, unfold, type Child, type Page } from './ui';
 
 type Result = { ok: boolean; text: string };
 
@@ -151,6 +151,9 @@ const country = (code: string): string => {
   }
 };
 
+const FEW_DEVICES = 2;
+let allDevices = false;
+
 /** Где открыт аккаунт. */
 export function deviceList(page: Page): HTMLElement {
   const load = async (): Promise<void> => {
@@ -182,7 +185,8 @@ export function deviceList(page: Page): HTMLElement {
       : typeof devices === 'string'
         ? note(devices, true)
         : group(
-            ...devices.map((d) =>
+            // Своё устройство и последнее из остальных, прочие по кнопке.
+            ...(allDevices ? devices : devices.slice(0, FEW_DEVICES)).map((d) =>
               row(
                 d.device,
                 [country(d.country), d.seen ? `${dayLabel(d.seen)} в ${timeLabel(d.seen)}` : ''].filter(Boolean).join(', '),
@@ -191,7 +195,17 @@ export function deviceList(page: Page): HTMLElement {
               ),
             ),
           ),
-    h('div', { class: 'form', style: 'margin-top:12px' }, button('Обновить список', () => void load(), 'quiet')),
+    h(
+      'div',
+      { class: 'form', style: 'margin-top:12px' },
+      Array.isArray(devices) && devices.length > FEW_DEVICES
+        ? unfold(allDevices, `Показать ещё ${devices.length - FEW_DEVICES}`, () => {
+            allDevices = !allDevices;
+            page.render();
+          })
+        : null,
+      button('Обновить список', () => void load(), 'quiet'),
+    ),
     note('Если какое-то устройство вам незнакомо, выйдите на нём и смените пароль.'),
   );
 }
@@ -199,7 +213,7 @@ export function deviceList(page: Page): HTMLElement {
 /** Другой человек или выход: прежний список уже чужой. */
 export function forgetDevices(): void {
   devices = null;
-  asked = false;
+  asked = allDevices = false;
   said = null;
   editing = emailShown = false;
 }

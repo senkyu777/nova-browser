@@ -7,7 +7,7 @@ import { DefaultBrowser } from './default-browser';
 import { Account } from './cloud/account';
 import { Appearance } from './appearance';
 import { HomeBackground } from './background';
-import { NOVA_SEARCH, engineOf, hostOf, isErrorPage, isReaderPage, searchUrl, toUrl } from './address';
+import { engineOf, hostOf, isErrorPage, isReaderPage, searchUrl, toUrl } from './address';
 import { attachContextMenu, attachShortcuts, attachStop, displayUrl } from './commands';
 import { DarkSites } from './dark-sites';
 import { Downloads } from './downloads';
@@ -22,7 +22,6 @@ import { GoogleHints } from './google-hints';
 import { Links, bare } from './links';
 import { join } from 'node:path';
 import { domainToUnicode } from 'node:url';
-import { NovaSearch } from './nova-search';
 import { Passwords } from './passwords';
 import { serveNova } from './protocol';
 import { Adblock } from './security/adblock';
@@ -78,7 +77,6 @@ export class Browser {
   readonly safeBrowsing = new SafeBrowsing(this.service, new DangerLists(this.settings, this.service));
   readonly adblock = new Adblock(this.settings, this.service);
   readonly drm = new Drm();
-  readonly novaSearch = new NovaSearch(this.service, this.settings);
   readonly downloads = new Downloads(this.settings, this.safeBrowsing);
   readonly tabs = new TabManager(this.web, this.exits, this.settings, this.history);
   readonly lost = new LostRequests();
@@ -114,7 +112,7 @@ export class Browser {
     this.welcome = new Welcome(this, fresh);
     // Помощника ИИ больше нет: его ключи на компьютере не нужны.
     for (const old of ['gemini', 'openrouter']) if (this.secrets.has(old)) void this.secrets.set(old, '');
-    serveNova(this.web, () => this.appearance.css(), (id) => this.background.read(id), (id) => this.novaSearch.picture(id));
+    serveNova(this.web, () => this.appearance.css(), (id) => this.background.read(id));
     this.safeBrowsing.init();
     this.safeBrowsing.lists.start();
     installFingerprintGuard(this.sites, this.settings);
@@ -454,10 +452,9 @@ export class Browser {
     return [...(first.length ? [...first, ...links, search] : [search, ...links]), ...recent.slice(0, 3)].slice(0, 9);
   }
 
-  /** Подсказки запросов: сервер SearXNG или Google, если человек это включил. */
+  /** Подсказки запросов от Google, если человек это включил. */
   private async phrases(text: string): Promise<string[]> {
-    const { searchEngine, searchHints, googleHints } = this.settings.data;
-    if (searchEngine === NOVA_SEARCH) return searchHints ? this.novaSearch.hints(text) : [];
+    const { searchEngine, googleHints } = this.settings.data;
     if (searchEngine !== 'google' || !googleHints) return [];
     // Эти запросы идут напрямую. Если поиск из этой вкладки ушёл бы через Tor, VPN или прокси, набранное наружу не отдаём.
     const { active } = this.tabs;

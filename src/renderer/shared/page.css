@@ -320,8 +320,69 @@ select.field {
   background: var(--surface-3);
   color: var(--text);
 }
+button.chip {
+  transition: background 0.16s, color 0.16s, transform 0.2s var(--ease);
+}
 button.chip:hover {
-  text-decoration: line-through;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+button.chip:active {
+  transform: scale(0.96);
+}
+.chip svg.i {
+  width: 12px;
+  height: 12px;
+  opacity: 0.7;
+}
+.chip.off,
+.queries .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.queries {
+  margin-top: 14px;
+}
+.queries .chip {
+  max-width: 220px;
+  padding: 3px 4px 3px 12px;
+}
+.queries .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.queries button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+}
+.queries button:hover {
+  background: var(--hover);
+}
+.more {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  margin-top: 8px;
+  padding: 0 12px;
+  border-radius: calc(10px * var(--round));
+  color: var(--accent);
+}
+.more:hover {
+  background: var(--accent-soft);
+}
+.more svg.i {
+  width: 14px;
+  height: 14px;
+}
+.form .more {
+  height: 40px;
+  margin-top: 0;
 }
 
 progress {
@@ -437,9 +498,9 @@ main.with-nav {
   position: relative;
   z-index: 0;
   display: grid;
-  grid-template-columns: 206px minmax(0, 1fr);
-  gap: 36px;
-  width: min(1040px, calc(100% - 48px));
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: 32px;
+  width: min(1060px, calc(100% - 48px));
 }
 .with-nav nav {
   position: sticky;
@@ -718,13 +779,40 @@ main.with-nav {
 }
 .with-nav nav a {
   position: relative;
-  display: block;
-  margin: 3px 0;
-  padding: 9px 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 2px 0;
+  padding: 7px 12px;
   border-radius: calc(10px * var(--round));
   color: var(--text-2);
   text-decoration: none;
   transition: color var(--glide) ease var(--since);
+}
+.with-nav nav a svg.i {
+  color: var(--text-3);
+  transition: color 0.16s;
+}
+.with-nav nav a:is(:hover, [aria-current='page']) svg.i {
+  color: var(--accent);
+}
+.with-nav nav a span {
+  min-width: 0;
+  line-height: 1.3;
+}
+.with-nav nav small {
+  display: block;
+  overflow: hidden;
+  opacity: 0.72;
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* В низком окне подписи прячутся, чтобы все разделы были видны сразу. */
+@media (max-height: 680px), (max-width: 760px) {
+  .with-nav nav small {
+    display: none;
+  }
 }
 .with-nav nav a::before,
 .with-nav nav a::after {
@@ -849,7 +937,7 @@ main.with-nav {
     margin-bottom: 24px;
   }
   .with-nav nav a {
-    display: inline-block;
+    display: inline-flex;
   }
 }
 

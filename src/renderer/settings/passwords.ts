@@ -10,7 +10,6 @@ const SHOWN_MS = 30_000;
 let shown: { id: string; password: string } | null = null;
 let hiding = 0;
 let filter = '';
-let addNote = '';
 let copiedId = '';
 let problem = '';
 let busy = false;
@@ -47,14 +46,6 @@ export function passwords(page: Page): Child[] {
   if (!p.until) forget();
   const flag = (key: 'savePasswords' | 'fillPasswords', title: string, hint: string): HTMLElement =>
     row(title, hint, toggle(s[key], title, (on) => void call('update', { [key]: on })));
-  const site = input('Сайт');
-  const name = input('Логин');
-  const password = input('Новый пароль для сайта', 'password');
-  const add = async (): Promise<void> => {
-    addNote = (await call<string | null>('passwordAdd', site.value, name.value, password.value)) ?? '';
-    if (!addNote) site.value = name.value = password.value = '';
-    await page.refresh();
-  };
   return blocks([
     section(
       'Пароли',
@@ -63,9 +54,6 @@ export function passwords(page: Page): Child[] {
         flag('fillPasswords', 'Подставлять автоматически', 'Когда вы нажимаете на поле входа. Только на том же сайте и только по HTTPS.'),
       ),
       p.lost ? note('Прежние пароли не удалось расшифровать: их сохранили под другой учётной записью Windows. Войдите в аккаунт Nova, чтобы получить их из облака.', true) : null,
-      h('h3', {}, 'Добавить пароль'),
-      form(() => void add(), site, name, password, h('button', { class: 'btn' }, 'Добавить')),
-      note(addNote, true),
     ),
     section('Сохранённые пароли', ...(p.until ? opened(page) : closed(page))),
     section(

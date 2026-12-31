@@ -50,9 +50,6 @@ const DEFAULTS: Settings = {
   permissions: {},
   searchEngine: 'google',
   customEngines: [],
-  novaSearch: 'http://127.0.0.1:8888',
-  spareEngine: 'google',
-  searchHints: true,
   googleHints: false,
   homeMusic: true,
   lyrics: false,
@@ -224,6 +221,8 @@ function revive(raw: unknown, defaults: Settings): Settings {
       out.exceptions[host] = SITE_FEATURES.filter((f) => off.includes(f));
     }
   }
+  // Nova Search убрана: вместо неё ищет запасной поисковик, который выбрал человек.
+  if (raw.searchEngine === 'nova') raw.searchEngine = typeof raw.spareEngine === 'string' && raw.spareEngine !== 'nova' ? raw.spareEngine : defaults.searchEngine;
   if (isObject(raw.permissions)) out.permissions = raw.permissions as Settings['permissions'];
   if (Array.isArray(raw.customEngines)) out.customEngines = raw.customEngines.filter(isEngine).slice(0, 30);
   // До версии 1.1 была одна своя система, а DuckDuckGo стоял по умолчанию.
@@ -264,11 +263,11 @@ function revive(raw: unknown, defaults: Settings): Settings {
     if (Array.isArray(list)) out[k] = [...new Set(list.filter((x): x is string => typeof x === 'string'))].slice(0, 1000);
   }
   if (typeof raw.style === 'string' && Object.hasOwn(STYLES, raw.style)) out.style = raw.style as StyleName;
-  for (const k of ['searchEngine', 'spareEngine', 'homeUrl', 'theme', 'novaSearch'] as const) {
+  for (const k of ['searchEngine', 'homeUrl', 'theme'] as const) {
     if (typeof raw[k] === 'string') out[k] = raw[k];
   }
   if (Object.hasOwn(LANGUAGES, String(raw.translateTo))) out.translateTo = String(raw.translateTo);
-  for (const k of ['animations', 'splash', 'ownMotion', 'sideButtons', 'ownGlass', 'restoreTabs', 'tiles', 'askDownloadPath', 'searchHints', 'googleHints', 'homeMusic', 'lyrics', 'saveSearches', 'savePasswords', 'fillPasswords', 'darkenSites', 'levelsTold'] as const) {
+  for (const k of ['animations', 'splash', 'ownMotion', 'sideButtons', 'ownGlass', 'restoreTabs', 'tiles', 'askDownloadPath', 'googleHints', 'homeMusic', 'lyrics', 'saveSearches', 'savePasswords', 'fillPasswords', 'darkenSites', 'levelsTold'] as const) {
     if (typeof raw[k] === 'boolean') out[k] = raw[k];
   }
   return out;

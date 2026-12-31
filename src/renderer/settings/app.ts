@@ -13,7 +13,7 @@ import {
   type SiteFeature,
 } from '../../shared/types';
 import { confirmDialog } from '../shared/confirm';
-import { $, h, icon, toggle } from '../shared/dom';
+import { $, h, icon, toggle, type IconName } from '../shared/dom';
 import { still, windowsMotion } from '../shared/motion';
 import { call, onChange, watchPrefs } from '../shared/page';
 import { about } from './about';
@@ -26,7 +26,7 @@ import { media } from './media';
 import { proxy } from './proxy';
 import { smoothly } from './smooth';
 import { sound } from './sound';
-import { blocks, button, choice, divider, group, keyForm, note, row, section, siteList, trash, type Child, type Page, keepTyping } from './ui';
+import { blocks, button, choice, divider, group, keyForm, note, row, section, siteList, trash, unfold, type Child, type Page, keepTyping } from './ui';
 
 const root = $('#root');
 let view: SettingsView;
@@ -49,7 +49,7 @@ function defaultBrowser(): HTMLElement | null {
 
 const PAGES: Section[] = [
   ['account', 'Аккаунт', () => [...account(page), part('passwords', 'Пароли'), ...passwords(page)]],
-  ['general', 'Основные', () => [defaultBrowser(), searchEngine(), homeUrl(), translation(), downloads(), divider('Дополнительно для поиска'), novaSearch(), ownEngines(), searchHistory(), part('import', 'Перенос из другого браузера'), ...importing(page)]],
+  ['general', 'Основные', () => [defaultBrowser(), searchEngine(), homeUrl(), translation(), downloads(), divider('Дополнительно для поиска'), ownEngines(), searchHistory(), part('import', 'Перенос из другого браузера'), ...importing(page)]],
   ['look', 'Внешний вид', () => blocks(themes(page), [...styles(page), siteThemes(page), homePage()], [effects()])],
   ['tabs', 'Вкладки', () => tabs()],
   ['media', 'Звук', () => [...sound(page), ...media(page)]],
@@ -58,6 +58,18 @@ const PAGES: Section[] = [
   ['extensions', 'Расширения', () => extensions(page)],
   ['about', 'О Nova', () => about(page)],
 ];
+/** Значок раздела и что в нём лежит: по этой строке его и находят. */
+const ABOUT: Record<string, [mark: IconName, inside: string]> = {
+  account: ['user', 'Вход, пароли, устройства'],
+  general: ['settings', 'Поиск, загрузки, перевод'],
+  look: ['image', 'Темы, стиль, главная'],
+  tabs: ['window', 'Сон вкладок, запуск'],
+  media: ['sound', 'Громкость, слова песен'],
+  protection: ['shield', 'Реклама, защита, данные'],
+  proxy: ['route', 'Обход, прокси, страны'],
+  extensions: ['puzzle', 'Дополнения из Chrome'],
+  about: ['info', 'Версия и обновления'],
+};
 /** Прежние разделы теперь части других: их адреса продолжают работать. */
 const PARTS: Record<string, string> = { search: 'general', import: 'general', data: 'protection', passwords: 'account' };
 
@@ -323,8 +335,9 @@ function permissions(): HTMLElement {
                   ...Object.entries(kinds).map(([k, d]) =>
                     h(
                       'button',
-                      { class: 'chip', onclick: () => void call('permission', origin, k, null) },
+                      { class: 'chip off', title: 'Забыть решение', onclick: () => void call('permission', origin, k, null) },
                       `${PERMISSION_LABELS[k as PermissionKind] ?? k}: ${d === 'allow' ? 'разрешено' : 'запрещено'}`,
+                      icon('close'),
                     ),
                   ),
                 ),
@@ -345,7 +358,7 @@ const update = async (patch: object, key: 'home' | null = null): Promise<void> =
 };
 
 const flag = (
-  key: 'searchHints' | 'googleHints' | 'animations' | 'splash' | 'ownMotion' | 'sideButtons' | 'restoreTabs' | 'tiles' | 'askDownloadPath' | 'saveSearches',
+  key: 'googleHints' | 'animations' | 'splash' | 'ownMotion' | 'sideButtons' | 'restoreTabs' | 'tiles' | 'askDownloadPath' | 'saveSearches',
   title: string,
   hint: string,
 ): HTMLElement => row(title, hint, toggle(view.settings[key], title, (on) => void update({ [key]: on })));
@@ -376,60 +389,6 @@ const clearButton = (what: string, title: string, text: string, finished: string
     },
     'Удалить',
   );
-
-let serverNote: { ok: boolean; text: string } | null = null;
-let serverBusy = false;
-
-function novaSearch(): HTMLElement {
-  const url = h('input', { class: 'field', value: view.settings.novaSearch, 'aria-label': 'Адрес сервера Nova Search', spellcheck: 'false', autocomplete: 'off' });
-  const s = view.settings;
-  const others = [...view.engines, ...s.customEngines].filter((e) => !e.url.startsWith('nova:'));
-  const spare = h(
-    'select',
-    { class: 'field', 'aria-label': 'Запасной поисковик' },
-    ...others.map((e) => h('option', { value: e.id, selected: e.id === s.spareEngine }, e.name)),
-  );
-  spare.addEventListener('change', () => void update({ spareEngine: spare.value }));
-  const save = async (e: Event): Promise<void> => {
-    e.preventDefault();
-    if (serverBusy) return;
-    serverBusy = true;
-    serverNote = { ok: true, text: 'Проверяю…' };
-    render();
-    serverNote = await call<{ ok: boolean; text: string }>('novaSearch', url.value);
-    serverBusy = false;
-    await refresh();
-  };
-  return section(
-    'Nova Search',
-    h('p', {}, 'Поиск без рекламы: результаты нескольких поисковиков собирает бесплатная программа SearXNG на вашем компьютере. Она работает в Docker, пошаговая установка описана в README.'),
-    h('form', { class: 'form', onsubmit: (e: Event) => void save(e) }, url, h('button', { class: 'btn', disabled: serverBusy }, 'Сохранить и проверить')),
-    serverNote ? note(serverNote.text, !serverNote.ok) : null,
-    h(
-      'div',
-      { class: 'form' },
-      h(
-        'button',
-        {
-          class: 'btn',
-          type: 'button',
-          onclick: async () => {
-            serverNote = await call<{ ok: boolean; text: string } | null>('novaSearchFiles');
-            render();
-          },
-        },
-        'Сохранить файлы для запуска',
-      ),
-    ),
-    h(
-      'div',
-      { class: 'group' },
-      flag('searchHints', 'Подсказки во время набора', 'Пока вы печатаете, запрос уходит на сервер SearXNG, а он спрашивает DuckDuckGo.'),
-      row('Если сервер не отвечает', 'Nova покажет ошибку и через несколько секунд откроет этот поисковик.', spare),
-    ),
-    note('SearXNG не сохраняет запросы. Поисковики, которые она спрашивает, видят запрос и адрес вашей сети, но не ваши cookie.'),
-  );
-}
 
 function searchEngine(): HTMLElement {
   const { settings: s, engines } = view;
@@ -482,6 +441,17 @@ function ownEngines(): HTMLElement {
   );
 }
 
+const FEW_SEARCHES = 6;
+let allSearches = false;
+
+const pastSearch = (r: { query: string }): HTMLElement =>
+  h(
+    'span',
+    { class: 'chip', title: r.query },
+    h('span', { class: 'name' }, r.query),
+    h('button', { type: 'button', title: 'Удалить запрос', 'aria-label': `Удалить запрос ${r.query}`, onclick: () => void call('forgetSearch', r.query) }, icon('close')),
+  );
+
 function searchHistory(): HTMLElement {
   const { searches } = view;
   return section(
@@ -496,21 +466,12 @@ function searchHistory(): HTMLElement {
         clearButton('searches', 'Удалить историю поиска?', 'Вернуть её будет нельзя.', ''),
       ),
     ),
-    searches.length
-      ? h(
-          'div',
-          { class: 'group', style: 'margin-top:12px' },
-          ...searches
-            .slice(0, 50)
-            .map((r) =>
-              h(
-                'div',
-                { class: 'item' },
-                h('div', { class: 'grow name' }, r.query),
-                trash('Удалить запрос', () => void call('forgetSearch', r.query)),
-              ),
-            ),
-        )
+    searches.length ? h('div', { class: 'chips queries' }, ...searches.slice(0, allSearches ? 60 : FEW_SEARCHES).map(pastSearch)) : null,
+    searches.length > FEW_SEARCHES
+      ? unfold(allSearches, `Показать все: ${Math.min(60, searches.length)}`, () => {
+          allSearches = !allSearches;
+          render();
+        })
       : null,
   );
 }
@@ -766,7 +727,7 @@ function render(): void {
     { 'aria-label': 'Разделы настроек' },
     h('h1', {}, 'Настройки'),
     lookFor,
-    ...PAGES.map(([id, title]) => h('a', { href: `#${id}`, 'aria-current': !query && id === open[0] ? 'page' : 'false', onclick: () => leaveSearch(id) }, title)),
+    ...PAGES.map(([id, title]) => h('a', { href: `#${id}`, 'aria-current': !query && id === open[0] ? 'page' : 'false', onclick: () => leaveSearch(id) }, icon(ABOUT[id]![0]), h('span', {}, title, h('small', {}, ABOUT[id]![1])))),
   );
   root.className = 'with-nav';
   const content = h('div', { class: 'content' }, ...(query ? found() : contents(open[2]())).filter((x) => x !== null));

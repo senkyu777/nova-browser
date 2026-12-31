@@ -2,7 +2,7 @@ import { app, clipboard, dialog, ipcMain, shell } from 'electron';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import type { Background } from '../shared/background';
 import { cleanTitle, type HomeTitle } from '../shared/title';
-import type { Exit, ProxyRoute, ProxyServer, SearchKind, SyncKind, TwitchSettings } from '../shared/types';
+import type { Exit, ProxyRoute, ProxyServer, SyncKind, TwitchSettings } from '../shared/types';
 import { exitCountries } from './tor-bridges';
 import { proxyRule } from './twitch';
 import { themeFromFile, themeToFile } from './appearance';
@@ -24,9 +24,8 @@ import {
   type TabGroup,
 } from '../shared/types';
 import { createHash, randomUUID } from 'node:crypto';
-import { ENGINES, errorTarget, hostOf, spareUrl, toUrl, validSearchTemplate } from './address';
+import { ENGINES, errorTarget, hostOf, toUrl, validSearchTemplate } from './address';
 import { letterOf, type Browser } from './browser';
-import { saveSearchFiles } from './nova-search';
 import { STORE } from './extensions/store-page';
 import { maskLogin } from './passwords';
 import { siteOf } from './proxy';
@@ -338,21 +337,6 @@ export function installIpc(b: Browser): void {
       backgroundForget: () => b.background.removePhoto(),
       homeTitle: (_t, patch: Partial<HomeTitle>) => b.settings.update({ title: cleanTitle({ ...b.settings.data.title, ...patch }) }),
     },
-    search: {
-      ...typing,
-      navigate: (tab, text: string) => b.navigate(tab, str(text)),
-      open: (tab, url: string, newTab: boolean) => open(tab, url, newTab === true),
-      find: (_t, q: string, kind: SearchKind, page: number) =>
-        b.novaSearch.search(str(q).slice(0, 2000), ['images', 'videos', 'news'].includes(kind) ? kind : 'all', Math.max(1, Math.min(10, Math.round(num(page))))),
-      search: (tab, q: string, kind: SearchKind) => {
-        const text = str(q).trim().slice(0, 2000);
-        if (!text) return;
-        if (b.settings.data.saveSearches) b.searches.add(text);
-        b.tabs.load(tab, `nova://search/?${new URLSearchParams({ q: text, ...(kind === 'all' ? {} : { kind: str(kind) }) })}`);
-      },
-      spare: (tab, q: string) => b.tabs.load(tab, spareUrl(str(q), b.settings.data)),
-      searchSettings: () => b.openInternal('settings', 'search'),
-    },
     reader: {
       open,
       get: (tab) => b.articles.get(errorTarget(tab.wc.getURL())) ?? null,
@@ -416,8 +400,6 @@ export function installIpc(b: Browser): void {
         });
       },
       forgetSearch: (_t, q: string) => b.searches.remove(str(q)),
-      novaSearch: (_t, url: string) => b.novaSearch.setServer(str(url)),
-      novaSearchFiles: () => saveSearchFiles(b.shell.win),
       saveTheme: (_t, id: string | null, name: string, palette: unknown) =>
         b.appearance.save(typeof id === 'string' ? id : null, str(name), palette),
       removeTheme: (_t, id: string) => b.appearance.remove(str(id)),
@@ -565,8 +547,6 @@ export function installIpc(b: Browser): void {
       accountWipe: () => b.account.wipe(),
       accountPassword: (_t, current: string, next: string) => b.account.setPassword(str(current), str(next)),
       accountKind: (_t, kind: SyncKind, on: boolean) => b.account.setKind(kind, on === true),
-      passwordAdd: (_t, site: string, name: string, password: string) =>
-        b.passwords.add(str(site).trim(), str(name), str(password)),
       passwordAsk: () => b.access.ask(),
       passwordCode: (tab, code: string) => b.access.enter(tab.wc, str(code).slice(0, 20)),
       passwordHide: () => b.access.close(),

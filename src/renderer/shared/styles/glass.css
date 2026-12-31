@@ -122,9 +122,6 @@ dialog,
 .switch {
   background: var(--track);
 }
-select.field option {
-  background: var(--pop);
-}
 
 /* ---------- Настройки и списки ---------- */
 
@@ -272,17 +269,6 @@ body:has(> #top > #sections) {
 .lit .pop {
   background: linear-gradient(var(--sheen-pop), var(--sheen-pop)), var(--glass-tint);
   backdrop-filter: var(--glass-filter);
-}
-
-/* Страница Nova Search: весь фон стеклянный, поэтому карточки и шапка лежат слоями поверх него. */
-body:has(#kinds) > #top {
-  background: var(--pane);
-  backdrop-filter: var(--glass-filter);
-  box-shadow: none;
-}
-body:has(#kinds) .card {
-  background: var(--veil-layer);
-  box-shadow: none;
 }
 
 /* ---------- Пружины ---------- */

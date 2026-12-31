@@ -181,14 +181,6 @@ export class Passwords extends EventEmitter<{ change: []; offer: [] }> {
     return this.use(() => this.read().find((l) => l.id === id)?.password ?? '');
   }
 
-  async add(site: string, username: string, password: string): Promise<string | null> {
-    const origin = secureOrigin(/^https?:/i.test(site) ? site : `https://${site}`);
-    if (!origin || !hostOf(origin).includes('.') && !origin.startsWith('http:')) return 'Введите адрес сайта, например example.com';
-    if (!password) return 'Введите пароль';
-    await this.put(origin, username.trim(), password);
-    return null;
-  }
-
   /** Пароли из файла другого браузера. То, что уже сохранено в Nova, не меняет. */
   include(rows: { url: string; username: string; password: string }[]): Promise<{ added: number; same: number; kept: number; skipped: number }> {
     return this.use(() => {

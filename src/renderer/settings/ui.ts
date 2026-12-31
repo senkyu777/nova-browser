@@ -55,6 +55,10 @@ export const note = (text: string, bad = false): HTMLElement | null =>
 export const iconButton = (name: IconName, label: string, run: () => void): HTMLElement =>
   h('button', { class: 'ib', type: 'button', title: label, 'aria-label': label, onclick: run }, icon(name));
 
+/** Кнопка под коротким списком: открывает его целиком и сворачивает обратно. */
+export const unfold = (open: boolean, text: string, flip: () => void): HTMLElement =>
+  h('button', { class: 'more', type: 'button', 'aria-expanded': String(open), onclick: flip }, open ? 'Свернуть' : text, icon(open ? 'up' : 'down'));
+
 export const trash = (label: string, run: () => void): HTMLElement => iconButton('trash', label, run);
 
 export const button = (text: string, run: () => void, kind = ''): HTMLButtonElement =>
