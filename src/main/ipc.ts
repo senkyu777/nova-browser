@@ -16,17 +16,19 @@ import {
   type PermissionDecision,
   type PermissionKind,
   type Settings,
+  type PasswordsView,
   type SettingsView,
   type SideSection,
   type SiteFeature,
   type SiteSound,
   type TabGroup,
 } from '../shared/types';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { ENGINES, errorTarget, hostOf, spareUrl, toUrl, validSearchTemplate } from './address';
 import { letterOf, type Browser } from './browser';
 import { saveSearchFiles } from './nova-search';
 import { STORE } from './extensions/store-page';
+import { maskLogin } from './passwords';
 import { siteOf } from './proxy';
 import { displayUrl, newTab, runCommand } from './commands';
 import { sideItems } from './side';
@@ -193,7 +195,12 @@ export function installIpc(b: Browser): void {
     pin: (id, on) => b.extensions.setPinned(str(id), on === true),
     fill: (id) => {
       const tab = b.tabs.active;
-      if (tab) b.passwords.fill(tab, str(id));
+      if (tab) return b.passwords.fill(tab, str(id));
+    },
+    /** Удалить из меню в адресной строке можно только вход текущего сайта. */
+    fillForget: (id) => {
+      const url = b.tabs.active?.wc.getURL() ?? '';
+      if (b.passwords.forSite(url).some((l) => l.id === id)) return b.passwords.remove(str(id));
     },
     login: (action) => {
       const tab = b.tabs.active;
@@ -259,7 +266,22 @@ export function installIpc(b: Browser): void {
 
   // ---------- Внутренние страницы ----------
 
-  const settingsView = (): SettingsView => ({
+  /** Сайты и замаскированные логины получает только та вкладка, где ввели код. */
+  const passwordsView = (tab: Tab | null): PasswordsView => {
+    const until = tab ? b.access.openFor(tab.wc) : 0;
+    const { never, lost, count } = b.passwords;
+    return {
+      count,
+      list: until ? b.passwords.list().map((l) => ({ ...l, username: maskLogin(l.username) })) : [],
+      never: until ? never : [],
+      neverCount: never.length,
+      lost,
+      until,
+      asked: b.access.asked,
+    };
+  };
+
+  const settingsView = (tab: Tab | null): SettingsView => ({
     settings: b.settings.data,
     level: levelOf(b.settings.data.protection),
     engines: ENGINES,
@@ -270,7 +292,7 @@ export function installIpc(b: Browser): void {
     account: b.account.view(),
     extensions: b.extensions.list(),
     otherExtensions: b.extensions.others(),
-    passwords: { list: b.passwords.list(), never: b.passwords.never, lost: b.passwords.lost },
+    passwords: passwordsView(tab),
     adblock: { ready: b.adblock.ready, error: b.adblock.error, updatedAt: b.adblock.updatedAt, updating: b.adblock.updating, total: b.adblock.total, lists: LISTS.map((l) => l.name) },
     version: {
       app: app.getVersion(),
@@ -366,7 +388,7 @@ export function installIpc(b: Browser): void {
       clear: () => b.downloads.clearFinished(),
     },
     settings: {
-      get: () => settingsView(),
+      get: (tab) => settingsView(tab),
       update: (_t, patch: Partial<Settings>) => {
         const next = { ...patch };
         if (next.homeUrl) {
@@ -543,13 +565,27 @@ export function installIpc(b: Browser): void {
       accountKind: (_t, kind: SyncKind, on: boolean) => b.account.setKind(kind, on === true),
       passwordAdd: (_t, site: string, name: string, password: string) =>
         b.passwords.add(str(site).trim(), str(name), str(password)),
-      passwordReveal: (_t, id: string) => b.passwords.reveal(str(id)),
-      passwordCopy: (_t, id: string) => {
-        const password = b.passwords.reveal(str(id));
-        clipboard.writeText(password);
+      passwordAsk: () => b.access.ask(),
+      passwordCode: (tab, code: string) => b.access.enter(tab.wc, str(code).slice(0, 20)),
+      passwordHide: () => b.access.close(),
+      passwordReveal: async (tab, id: string) => {
+        if (!b.access.openFor(tab.wc)) return '';
+        const password = await b.passwords.reveal(str(id));
+        // Доступ мог закрыться, пока список расшифровывался.
+        return b.access.openFor(tab.wc) ? password : '';
+      },
+      passwordCopy: async (tab, id: string) => {
+        if (!b.access.openFor(tab.wc)) return false;
+        const password = await b.passwords.reveal(str(id));
+        if (!password || !b.access.openFor(tab.wc)) return false;
+        await clipboard.writeText(password);
+        // Ждём минуту с отпечатком, а не с самим паролем в памяти.
+        const print = (text: string): string => createHash('sha256').update(text).digest('hex');
+        const copied = print(password);
         setTimeout(async () => {
-          if ((await clipboard.readText()) === password) clipboard.clear();
+          if (print(await clipboard.readText()) === copied) clipboard.clear();
         }, CLIPBOARD_MS).unref();
+        return true;
       },
       passwordRemove: (_t, id: string) => b.passwords.remove(str(id)),
       passwordAllow: (_t, site: string) => b.passwords.allowAgain(str(site)),
@@ -618,6 +654,7 @@ export function installIpc(b: Browser): void {
   pages.welcome = {
     ...Object.fromEntries(Object.entries(pages.settings!).filter(([name]) => shared.test(name))),
     background: pages.home!.background!,
+    get: () => settingsView(null),
     start: () => b.welcome.view(),
     step: (_t, id: string, own: boolean) => b.welcome.step(str(id), own === true),
     finish: () => b.welcome.finish(),

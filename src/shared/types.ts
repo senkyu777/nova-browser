@@ -214,6 +214,20 @@ export interface LoginInfo {
   time: number;
 }
 
+/** Раздел «Пароли». Пока доступ закрыт, в нём только количество: ни сайтов, ни логинов. */
+export interface PasswordsView {
+  count: number;
+  /** Логины здесь замаскированы. */
+  list: LoginInfo[];
+  never: string[];
+  neverCount: number;
+  lost: boolean;
+  /** До какого времени открыт доступ. 0: закрыт. */
+  until: number;
+  /** Письмо с кодом отправлено. */
+  asked: boolean;
+}
+
 export interface LoginOffer {
   host: string;
   username: string;
@@ -563,7 +577,7 @@ export interface SettingsView {
   safeBrowsing: SafeBrowsingStatus;
   dangerLists: DangerList[];
   account: AccountView;
-  passwords: { list: LoginInfo[]; never: string[]; lost: boolean };
+  passwords: PasswordsView;
   extensions: ExtensionInfo[];
   /** Стоят на других компьютерах, но не здесь. */
   otherExtensions: { id: string; name: string }[];

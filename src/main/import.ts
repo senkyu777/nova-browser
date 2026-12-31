@@ -151,7 +151,7 @@ export class Importer {
     const column = (...names: string[]): number => head.findIndex((h) => names.includes(h.trim().toLowerCase()));
     const [url, username, password] = [column('url', 'website'), column('username', 'login'), column('password')];
     if (url < 0 || username < 0 || password < 0) return fail('Это не файл с паролями из Chrome или Edge');
-    const r = this.passwords.include(rows.map((c) => ({ url: c[url] ?? '', username: c[username] ?? '', password: c[password] ?? '' })));
+    const r = await this.passwords.include(rows.map((c) => ({ url: c[url] ?? '', username: c[username] ?? '', password: c[password] ?? '' })));
     this.file = path;
     const text = [
       `Добавлено паролей: ${r.added}.`,

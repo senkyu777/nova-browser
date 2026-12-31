@@ -578,7 +578,9 @@ export function renderAsk(a: AskInfo): void {
 
 // ---------- Пароли ----------
 
-export function renderKeys(state: UiState, anchor: HTMLElement, pops: Popovers): void {
+/** dropping: вход, который просят удалить. */
+export function renderKeys(state: UiState, anchor: HTMLElement, pops: Popovers, dropping = ''): void {
+  const ask = (id: string): void => renderKeys(state, anchor, pops, id);
   const el = $('#keys-pop');
   const act = (run: () => unknown) => () => {
     pops.close();
@@ -587,13 +589,26 @@ export function renderKeys(state: UiState, anchor: HTMLElement, pops: Popovers):
   el.replaceChildren(
     h('h2', {}, 'Подставить пароль'),
     ...state.logins.map((l) =>
-      h(
-        'button',
-        { class: 'row', onclick: act(() => call('fill', l.id)) },
-        icon('user'),
-        h('span', { class: 'grow' }, l.username || 'Без логина'),
-        h('span', { class: 'side' }, l.host === state.host ? '' : l.host),
-      ),
+      l.id === dropping
+        ? h(
+            'div',
+            { class: 'row' },
+            h('span', { class: 'grow' }, `Удалить «${l.username || 'Без логина'}»?`),
+            h('button', { class: 'btn', onclick: () => ask('') }, 'Нет'),
+            h('button', { class: 'btn primary', onclick: act(() => call('fillForget', l.id)) }, 'Удалить'),
+          )
+        : h(
+            'div',
+            { class: 'key-row' },
+            h(
+              'button',
+              { class: 'row', onclick: act(() => call('fill', l.id)) },
+              icon('user'),
+              h('span', { class: 'grow' }, l.username || 'Без логина'),
+              h('span', { class: 'side' }, l.host === state.host ? '' : l.host),
+            ),
+            h('button', { class: 'ib', title: 'Удалить', 'aria-label': `Удалить ${l.username || 'вход без логина'}`, onclick: () => ask(l.id) }, icon('trash')),
+          ),
     ),
     h('hr'),
     h('button', { class: 'row', onclick: act(() => command('passwords')) }, icon('settings'), h('span', { class: 'grow' }, 'Все пароли')),

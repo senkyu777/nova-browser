@@ -1,10 +1,10 @@
-import type { LoginInfo, SyncKind } from '../../shared/types';
+import type { SyncKind } from '../../shared/types';
 import schema from '../../../supabase/schema.sql';
 import { confirmDialog } from '../shared/confirm';
 import { h, icon, star, toggle, type IconName } from '../shared/dom';
 import { call, dayLabel, timeLabel } from '../shared/page';
 import { deviceList, forgetDevices, profile } from './profile';
-import { blocks, button, group, iconButton, note, row, section, trash, type Child, type Page } from './ui';
+import { blocks, button, form, group, iconButton, input, note, row, section, type Child, type Page } from './ui';
 
 type Result = { ok: boolean; text: string };
 
@@ -36,10 +36,6 @@ const KINDS: [SyncKind, IconName, string, string][] = [
   ['extension', 'puzzle', 'Список расширений', 'На другом компьютере Nova предложит поставить их из магазина.'],
 ];
 
-/** Поля с data-keep не очищаются, если страница обновилась во время ввода. */
-const input = (label: string, type = 'text', value = ''): HTMLInputElement =>
-  h('input', { class: 'field', type, value, placeholder: label, 'aria-label': label, autocomplete: 'off', spellcheck: 'false', 'data-keep': '' });
-
 const run = async (page: Page, work: () => Promise<Result | string | null | void>, done = ''): Promise<void> => {
   if (busy) return;
   busy = true;
@@ -53,19 +49,6 @@ const run = async (page: Page, work: () => Promise<Result | string | null | void
   }
   await page.refresh();
 };
-
-const form = (submit: () => void, ...children: Child[]): HTMLElement =>
-  h(
-    'form',
-    {
-      class: 'form',
-      onsubmit: (e: Event) => {
-        e.preventDefault();
-        submit();
-      },
-    },
-    ...children,
-  );
 
 /** Экран входа: значок, заголовок и узкий столбик полей по центру карточки. */
 const entry = (mark: IconName | null, title: string, text: string, ...children: Child[]): HTMLElement =>
@@ -444,98 +427,5 @@ function security(page: Page): HTMLElement {
         )
       : (nova ? !hasPassword : external)
         ? button('Удалить аккаунт', remove) : form(remove, confirm, h('button', { class: 'btn', disabled: busy }, 'Удалить аккаунт')),
-  );
-}
-
-// ---------- Пароли ----------
-
-let logins: LoginInfo[] = [];
-let shown: { id: string; password: string } | null = null;
-let filter = '';
-let addNote = '';
-let copiedId = '';
-
-export function passwords(page: Page): Child[] {
-  const { settings: s, passwords: p } = page.view;
-  const flag = (key: 'savePasswords' | 'fillPasswords', title: string, hint: string): HTMLElement =>
-    row(title, hint, toggle(s[key], title, (on) => void call('update', { [key]: on })));
-  const site = input('Сайт');
-  const name = input('Логин');
-  const password = input('Новый пароль для сайта', 'password');
-  const add = async (): Promise<void> => {
-    addNote = (await call<string | null>('passwordAdd', site.value, name.value, password.value)) ?? '';
-    if (!addNote) site.value = name.value = password.value = '';
-    await page.refresh();
-  };
-  const search = h('input', { class: 'field', type: 'search', placeholder: 'Найти пароль', 'aria-label': 'Найти пароль' });
-  search.value = filter;
-  search.addEventListener('input', () => {
-    filter = search.value;
-    page.render();
-  });
-  logins = p.list.filter((l) => `${l.host} ${l.username}`.toLowerCase().includes(filter.trim().toLowerCase()));
-
-  const never = p.never.length
-    ? section('Никогда не сохранять', group(...p.never.map((n) => row(n, '', trash(`Убрать ${n}`, () => void call('passwordAllow', n))))))
-    : null;
-  return blocks([
-    section(
-      'Пароли',
-      group(
-        flag('savePasswords', 'Предлагать сохранение', 'После входа на сайт Nova спросит, запомнить ли пароль.'),
-        flag('fillPasswords', 'Подставлять автоматически', 'Когда вы нажимаете на поле входа. Только на том же сайте и только по HTTPS.'),
-      ),
-      p.lost ? note('Прежние пароли не удалось расшифровать: их сохранили под другой учётной записью Windows. Войдите в аккаунт Nova, чтобы получить их из облака.', true) : null,
-      h('h3', {}, 'Добавить пароль'),
-      form(() => void add(), site, name, password, h('button', { class: 'btn' }, 'Добавить')),
-      note(addNote, true),
-    ),
-    section(
-      'Сохранённые пароли',
-      p.list.length > 5 ? h('div', { class: 'form' }, search) : null,
-      logins.length
-        ? group(...logins.map((l) => login(page, l)))
-        : h('p', {}, p.list.length ? 'Ничего не нашлось.' : 'Пока пусто.'),
-      note('Пароли зашифрованы ключом, который защищает Windows. Любой, кто работает под вашей учётной записью Windows, сможет их увидеть.'),
-    ),
-  ], [], [never]);
-}
-
-function login(page: Page, l: LoginInfo): HTMLElement {
-  const open = shown?.id === l.id;
-  return h(
-    'div',
-    { class: 'item' },
-    h(
-      'div',
-      { class: 'grow' },
-      h('div', { class: 'name' }, l.origin.startsWith('http:') ? l.origin : l.host),
-      h('div', { class: 'hint' }, l.username || 'Без логина', open ? h('span', { class: 'secret' }, shown!.password) : null),
-    ),
-    iconButton(open ? 'hide' : 'eye', open ? `Скрыть пароль ${l.host}` : `Показать пароль ${l.host} ${l.username}`, () => {
-      if (open) {
-        shown = null;
-        page.render();
-      } else {
-        void call<string>('passwordReveal', l.id).then((password) => {
-          shown = { id: l.id, password };
-          page.render();
-        });
-      }
-    }),
-    iconButton(copiedId === l.id ? 'check' : 'copy', `Скопировать пароль ${l.host} ${l.username}`, () => {
-      void call('passwordCopy', l.id).then(() => {
-        copiedId = l.id;
-        page.render();
-      });
-    }),
-    trash(`Удалить пароль ${l.host} ${l.username}`, () => {
-      void confirmDialog({
-        title: `Удалить пароль для ${l.host}?`,
-        text: page.view.account.signedIn ? 'Он удалится и на других ваших компьютерах.' : 'Вернуть его будет нельзя.',
-        keep: 'Отмена',
-        go: 'Удалить',
-      }).then((ok) => (ok ? call('passwordRemove', l.id) : undefined));
-    }),
   );
 }

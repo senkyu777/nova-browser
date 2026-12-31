@@ -2,6 +2,7 @@ import { ipcMain, session, type Session } from 'electron';
 import type { Exit, PagePrefs, SideSection, Suggestion, TorView, UiState } from '../shared/types';
 import { EXIT_LABELS } from '../shared/labels';
 import { EXITS, levelOf } from '../shared/types';
+import { PasswordAccess } from './access';
 import { Account } from './cloud/account';
 import { Appearance } from './appearance';
 import { HomeBackground } from './background';
@@ -91,6 +92,7 @@ export class Browser {
   readonly twitch = new TwitchQuality(this.settings, this.proxy, this.service);
   readonly extensions = new Extensions(this.web, this.exits, this.service, this.tabs, () => this.shell.win);
   readonly account = new Account(this.service, this.secrets, this.settings, this.bookmarks, this.history, this.passwords, this.extensions);
+  readonly access = new PasswordAccess(this.account);
   readonly shell: BrowserWindowShell;
   readonly playing: NowPlaying;
   readonly visualizer: Visualizer;
@@ -207,6 +209,7 @@ export class Browser {
       this.touch();
       this.sendPages('downloads', 'downloads');
     });
+    this.access.on('change', () => this.sendPages('settings', 'settings'));
     this.passwords.on('change', () => {
       this.touch();
       this.sendPages('settings', 'settings');

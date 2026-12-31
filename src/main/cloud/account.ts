@@ -701,6 +701,34 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
     return { ok: true, text: `Аккаунт удалится ${new Date(at).toLocaleDateString('ru', { day: 'numeric', month: 'long' })}. До этого дня удаление можно отменить на сайте` };
   }
 
+  // ---------- Код для просмотра паролей ----------
+
+  /** Вошёл ли человек в аккаунт, на почту которого можно прислать код. */
+  get canReveal(): boolean {
+    return this.store.data.user !== null && this.keys !== null && this.cloud.hasSession;
+  }
+
+  async askReveal(): Promise<{ id: string } | { error: string }> {
+    if (!this.canReveal) return { error: 'Сначала войдите в аккаунт Nova' };
+    if (!this.nova) return { error: 'Ваш сервер не умеет присылать коды. Пароли можно подставлять на сайтах, но не смотреть' };
+    try {
+      const { id } = await this.cloud.mine<{ id?: string }>('POST', '/nova/reveal', {});
+      return id ? { id } : { error: message(null) };
+    } catch (e) {
+      return { error: revealText(e) };
+    }
+  }
+
+  /** over: этот код больше не подойдёт, нужен новый. */
+  async checkReveal(id: string, code: string): Promise<{ error: string | null; over: boolean }> {
+    try {
+      await this.cloud.mine('PUT', '/nova/reveal', { id, code: code.replace(/\s/g, '') });
+      return { error: null, over: true };
+    } catch (e) {
+      return { error: revealText(e), over: e instanceof CloudError && e.code === 'code_expired' };
+    }
+  }
+
   setKind(kind: SyncKind, on: boolean): void {
     if (!SYNC_KINDS.includes(kind) || this.has(kind) === on) return;
     const { kinds } = this.store.data;
@@ -715,13 +743,19 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
   private later(): void {
     this.noting ??= setTimeout(() => {
       this.noting = null;
-      if (this.keys) this.sync?.note(this.keys);
+      const { keys, sync } = this;
+      if (keys && sync) void this.withPasswords(() => sync.note(keys));
     }, NOTE_MS);
     if (!this.keys || this.running) {
       this.again = this.running !== null;
       return;
     }
     this.timer ??= setTimeout(() => void this.syncNow(), AFTER_CHANGE_MS);
+  }
+
+  /** Пароли расшифрованы только на время сверки, и только если они вообще синхронизируются. */
+  private withPasswords<T>(work: () => T | Promise<T>): Promise<T> {
+    return this.has('password') ? this.passwords.use(work) : Promise.resolve(work());
   }
 
   syncNow(): Promise<void> {
@@ -734,7 +768,7 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
     this.again = false;
     this.running = (async () => {
       try {
-        const bad = await sync.run(keys, user.id);
+        const bad = await this.withPasswords(() => sync.run(keys, user.id));
         this.error = bad ? `Не удалось расшифровать записей: ${bad}` : '';
         this.store.data.lastSync = Date.now();
         this.offline = false;
@@ -818,6 +852,12 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
 const PROVIDERS: Record<Provider, string> = { google: 'Google', apple: 'Apple', azure: 'Microsoft' };
 /** Не дошло до сервера: нет сети или он ещё спит. */
 const lost = (e: unknown): boolean => e instanceof CloudError && ['network', 'asleep'].includes(e.code);
+const revealText = (e: unknown): string => {
+  if (lost(e)) return 'Нет связи с сервером, поэтому пароли сейчас не показываются. На сайтах они подставляются как обычно';
+  if (e instanceof CloudError && e.code === 'code_expired') return 'Код устарел, или попытки закончились. Запросите новый';
+  if (e instanceof CloudError && e.status === 404) return 'Сервер Nova пока не умеет присылать этот код. Попробуйте позже';
+  return message(e);
+};
 /** Только картинка и ничего больше: строка пришла с сервера и попадёт на страницы Nova. */
 const isPicture = (v: unknown): v is string =>
   typeof v === 'string' && v.length <= PICTURE_MAX * 1.4 && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(v);

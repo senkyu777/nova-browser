@@ -1855,3 +1855,12 @@ body {
   background: var(--accent);
   transition: width 0.2s;
 }
+/* Вход в меню паролей: подставить или удалить. */
+.key-row {
+  display: flex;
+  align-items: center;
+}
+.key-row .row {
+  flex: 1;
+  min-width: 0;
+}

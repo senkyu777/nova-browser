@@ -263,6 +263,10 @@ a {
 .steps li {
   margin-bottom: 8px;
 }
+.open-until {
+  align-items: center;
+  justify-content: space-between;
+}
 .secret {
   margin-left: 12px;
   font-family: Consolas, monospace;

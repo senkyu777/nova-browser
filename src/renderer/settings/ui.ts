@@ -62,6 +62,23 @@ export const button = (text: string, run: () => void, kind = ''): HTMLButtonElem
 
 export const group = (...children: Child[]): HTMLElement => h('div', { class: 'group' }, ...children);
 
+/** Поля с data-keep не очищаются, если страница обновилась во время ввода. */
+export const input = (label: string, type = 'text', value = ''): HTMLInputElement =>
+  h('input', { class: 'field', type, value, placeholder: label, 'aria-label': label, autocomplete: 'off', spellcheck: 'false', 'data-keep': '' });
+
+export const form = (submit: () => void, ...children: Child[]): HTMLElement =>
+  h(
+    'form',
+    {
+      class: 'form',
+      onsubmit: (e: Event) => {
+        e.preventDefault();
+        submit();
+      },
+    },
+    ...children,
+  );
+
 /** Перерисовка не должна сбрасывать фокус и недописанный текст. skip: поле, о котором страница заботится сама. */
 export function keepTyping(root: HTMLElement, replace: () => void, skip?: HTMLElement): void {
   const fields = (): (HTMLInputElement | HTMLTextAreaElement)[] =>
