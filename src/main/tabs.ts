@@ -1,7 +1,7 @@
 import { WebContentsView, ipcMain, type Session, type WebContents, type WebFrameMain } from 'electron';
 import { EventEmitter } from 'node:events';
 import { freemem, totalmem } from 'node:os';
-import { GROUP_HUES, type PermissionKind, type PermissionPrompt, type Exit, type ProxyRoute, type SiteSound, type TabGroup } from '../shared/types';
+import { SLEEP_NOW, GROUP_HUES, type PermissionKind, type PermissionPrompt, type Exit, type ProxyRoute, type SiteSound, type TabGroup } from '../shared/types';
 import { HOME, errorPageUrl, errorTarget, hostOf, isErrorPage } from './address';
 import type { HistoryStore } from './library';
 import { siteOf } from './proxy';
@@ -26,6 +26,10 @@ const HUSH_MS = 2000;
 /** Ползунок двигают плавно, а на диск попадает только то, на чём остановились. */
 const KEEP_SOUND_MS = 300;
 /** Плееры, которыми управляют с телефона: уснувшая вкладка пропала бы из списка устройств. */
+/** Через секунду после ухода: столько хватает, чтобы пролистать вкладки и не будить каждую заново. */
+const LEAVE_MS = 1000;
+/** Столько не трогаем вкладку, где остановили видео или музыку, и ту, которую ещё не открывали. */
+const CALM_MINUTES = 30;
 const PLAYERS = /^https:\/\/open\.spotify\.com\//;
 /** Отдельный мир для своих проверок страницы: её скрипты их не видят. */
 export const PROBE_WORLD = 1001;
@@ -91,6 +95,8 @@ export interface Tab {
   asleep: { entries: Electron.NavigationEntry[]; active: number; scroll?: number } | null;
   /** Когда вкладку в последний раз видели. */
   seenAt: number;
+  /** Вкладку открывали, а потом ушли на другую. */
+  left: boolean;
   /** На странице что-то набрали: усыпление потеряло бы текст. */
   typed: boolean;
   /** Сайту дали камеру или микрофон: усыплять нельзя. */
@@ -384,6 +390,7 @@ export class TabManager extends EventEmitter<TabEvents> {
       pinned,
       asleep: null,
       seenAt: Date.now(),
+      left: false,
       typed: false,
       busy: false,
       readable: false,
@@ -425,8 +432,13 @@ export class TabManager extends EventEmitter<TabEvents> {
   activate(id: number): void {
     const tab = this.byId(id);
     if (!tab) return;
-    for (const t of [...this.visible, tab]) t.seenAt = Date.now();
+    const before = this.visible;
+    for (const t of [...before, tab]) t.seenAt = Date.now();
     this.activeId = id;
+    const { visible } = this;
+    for (const t of before) t.left = !visible.includes(t);
+    for (const t of visible) t.left = false;
+    if (this.settings.data.sleepAfter === SLEEP_NOW && before.some((t) => t.left)) setTimeout(() => void this.sweep(), LEAVE_MS).unref();
     const group = this.groups.get(tab.group);
     if (group) group.collapsed = false;
     for (const t of this.visible) this.wake(t);
@@ -699,10 +711,12 @@ export class TabManager extends EventEmitter<TabEvents> {
    * Выгружает страницу. История вкладки и место прокрутки сохраняются.
    * Возвращает причину, если страница занята, и пустую строку, если вкладка уснула.
    */
-  async sleep(tab: Tab): Promise<string> {
+  async sleep(tab: Tab, soon = false): Promise<string> {
     const { wc } = tab;
     if (!this.canSleep(tab)) return 'вкладка сейчас занята';
-    const why = await awake(wc, tab.typed);
+    // Окно входа передаёт ответ странице, которая его открыла.
+    if (soon && this.list.some((t) => !t.asleep && !t.wc.isDestroyed() && t.wc.opener?.top === wc.mainFrame)) return 'ждёт открытое ею окно';
+    const why = await awake(wc, tab.typed, soon);
     if (why) return AWAKE_TEXT[why];
     const scroll = Number(await wc.executeJavaScriptInIsolatedWorld(PROBE_WORLD, [{ code: 'scrollY' }]).catch(() => 0));
     // Пока спрашивали страницу, вкладку могли открыть, закрыть или увести на другой адрес.
@@ -824,11 +838,14 @@ export class TabManager extends EventEmitter<TabEvents> {
   private async sweep(): Promise<void> {
     const chosen = this.settings.data.sleepAfter;
     if (!chosen) return;
+    const now = chosen === SLEEP_NOW;
     const minutes = freemem() / totalmem() < LOW_MEMORY ? Math.min(chosen, LOW_MEMORY_MINUTES) : chosen;
     for (const tab of [...this.list]) {
-      if (Date.now() - tab.seenAt < minutes * 60_000 || !this.canSleep(tab)) continue;
-      if (this.settings.data.sleepExcept.includes(this.siteOf(tab))) continue;
-      await this.sleep(tab);
+      const away = (Date.now() - tab.seenAt) / 60_000;
+      const calm = now && away < CALM_MINUTES;
+      if (now ? (calm && !tab.left) || away * 60_000 < LEAVE_MS - 50 : away < minutes) continue;
+      if (!this.canSleep(tab) || this.settings.data.sleepExcept.includes(this.siteOf(tab))) continue;
+      await this.sleep(tab, calm);
     }
   }
 

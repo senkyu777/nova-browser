@@ -1,5 +1,5 @@
 import { LEVEL_LABELS } from '../../shared/labels';
-import { SPEED_NAMES, LOAD, adviseSpeed, speedOf, speedPatch, starsMove, type SpeedName } from '../../shared/speed';
+import { adviseSpeed, SPEED_NAMES, SPEED_TEXT, speedOf, speedPatch, type SpeedName } from '../../shared/speed';
 import { GLASS } from '../../shared/glass';
 import { STYLES, type StyleName } from '../../shared/styles';
 import { THEMES } from '../../shared/theme';
@@ -11,7 +11,8 @@ import { account, openForm, recoveryKey } from '../settings/account';
 import { importParts, importSources, importedAnything } from '../settings/import';
 import { smoothly } from '../settings/smooth';
 import { choice, group, keepTyping, note, row, type Page } from '../settings/ui';
-import { FEATURE_ART, guardArt, miniWindow, sleepOptions, sleepText, stars, syncArt } from './art';
+import { FEATURE_ART, guardArt, syncArt } from './art';
+import { loads, miniWindow, sleepOptions, sleepText, stars } from '../shared/mini';
 
 type C = Node | string | null;
 type StepId = 'account' | 'import' | 'look' | 'speed' | 'guard' | 'tour' | 'end';
@@ -206,22 +207,19 @@ function lookStep(): C[] {
 
 const SPEED: Record<SpeedName, { title: string; text: string; get: string; pay: string; marks: [string, number, string][] }> = {
   fast: {
-    title: 'Быстрее',
-    text: 'Ничего лишнего не движется',
+    ...SPEED_TEXT.fast,
     get: 'Меньше работы процессору, памяти уходит меньше, батарея держится дольше.',
     pay: 'Нет анимаций, живых звёзд, визуализера и заставки. Вкладки засыпают через 10 минут: при возврате страница загрузится заново.',
     marks: [['Бережёт память', 3, 'вкладки засыпают через 10 минут'], ['Плавность', 3, 'ничего не отвлекает процессор'], ['Бережёт батарею', 3, 'расходуется меньше всего']],
   },
   mid: {
-    title: 'Баланс',
-    text: 'Красиво, но без лишней работы',
+    ...SPEED_TEXT.mid,
     get: 'Анимации и визуализер на месте, а фон не нагружает процессор.',
     pay: 'На главной картинка вместо живых звёзд. Вкладки засыпают через 30 минут, при возврате страница загрузится заново.',
     marks: [['Бережёт память', 2, 'вкладки засыпают через 30 минут'], ['Плавность', 2, 'процессор занят, только пока играет музыка'], ['Бережёт батарею', 2, 'музыка расходует больше']],
   },
   nice: {
-    title: 'Красивее',
-    text: 'Живые звёзды и музыка в ритме',
+    ...SPEED_TEXT.nice,
     get: 'Звёзды мерцают и падают, вкладки не засыпают два часа.',
     pay: 'Процессор занят, пока открыта главная страница, и памяти уходит больше.',
     marks: [['Бережёт память', 1, 'вкладки засыпают через 2 часа'], ['Плавность', 1, 'слабому компьютеру может быть тяжело'], ['Бережёт батарею', 1, 'расходуется быстрее']],
@@ -230,20 +228,6 @@ const SPEED: Record<SpeedName, { title: string; text: string; get: string; pay: 
 
 /** Что будет, если нажать «Далее»: пока человек не выбирал сам, это совет. */
 const speedNow = (): SpeedName | '' => (own || chosen.has('speed') ? speedOf(view.settings) : adviseSpeed(info).name);
-const percent = (n: number): string => (n < 1 ? 'меньше 1 %' : `около ${n} %`);
-
-function loads(s: Settings): HTMLElement {
-  const line = (text: string, value: number): HTMLElement => h('div', { class: 'load' }, h('span', {}, text), h('span', { class: 'track' }, h('i', { style: `width:${value * 9}%` })), h('b', {}, percent(value)));
-  return h(
-    'div',
-    { class: 'loads' },
-    h('b', {}, 'Сколько занимает одно ядро процессора'),
-    line('Открыта главная', LOAD.home[starsMove(s) ? 'moving' : 'still']),
-    line('Играет музыка', LOAD.music[s.animations && s.visualizer.on ? 'moving' : 'still']),
-    h('small', {}, 'Наш замер на быстром компьютере (Ryzen 7 7800X3D). На вашем числа будут другими, чаще больше.'),
-  );
-}
-
 function speedStep(): C[] {
   const { settings: s } = view;
   const advice = adviseSpeed(info);

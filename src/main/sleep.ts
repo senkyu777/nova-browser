@@ -14,19 +14,20 @@ export const AWAKE_TEXT: Record<Exclude<Awake, ''>, string> = {
 };
 
 /** Выполняется в каждом кадре страницы, поэтому не может ссылаться ни на что снаружи. */
-function look(typed: boolean): string {
+function look(typed: boolean, soon: boolean): string {
   const shown = (el: Element): boolean => el.getClientRects().length > 0;
   const media = [...document.querySelectorAll<HTMLMediaElement>('video, audio')];
   const popup = (window as { documentPictureInPicture?: { window: unknown } }).documentPictureInPicture;
   if (document.pictureInPictureElement || popup?.window) return 'pip';
   if (media.some((m) => m.srcObject instanceof MediaStream && m.srcObject.getTracks().some((t) => t.readyState === 'live'))) return 'call';
   const plays = (m: HTMLMediaElement): boolean => {
-    if (m.ended || m.readyState < 3) return false;
+    if (m.ended || (m.readyState < 3 && !(soon && m.currentTime > 0))) return false;
     // Немой повторяющийся ролик: украшение вместо картинки, а не просмотр.
     if (m instanceof HTMLVideoElement && m.muted && m.loop) return false;
     // Видео без звуковой дорожки в фоновой вкладке останавливает сам Chromium: его смотрели и продолжат.
     const silent = m instanceof HTMLVideoElement && (m as { webkitAudioDecodedByteCount?: number }).webkitAudioDecodedByteCount === 0;
-    return !m.paused || (silent && m.currentTime > 0);
+    // Вкладку только что оставили: видео или песня на паузе ещё нужны.
+    return !m.paused || ((silent || soon) && m.currentTime > 0);
   };
   if (media.some(plays)) return 'play';
   for (const el of document.querySelectorAll<HTMLInputElement>('input[type=file]')) if (el.files?.length) return 'form';
@@ -46,8 +47,8 @@ function look(typed: boolean): string {
 }
 
 /** Смотрит на саму страницу и на все кадры внутри неё: плееры часто лежат в чужом кадре. */
-export async function awake(wc: WebContents, typed: boolean): Promise<Awake> {
-  const code = `(${look.toString()})(${typed})`;
+export async function awake(wc: WebContents, typed: boolean, soon = false): Promise<Awake> {
+  const code = `(${look.toString()})(${typed}, ${soon})`;
   const frames = wc.mainFrame.framesInSubtree.filter((f) => /^https?:/.test(f.url));
   const late = new Promise<Awake>((r) => setTimeout(() => r('silent'), PROBE_MS).unref());
   const answers = Promise.all(frames.map((f) => (f.executeJavaScript(code) as Promise<Awake>).catch((): Awake => (f === wc.mainFrame ? 'silent' : ''))));

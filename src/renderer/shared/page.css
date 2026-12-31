@@ -846,6 +846,56 @@ main.with-nav {
   opacity: 1;
 }
 
+/* Оптимизация: слева переключатели, справа пример, который их показывает. */
+.tune {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 24px;
+  align-items: start;
+}
+.tune .group {
+  margin: 0;
+}
+.tune select.field {
+  width: 150px;
+  min-width: 0;
+}
+.saves {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: calc(8px * var(--round));
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+}
+.example {
+  position: sticky;
+  top: 20px;
+  display: grid;
+  gap: 12px;
+}
+.example .mini {
+  border-radius: calc(18px * var(--round));
+}
+.example .load {
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+}
+.example .load .track {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+@media (max-width: 1080px) {
+  .tune {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .example {
+    position: static;
+    order: -1;
+  }
+}
+
 /* Линия между блоками: тонкая, к краям тает. */
 .divider {
   display: flex;

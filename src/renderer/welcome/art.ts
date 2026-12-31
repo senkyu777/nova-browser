@@ -1,64 +1,7 @@
-import type { Settings } from '../../shared/types';
-import { SLEEP_MINUTES } from '../../shared/types';
-import { h, icon, star, type IconName } from '../shared/dom';
+import { h, icon, type IconName } from '../shared/dom';
+import { bars, tab, type C } from '../shared/mini';
 
 // Примеры нарисованы здесь же, на вымышленных данных: картинок из интернета в знакомстве нет.
-
-type C = Node | string | null;
-/** Одни и те же «случайные» числа при каждой перерисовке: звёзды не прыгают. */
-const some = (i: number, k: number): number => {
-  const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5;
-  return x - Math.floor(x);
-};
-export const stars = (n: number): HTMLElement =>
-  h(
-    'span',
-    { class: 'dots' },
-    ...Array.from({ length: n }, (_, i) =>
-      h('i', { style: `left:${(some(i, 1) * 99).toFixed(1)}%;top:${(some(i, 2) * 96).toFixed(1)}%;--s:${1 + (i % 3) * 0.6}px;--d:-${(some(i, 3) * 6).toFixed(1)}s` }),
-    ),
-  );
-const bars = (n: number): HTMLElement =>
-  h('span', { class: 'bars' }, ...Array.from({ length: n }, (_, i) => h('i', { style: `--h:${(0.2 + some(i, 4) * 0.8).toFixed(2)};--d:-${some(i, 5).toFixed(2)}s;--t:${(0.45 + some(i, 6) * 0.6).toFixed(2)}s` })));
-const tab = (name: string, cls = '', mark: IconName | null = null, back: C = null): HTMLElement =>
-  h('span', { class: `m-tab ${cls}` }, back, mark ? icon(mark) : null, h('span', { class: 'up' }, name));
-
-export const sleepText = (minutes: number): string =>
-  !minutes ? 'не засыпают' : minutes < 60 ? `засыпают через ${minutes} минут` : minutes === 60 ? 'засыпают через час' : `засыпают через ${minutes / 60} часа`;
-export const sleepOptions = SLEEP_MINUTES;
-
-/** Маленькое окно Nova, которое показывает настройки такими, какие они есть сейчас. */
-export function miniWindow(s: Settings): HTMLElement {
-  const { kind, preset, stars: over } = s.background;
-  const picture = kind === 'preset' || kind === 'photo';
-  const sky = kind === 'sky' || (picture && over);
-  const parts = [
-    s.animations ? 'moving' : 'still',
-    s.style === 'glass' && s.glass.clear > 20 ? 'glass' : 'solid',
-    s.sleepAfter && s.sleepAfter <= 15 ? 'sleepy' : '',
-  ];
-  return h(
-    'div',
-    { class: `mini ${parts.join(' ')}`, role: 'img', 'aria-label': 'Пример: окно Nova с этими настройками' },
-    h(
-      'div',
-      { class: 'm-tabs' },
-      h('span', { class: 'm-tab on' }, star(), h('span', { class: 'up' }, 'Главная')),
-      tab('Музыка', 'play', 'sound', s.visualizer.on && s.animations ? bars(17) : null),
-      tab('Рецепты', 'nap', s.sleepAfter && s.sleepAfter <= 15 ? 'moon' : 'file'),
-    ),
-    h('div', { class: 'm-bar' }, icon('back'), h('span', { class: 'm-addr' }, icon('search'), 'Поиск или адрес')),
-    h(
-      'div',
-      { class: 'm-page' },
-      picture ? h('span', { class: 'aurora', style: `background-image:url(/shared/backgrounds/${kind === 'preset' ? preset : 'aurora'}.svg)` }) : null,
-      sky ? stars(26) : null,
-      sky && s.animations ? h('span', { class: 'fall' }) : null,
-      h('b', {}, 'Nova'),
-      h('span', { class: 'm-search' }, icon('search'), 'Найти или ввести адрес'),
-    ),
-  );
-}
 
 /** Два компьютера с одними и теми же данными. */
 export function syncArt(): HTMLElement {

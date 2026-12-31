@@ -15,11 +15,13 @@ import {
 import { confirmDialog } from '../shared/confirm';
 import { $, h, icon, toggle, type IconName } from '../shared/dom';
 import { still, windowsMotion } from '../shared/motion';
+import { sleepLabel } from '../shared/mini';
 import { call, onChange, watchPrefs } from '../shared/page';
 import { about } from './about';
 import { account } from './account';
 import { homePage, siteThemes, styles, themes } from './appearance';
 import { extensions } from './extensions';
+import { optimize } from './optimize';
 import { passwords } from './passwords';
 import { importing } from './import';
 import { media } from './media';
@@ -56,6 +58,7 @@ const PAGES: Section[] = [
   ['protection', 'Приватность', () => [protection(), adblock(), safeBrowsing(), exceptions(), permissions(), part('data', 'Данные'), ...data()]],
   ['proxy', 'VPN и Tor', () => proxy(page)],
   ['extensions', 'Расширения', () => extensions(page)],
+  ['optimize', 'Оптимизация', () => optimize(page)],
   ['about', 'О Nova', () => about(page)],
 ];
 /** Значок раздела и что в нём лежит: по этой строке его и находят. */
@@ -68,6 +71,7 @@ const ABOUT: Record<string, [mark: IconName, inside: string]> = {
   protection: ['shield', 'Реклама, защита, данные'],
   proxy: ['route', 'Обход, прокси, страны'],
   extensions: ['puzzle', 'Дополнения из Chrome'],
+  optimize: ['spark', 'Что выключить для скорости'],
   about: ['info', 'Версия и обновления'],
 };
 /** Прежние разделы теперь части других: их адреса продолжают работать. */
@@ -365,11 +369,10 @@ const flag = (
 
 
 function sleepSelect(): HTMLElement {
-  const label = (m: number): string => (!m ? 'Никогда' : m < 60 ? `Через ${m} минут` : m === 60 ? 'Через час' : `Через ${m / 60} часа`);
   const el = h(
     'select',
     { class: 'field', 'aria-label': 'Усыплять неактивные вкладки' },
-    ...SLEEP_MINUTES.map((m) => h('option', { value: m, selected: m === view.settings.sleepAfter }, label(m))),
+    ...SLEEP_MINUTES.map((m) => h('option', { value: m, selected: m === view.settings.sleepAfter }, sleepLabel(m))),
   );
   el.addEventListener('change', () => void update({ sleepAfter: Number(el.value) }));
   return el;
@@ -544,7 +547,7 @@ function tabs(): Child[] {
         flag('sideButtons', 'Листать страницы боковыми кнопками мыши', 'Mouse4 открывает прошлую страницу вкладки, Mouse5 следующую. Если выключено, эти кнопки Nova не трогает.'),
         row(
           'Усыплять неактивные вкладки',
-          'Страница выгружается из памяти и загружается снова, когда вы к ней вернётесь. Закреплённые тоже. Не засыпают вкладки со звуком, видео, звонком, загрузкой и набранным текстом. Если на компьютере кончается память, вкладки засыпают уже через 5 минут.',
+          'Страница выгружается из памяти и загружается снова, когда вы к ней вернётесь. «Сразу»: через секунду после того, как открыли другую вкладку. Закреплённые тоже. Не засыпают вкладки со звуком, видео, звонком, загрузкой и набранным текстом, а при «Сразу» и те, где видео или музыка на паузе. Если на компьютере кончается память, вкладки засыпают уже через 5 минут.',
           sleepSelect(),
         ),
       ),
@@ -658,6 +661,7 @@ const ALSO: [title: RegExp, words: string][] = [
   [/^Качество на Twitch/, 'твич 1080 1440 стрим разрешение'],
   [/^(Прокси|Свой прокси|WARP)/, 'proxy socks сервер warp'],
   [/^Темы?/, 'цвет оформление тёмная светлая дизайн'],
+  [/^(Готовые наборы|Что можно выключить)/, 'быстрее тормозит лагает скорость память процессор батарея производительность'],
   [/^Эффекты/, 'анимация заставка звёзды'],
   [/^Полезное/, 'sponsorblock youtube ютуб реклама в видео'],
   [/^(Аккаунт|Синхронизация|Вход)/, 'профиль синхронизация облако войти'],

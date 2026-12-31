@@ -6,6 +6,12 @@ import type { Settings } from './types';
 export type SpeedName = 'fast' | 'mid' | 'nice';
 export const SPEED_NAMES: SpeedName[] = ['fast', 'mid', 'nice'];
 
+export const SPEED_TEXT: Record<SpeedName, { title: string; text: string }> = {
+  fast: { title: 'Быстрее', text: 'Ничего лишнего не движется' },
+  mid: { title: 'Баланс', text: 'Красиво, но без лишней работы' },
+  nice: { title: 'Красивее', text: 'Живые звёзды и музыка в ритме' },
+};
+
 /** Своё фото и выбранную картинку наборы не заменяют, меняются только звёзды на них. */
 const backgroundFor = (name: SpeedName, b: Background): Background => {
   const stars = name === 'nice';
