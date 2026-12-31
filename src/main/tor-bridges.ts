@@ -3,9 +3,9 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { existsSync, readFileSync } from 'node:fs';
 import { copyFile, mkdir, readFile, rm, stat } from 'node:fs/promises';
-import { connect } from 'node:net';
 import { join } from 'node:path';
 import type { BridgeCheck, BridgeResult, TorBridge } from '../shared/types';
+import { knock } from './tor-ping';
 
 export const torFolder = (): string => (app.isPackaged ? join(process.resourcesPath, 'tor') : join(app.getAppPath(), 'vendor', 'tor'));
 export const torData = (): string => join(app.getPath('userData'), 'Tor');
@@ -112,7 +112,7 @@ export class BridgeBench extends EventEmitter<{ change: [] }> {
   private async test(line: string, slot: number): Promise<{ ms: number; speed: number } | null> {
     // До обычного моста сначала просто стучимся: молчащий отсеется за пару секунд.
     const address = /^(?:obfs4 )?(\d[\d.]+|\[[0-9a-f:]+\]):(\d+)/i.exec(line);
-    if (address && !(await answers(address[1]!.replace(/[[\]]/g, ''), Number(address[2])))) return null;
+    if (address && !(await knock(address[1]!.replace(/[[\]]/g, ''), Number(address[2]), 5000))) return null;
     const data = join(app.getPath('userData'), `TorCheck${slot}`);
     await rm(data, { recursive: true, force: true }).catch(() => {});
     await mkdir(data, { recursive: true });
@@ -158,18 +158,8 @@ export class BridgeBench extends EventEmitter<{ change: [] }> {
   }
 }
 
-/** Меньше: лучше. Сколько секунд открывалась бы страница в 2 МБ. */
-const scoreOf = (r: BridgeResult): number => (r.ok ? (r.ms / 1000) * 4 + 2_000_000 / Math.max(r.speed, 1000) : Infinity);
-
-const answers = (host: string, port: number): Promise<boolean> =>
-  new Promise((resolve) => {
-    const socket = connect({ host, port, timeout: 5000 });
-    const end = (ok: boolean) => () => {
-      socket.destroy();
-      resolve(ok);
-    };
-    socket.once('connect', end(true)).once('error', end(false)).once('timeout', end(false));
-  });
+/** Меньше: лучше. Главное задержка, но мост, который почти не качает, быстрым не считаем. */
+const scoreOf = (r: BridgeResult): number => (r.ok ? r.ms + (r.speed < 60_000 ? 5000 : 0) : Infinity);
 
 /** Порт, когда Tor подключился, 0, если не вышло. */
 const boot = (child: ChildProcess): Promise<number> =>

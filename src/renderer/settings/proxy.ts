@@ -176,7 +176,7 @@ function tor(page: Page): HTMLElement {
     : {
         off: 'Запустится сам, когда понадобится, и закроется вместе с Nova.',
         starting: `Подключается${now.bridged ? ' через мосты' : ''}: ${now.percent}%.`,
-        ready: now.bridged ? 'Подключён через мосты.' : 'Подключён.',
+        ready: `Подключён${now.bridged ? ' через мосты' : ''}.${now.ping ? ` Выбрана самая быстрая цепочка: ${now.ping} мс.` : ''}`,
         failed: saved.country ? 'Подключиться не удалось. Попробуйте страну «Авто» или другие мосты.' : 'Последнее подключение не удалось. Попробуйте другие мосты.',
       }[now.status];
   const flag = (key: 'on' | 'early', title: string, hint: string): HTMLElement => {

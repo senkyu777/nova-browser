@@ -478,6 +478,8 @@ export interface TorView {
   percent: number;
   /** Подключение идёт через мосты. */
   bridged: boolean;
+  /** Задержка выбранной цепочки, мс. 0: не измерена. */
+  ping: number;
   accepted: boolean;
   place: ExitPlace | null;
   looking: boolean;

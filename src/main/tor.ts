@@ -5,14 +5,27 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { SocksDoor } from './socks-door';
 import { bridgeArgs, torData, torFolder } from './tor-bridges';
+import { nearest, pingCircuit } from './tor-ping';
 
 /** Столько Tor может стоять на одном проценте, прежде чем мы решим, что его не пускают. */
 const STUCK_MS = 35_000;
 const STUCK_BRIDGES_MS = 75_000;
+/** На первых процентах виден сам вход: если он закрыт, дольше ждать незачем. */
+const STUCK_DOOR_MS = 20_000;
+/** Сколько цепочек меряем и сколько лучших ждём, чтобы не задерживать первую страницу. */
+const RACERS = 6;
+const ENOUGH = 4;
+const RACE_MS = 5000;
+/** Tor сам меняет цепочки, поэтому старый замер ничего не значит. */
+const FRESH_MS = 8 * 60_000;
+/** Сколько ближайших мостов даём Tor: на случай, если один из них закрыт. */
+const NEAR = 2;
 
 export type TorStatus = 'off' | 'starting' | 'ready' | 'failed';
 
 const folder = torFolder;
+/** Имя, по которому Tor отличает цепочки друг от друга. */
+const nameOf = (circuit: number): string => `nova-${circuit}`;
 
 /** Как подключаться. */
 export interface TorPlan {
@@ -37,13 +50,23 @@ export class Tor extends EventEmitter<{ change: []; ready: []; failed: [] }> {
   port = 0;
   /** Порт самого Tor. */
   private inner = 0;
-  private circuit = 1;
-  private readonly door = new SocksDoor(() => [`nova-${this.circuit}`, 'x']);
+  private circuit = 0;
+  private lastCircuit = 0;
+  /** Измеренные цепочки, от быстрой к медленной. */
+  private pool: { id: number; ms: number; at: number }[] = [];
+  private racing: Promise<void> | null = null;
+  /** Задержка цепочки, которой сейчас пользуемся, 0: не измерена. */
+  ping = 0;
+  private readonly door = new SocksDoor(() => [nameOf(this.circuit), 'x']);
   bridged = false;
   /** Мосты и страну выбирает человек, спрашиваем перед каждым запуском. */
   plan: () => TorPlan = () => ({ bridges: [], straight: false, fallback: false, country: '' });
   private child: ChildProcess | null = null;
+  private turn = 0;
+  private narrow = false;
   private stuck: NodeJS.Timeout | null = null;
+  /** Ближайшие мосты не подключились: пробуем все. */
+  private wide = false;
 
   /** Есть ли программа рядом с браузером. */
   get installed(): boolean {
@@ -53,6 +76,7 @@ export class Tor extends EventEmitter<{ change: []; ready: []; failed: [] }> {
   start(): void {
     if (this.status === 'starting' || this.status === 'ready') return;
     if (!this.installed) return this.fail();
+    this.wide = false;
     void this.run(this.plan().straight);
   }
 
@@ -69,8 +93,10 @@ export class Tor extends EventEmitter<{ change: []; ready: []; failed: [] }> {
     this.set('starting', 0);
     this.bridged = bridged;
     const data = torData();
-    await mkdir(data, { recursive: true }).catch(() => {});
-    if (this.status !== 'starting') return;
+    const turn = ++this.turn;
+    const [near] = await Promise.all([bridged && !this.wide ? nearest(plan.bridges, NEAR) : [], mkdir(data, { recursive: true }).catch(() => {})]);
+    if (this.status !== 'starting' || turn !== this.turn) return;
+    this.narrow = near.length > 0;
     const options: string[][] = [
       ['--ignore-missing-torrc'],
       ['-f', join(data, 'torrc')],
@@ -87,7 +113,7 @@ export class Tor extends EventEmitter<{ change: []; ready: []; failed: [] }> {
       // Tor закроется сам, даже если Nova завершится аварийно.
       ['--__OwningControllerProcess', String(process.pid)],
       ...(plan.country ? [['--ExitNodes', `{${plan.country.toLowerCase()}}`], ['--StrictNodes', '1'], ['--GeoIPFile', 'geoip'], ['--GeoIPv6File', 'geoip6']] : []),
-      ...(bridged ? bridgeArgs(plan.bridges) : []),
+      ...(bridged ? bridgeArgs(this.narrow ? near : plan.bridges) : []),
     ];
     // Относительный путь к мостам не зависит от пробелов и русских букв в пути установки.
     const child = spawn(join(folder(), 'tor.exe'), options.flat(), { cwd: folder(), windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
@@ -125,7 +151,11 @@ export class Tor extends EventEmitter<{ change: []; ready: []; failed: [] }> {
     try {
       const port = await this.door.listen('127.0.0.1', this.inner);
       if (this.child !== child) return;
+      // Первую страницу открываем сразу через самую быструю из измеренных цепочек.
+      await this.firstOfRace();
+      if (this.child !== child) return;
       this.port = port;
+      this.next();
       this.set('ready', 100);
       this.emit('ready');
     } catch {
@@ -133,9 +163,50 @@ export class Tor extends EventEmitter<{ change: []; ready: []; failed: [] }> {
     }
   }
 
+  /** Ждёт, пока сравнить станет что: четыре замера, все замеры или пять секунд. */
+  private firstOfRace(): Promise<void> {
+    return new Promise((resolve) => {
+      const end = (): void => {
+        clearInterval(look);
+        clearTimeout(late);
+        resolve();
+      };
+      const look = setInterval(() => this.pool.length >= ENOUGH && end(), 50);
+      const late = setTimeout(end, RACE_MS);
+      void this.race().then(end);
+    });
+  }
+
+  /** Берёт самую быструю измеренную цепочку. Если таких нет, Tor построит новую. */
+  private next(): void {
+    this.pool = this.pool.filter((c) => Date.now() - c.at < FRESH_MS);
+    const best = this.pool.shift();
+    this.circuit = best?.id ?? ++this.lastCircuit;
+    this.ping = best?.ms ?? 0;
+    if (this.pool.length < 2) void this.race();
+  }
+
+  /**
+   * Строит несколько цепочек и меряет задержку. Узлы по-прежнему выбирает сам Tor по своим
+   * правилам, мы только берём быструю из готовых: так анонимность не страдает.
+   */
+  private race(): Promise<void> {
+    const { child, inner } = this;
+    this.racing ??= Promise.all(
+      Array.from({ length: RACERS }, async () => {
+        const id = ++this.lastCircuit;
+        const ms = await pingCircuit(inner, nameOf(id));
+        if (!ms || this.child !== child) return;
+        this.pool.push({ id, ms, at: Date.now() });
+        this.pool.sort((a, b) => a.ms - b.ms);
+      }),
+    ).then(() => void (this.racing = null));
+    return this.racing;
+  }
+
   /** Другая цепочка узлов: сайты часто не пускают только некоторые из них. */
   renew(belongs: (host: string) => boolean): void {
-    this.circuit++;
+    this.next();
     this.door.drop(belongs);
   }
 
@@ -144,10 +215,11 @@ export class Tor extends EventEmitter<{ change: []; ready: []; failed: [] }> {
     this.quiet();
     this.stuck = setTimeout(() => {
       const { fallback, bridges } = this.plan();
-      if (this.bridged || !fallback || !bridges.length) return this.fail();
+      if (this.bridged ? !this.narrow : !fallback || !bridges.length) return this.fail();
+      this.wide = this.bridged;
       this.kill();
       void this.run(true);
-    }, this.bridged ? STUCK_BRIDGES_MS : STUCK_MS);
+    }, this.bridged ? (this.narrow ? STUCK_MS : STUCK_BRIDGES_MS) : this.percent < 15 ? STUCK_DOOR_MS : STUCK_MS);
   }
 
   private quiet(): void {
@@ -159,7 +231,9 @@ export class Tor extends EventEmitter<{ change: []; ready: []; failed: [] }> {
     this.quiet();
     const { child } = this;
     this.child = null;
-    this.port = this.inner = 0;
+    this.port = this.inner = this.ping = 0;
+    this.pool = [];
+    this.racing = null;
     this.door.close();
     child?.kill();
   }

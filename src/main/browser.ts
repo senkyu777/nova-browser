@@ -259,8 +259,8 @@ export class Browser {
   /** Сколько осталось до Tor: страница ожидания спрашивает сама и по событию. */
   tor(): TorView {
     const { tor, places, bench, verdict } = this.proxy;
-    const { installed, status, percent, bridged } = tor;
-    return { installed, status, percent, bridged, accepted: this.settings.data.proxy.tor.accepted, place: places.of('tor'), looking: places.busy('tor'), check: bench.view, verdict };
+    const { installed, status, percent, bridged, ping } = tor;
+    return { installed, status, percent, bridged, ping, accepted: this.settings.data.proxy.tor.accepted, place: places.of('tor'), looking: places.busy('tor'), check: bench.view, verdict };
   }
 
   /** Отложенная отправка состояния: много событий подряд дают одно обновление. */
