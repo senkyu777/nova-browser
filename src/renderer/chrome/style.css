@@ -822,6 +822,10 @@ body {
   gap: 6px;
   padding: 6px 4px;
 }
+/* Без «Чтения» плиток пять: последняя занимает и пустое место. */
+.tile:last-child:nth-child(5) {
+  grid-column: span 2;
+}
 .tile {
   display: grid;
   justify-items: center;

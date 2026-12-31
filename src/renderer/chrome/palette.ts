@@ -118,7 +118,7 @@ export class Palette {
     const { mode } = this;
     const commands = COMMANDS.filter(([, , name]) => {
       if (mode === 'shot') return name.startsWith('shot-');
-      return mode === 'all' && (name !== 'swap-split' || s.split) && (name !== 'restore-tab' || s.canRestore);
+      return mode === 'all' && (name !== 'swap-split' || s.split) && (name !== 'restore-tab' || s.canRestore) && (name !== 'reader' || s.readable || s.reader);
     })
       .filter(([, title, , , extra]) => fits(title, extra))
       .map(([ico, title, name, keys]): Row => ({ icon: ico, title, side: keys ?? '', run: this.act(() => command(name)) }));

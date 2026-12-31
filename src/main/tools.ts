@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { errorTarget, hostOf, isReaderPage, readerPageUrl } from './address';
 import type { Browser } from './browser';
 import { displayUrl } from './commands';
-import { PROBE_WORLD, type Tab } from './tabs';
+import { PROBE_WORLD, isMusicSite, type Tab } from './tabs';
 
 /** Больше этого по одной стороне видеокарта картинку не рисует: длинная страница снимается полосами. */
 const MAX_SIDE = 16_384;
@@ -144,6 +144,7 @@ export async function toggleReader(b: Browser, tab: Tab): Promise<void> {
     return;
   }
   if (!/^https?:/.test(url)) return b.say('Режим чтения работает на страницах сайтов');
+  if (isMusicSite(url)) return b.say('Здесь нет статьи для чтения');
   const html: unknown = await tab.wc
     .executeJavaScriptInIsolatedWorld(PROBE_WORLD, [{ code: 'document.documentElement.outerHTML' }])
     .catch(() => null);

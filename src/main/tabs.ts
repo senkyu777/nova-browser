@@ -29,9 +29,15 @@ const KEEP_SOUND_MS = 300;
 const PLAYERS = /^https:\/\/open\.spotify\.com\//;
 /** Отдельный мир для своих проверок страницы: её скрипты их не видят. */
 export const PROBE_WORLD = 1001;
-/** Похоже ли это на статью: три длинных абзаца. */
-const HAS_ARTICLE =
-  "[...document.querySelectorAll('p')].slice(0, 400).filter((p) => p.textContent.trim().length > 140).length >= 3";
+/** Здесь слушают, а не читают: режим чтения только прервал бы музыку. */
+export const isMusicSite = (url: string): boolean =>
+  /^https:\/\/(open\.spotify\.com|music\.youtube\.com|music\.yandex\.[a-z.]+|music\.apple\.com|([a-z]+\.)?soundcloud\.com|www\.deezer\.com|listen\.tidal\.com|tidal\.com)\//.test(url);
+/** Похоже ли это на статью: три длинных абзаца, которые видно. Окно про cookie и подвал не в счёт. */
+const HAS_ARTICLE = `[...document.querySelectorAll('p')].slice(0, 400).filter((p) =>
+  p.textContent.trim().length > 140 && p.getClientRects().length && p.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+  !p.closest('footer, nav, dialog, [role=dialog], [aria-modal=true]')).length >= 3`;
+/** Сайты, которые меняют страницу без загрузки, дорисовывают её не сразу. */
+const REDRAWN_MS = 1000;
 
 /** Изоляция включена всегда и настройками не отключается. */
 const WEB_PREFERENCES: Electron.WebPreferences = {
@@ -938,6 +944,18 @@ export class TabManager extends EventEmitter<TabEvents> {
       if (live()) this.emit('change');
     };
 
+    const probe = (): void => {
+      const url = wc.isDestroyed() ? '' : wc.getURL();
+      if (!live() || !/^https?:/.test(url)) return;
+      void (isMusicSite(url) ? Promise.resolve(false) : wc.executeJavaScriptInIsolatedWorld(PROBE_WORLD, [{ code: HAS_ARTICLE }]))
+        .then((readable) => {
+          if (!live() || tab.readable === (readable === true)) return;
+          tab.readable = readable === true;
+          changed();
+        })
+        .catch(() => {});
+    };
+    let redrawn: NodeJS.Timeout | undefined;
     wc.on('did-start-navigation', (d) => {
       if (live() && d.isMainFrame && !d.isSameDocument) tab.heading = d.url;
     });
@@ -952,13 +970,7 @@ export class TabManager extends EventEmitter<TabEvents> {
       changed();
       if (!/^https?:/.test(wc.getURL())) return;
       if (!tab.iconTurn) void this.loadFavicon(tab, []);
-      void wc
-        .executeJavaScriptInIsolatedWorld(PROBE_WORLD, [{ code: HAS_ARTICLE }])
-        .then((readable) => {
-          tab.readable = readable === true;
-          changed();
-        })
-        .catch(() => {});
+      probe();
     });
     // Щелчок по второй половине экрана делает её главной.
     wc.on('focus', () => {
@@ -1007,6 +1019,8 @@ export class TabManager extends EventEmitter<TabEvents> {
       if (!isMainFrame) return;
       this.history.add(url, wc.getTitle());
       changed();
+      clearTimeout(redrawn);
+      redrawn = setTimeout(probe, REDRAWN_MS);
     });
 
     wc.on('did-fail-load', (_e, code, description, url, isMainFrame) => {

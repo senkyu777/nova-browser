@@ -174,7 +174,7 @@ export function renderMenu(state: UiState, pops: Popovers): void {
       'div',
       { class: 'tiles' },
       tile('columns', 'Две рядом', 'split', 'Ctrl+Shift+E', state.split !== null),
-      tile('book', 'Чтение', 'reader', 'F9', state.reader),
+      ...(state.readable || state.reader ? [tile('book', 'Чтение', 'reader', 'F9', state.reader)] : []),
       tile('camera', 'Снимок', 'screenshot', 'Ctrl+Shift+S'),
       tile('pip', 'Видео в окне', 'pip', 'Ctrl+Shift+P'),
       tile('side', 'Панель', 'side', 'Ctrl+Shift+B', state.side),
