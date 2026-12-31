@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import { Menu, app } from 'electron';
 import { Browser } from './browser';
 import { cleanUserAgent } from './identity';
@@ -23,20 +24,30 @@ registerNovaScheme();
 Menu.setApplicationMenu(null);
 cleanUserAgent();
 
-const urlFromArgs = (argv: string[]): string | undefined =>
-  argv.slice(1).find((a) => /^https?:\/\//i.test(a));
+/** Ссылка или страница с диска, которую открыли из другой программы. */
+function urlFromArgs(argv: string[]): string | undefined {
+  for (const a of argv.slice(1)) {
+    if (/^https?:\/\//i.test(a)) return a;
+    if (/^(?:[a-z]:\\|\\\\).+\.(?:s?html?|xhtml)$/i.test(a)) return pathToFileURL(a).href;
+  }
+}
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   let browser: Browser | null = null;
+  /** Ссылки, которые пришли, пока Nova ещё запускалась. */
+  const early: string[] = [];
 
   app.on('second-instance', (_e, argv) => {
-    if (!browser) return;
+    const url = urlFromArgs(argv);
+    if (!browser?.shell.started) {
+      if (url) early.push(url);
+      return;
+    }
     const { win } = browser.shell;
     if (win.isMinimized()) win.restore();
     win.focus();
-    const url = urlFromArgs(argv);
     if (!url) return;
     if (browser.welcome.active) browser.welcome.keep(url);
     else browser.tabs.create({ url });
@@ -79,6 +90,11 @@ if (!app.requestSingleInstanceLock()) {
     await shell.panel.webContents.loadURL('nova://chrome/');
     await shell.showWhenPainted();
     shell.started = true;
+    for (const link of early.splice(0)) {
+      if (welcome.active) welcome.keep(link);
+      else tabs.create({ url: link });
+    }
+    void browser.defaultBrowser.check();
     const { splash, animations } = browser.settings.data;
     // Заставка покажет ответ, а без неё проверка пройдёт позже и незаметно.
     if (splash && animations) void browser.updates.check();

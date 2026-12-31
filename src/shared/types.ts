@@ -567,7 +567,14 @@ export interface WelcomeView {
   battery: boolean;
 }
 
+export interface DefaultBrowserView {
+  /** Установленную Nova можно сделать основной. */
+  can: boolean;
+  mine: boolean;
+}
+
 export interface SettingsView {
+  defaultBrowser: DefaultBrowserView;
   settings: Settings;
   level: LevelName | 'custom';
   engines: SearchEngine[];

@@ -415,6 +415,13 @@ function endStep(): C[] {
         line('speed', 'Скорость', `${speed ? SPEED[speed].title : 'Своя настройка'}. Вкладки ${sleepText(s.sleepAfter)}`),
         line('guard', 'Защита', `${level === 'custom' ? 'Свой набор' : LEVEL_LABELS[level].title}, реклама ${s.protection.adblock ? 'убирается' : 'видна'}`),
         line('tour', 'Возможности', off.length ? `Выключены: ${off.join(', ')}` : 'Обход и визуализер включены'),
+        view.defaultBrowser.can
+          ? row(
+              view.defaultBrowser.mine ? 'Nova уже основной браузер' : 'Основной браузер',
+              view.defaultBrowser.mine ? 'Ссылки из других программ открываются здесь.' : 'Windows сама спросит подтверждение: выберите Nova и нажмите «Сделать по умолчанию».',
+              view.defaultBrowser.mine ? null : push('Сделать Nova основным', 'btn', () => void call('defaultBrowser')),
+            )
+          : null,
       ),
     ),
   ];

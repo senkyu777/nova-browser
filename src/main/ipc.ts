@@ -293,6 +293,7 @@ export function installIpc(b: Browser): void {
     extensions: b.extensions.list(),
     otherExtensions: b.extensions.others(),
     passwords: passwordsView(tab),
+    defaultBrowser: b.defaultBrowser.view(),
     adblock: { ready: b.adblock.ready, error: b.adblock.error, updatedAt: b.adblock.updatedAt, updating: b.adblock.updating, total: b.adblock.total, lists: LISTS.map((l) => l.name) },
     version: {
       app: app.getVersion(),
@@ -389,6 +390,7 @@ export function installIpc(b: Browser): void {
     },
     settings: {
       get: (tab) => settingsView(tab),
+      defaultBrowser: () => b.defaultBrowser.choose(),
       update: (_t, patch: Partial<Settings>) => {
         const next = { ...patch };
         if (next.homeUrl) {
@@ -650,7 +652,7 @@ export function installIpc(b: Browser): void {
   };
 
   // Знакомство меняет те же настройки теми же вызовами, что и страница настроек.
-  const shared = /^(get|update|level|feature|bypass|account(?!Delete|Kind|Erase)\w*|import(Sources|Run|Passwords|DropFile))$/;
+  const shared = /^(get|update|level|feature|bypass|defaultBrowser|account(?!Delete|Kind|Erase)\w*|import(Sources|Run|Passwords|DropFile))$/;
   pages.welcome = {
     ...Object.fromEntries(Object.entries(pages.settings!).filter(([name]) => shared.test(name))),
     background: pages.home!.background!,

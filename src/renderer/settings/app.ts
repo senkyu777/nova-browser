@@ -34,9 +34,22 @@ let view: SettingsView;
 type Section = [id: string, title: string, content: () => Child[]];
 
 /** Разделы настроек. Открытый раздел хранится в адресе: nova://settings/#tabs. Без него открывается первый. */
+function defaultBrowser(): HTMLElement | null {
+  const { can, mine } = view.defaultBrowser;
+  if (!can) return null;
+  return section(
+    'Основной браузер',
+    group(
+      mine
+        ? row('Nova уже основной браузер', 'Ссылки из других программ открываются здесь.', null, 'check')
+        : row('Открывать ссылки в Nova', 'Откроются «Параметры» Windows. Выберите там Nova и нажмите «Сделать по умолчанию».', button('Сделать основным', () => void call('defaultBrowser'), 'primary')),
+    ),
+  );
+}
+
 const PAGES: Section[] = [
   ['account', 'Аккаунт', () => [...account(page), part('passwords', 'Пароли'), ...passwords(page)]],
-  ['general', 'Основные', () => [searchEngine(), homeUrl(), translation(), downloads(), divider('Дополнительно для поиска'), novaSearch(), ownEngines(), searchHistory(), part('import', 'Перенос из другого браузера'), ...importing(page)]],
+  ['general', 'Основные', () => [defaultBrowser(), searchEngine(), homeUrl(), translation(), downloads(), divider('Дополнительно для поиска'), novaSearch(), ownEngines(), searchHistory(), part('import', 'Перенос из другого браузера'), ...importing(page)]],
   ['look', 'Внешний вид', () => blocks(themes(page), [...styles(page), siteThemes(page), homePage()], [effects()])],
   ['tabs', 'Вкладки', () => tabs()],
   ['media', 'Звук', () => [...sound(page), ...media(page)]],
