@@ -25,7 +25,7 @@ import { media } from './media';
 import { proxy } from './proxy';
 import { smoothly } from './smooth';
 import { sound } from './sound';
-import { blocks, button, choice, divider, group, keyForm, note, row, section, siteList, trash, type Child, type Page } from './ui';
+import { blocks, button, choice, divider, group, keyForm, note, row, section, siteList, trash, type Child, type Page, keepTyping } from './ui';
 
 const root = $('#root');
 let view: SettingsView;
@@ -745,13 +745,7 @@ lookFor.addEventListener('keydown', (e) => {
 });
 
 function render(): void {
-  // Перерисовка не должна сбрасывать прокрутку, фокус и недописанный текст.
   const top = document.body.scrollTop;
-  const focused = document.activeElement;
-  const label = focused === lookFor ? null : focused?.getAttribute('aria-label');
-  const drafts = new Map(
-    [...root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input:not([type=file]), textarea')].map((i) => [i.getAttribute('aria-label'), [i.value, i.defaultValue] as const]),
-  );
   const open = PAGES.find(([id]) => id === current())!;
   const nav = h(
     'nav',
@@ -762,16 +756,9 @@ function render(): void {
   );
   root.className = 'with-nav';
   const content = h('div', { class: 'content' }, ...(query ? found() : contents(open[2]())).filter((x) => x !== null));
-  smoothly(root, () => root.replaceChildren(nav, content));
-  for (const i of root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input:not([type=file]), textarea')) {
-    if (i === lookFor) continue;
-    const [value, initial] = drafts.get(i.getAttribute('aria-label')) ?? ['', ''];
-    // Ключи после отправки в поле не возвращаем, цвета хранит сам редактор темы.
-    const keep = 'keep' in i.dataset || (i.type !== 'password' && i.type !== 'color');
-    if (value !== initial && keep) i.value = value;
-  }
-  if (focused === lookFor) lookFor.focus({ preventScroll: true });
-  if (label) root.querySelector<HTMLElement>(`[aria-label="${CSS.escape(label)}"]`)?.focus({ preventScroll: true });
+  const searching = document.activeElement === lookFor;
+  keepTyping(root, () => smoothly(root, () => root.replaceChildren(nav, content)), lookFor);
+  if (searching) lookFor.focus({ preventScroll: true });
   document.body.scrollTop = top;
 }
 

@@ -20,6 +20,13 @@ let emailShown = false;
 /** Открыта форма «Забыли пароль?». */
 let forgot = false;
 
+/** Открывает нужную форму: регистрацию или вход. */
+export function openForm(create: boolean): void {
+  creating = create;
+  forgot = false;
+  result = null;
+}
+
 const KINDS: [SyncKind, IconName, string, string][] = [
   ['bookmark', 'star', 'Закладки', ''],
   ['history', 'history', 'История', 'Последние 3000 страниц.'],
@@ -140,6 +147,8 @@ function projectInfo(page: Page): HTMLElement {
 
 function signIn(page: Page): HTMLElement {
   const { account: a } = page.view;
+  const nick = input('Ник');
+  nick.maxLength = 32;
   const email = input('Почта', 'email', a.email);
   const password = input('Пароль аккаунта', 'password');
   const again = input('Повторите пароль', 'password');
@@ -172,7 +181,7 @@ function signIn(page: Page): HTMLElement {
       result = { ok: false, text: 'Пароли не совпадают' };
       return page.render();
     }
-    void run(page, () => call<Result>(creating ? 'accountCreate' : 'accountEnter', email.value, password.value));
+    void run(page, () => call<Result>(creating ? 'accountCreate' : 'accountEnter', email.value, password.value, nick.value));
   };
   const outside = (provider: string, title: string): HTMLElement =>
     button(title, () => void run(page, () => call<Result>('accountExternal', provider)));
@@ -181,7 +190,7 @@ function signIn(page: Page): HTMLElement {
     creating ? 'Новый аккаунт' : 'Вход в аккаунт',
     a.nova ? 'Один аккаунт в Nova и на сайте. Он необязателен: без него браузер работает полностью.' : '',
     a.expired ? note('Сеанс закончился. Войдите снова, данные на этом компьютере на месте.', true) : null,
-    form(submit, email, password, creating ? again : null, h('button', { class: 'btn primary', disabled: busy }, creating ? 'Создать аккаунт' : 'Войти')),
+    form(submit, creating && a.nova ? nick : null, email, password, creating ? again : null, h('button', { class: 'btn primary', disabled: busy }, creating ? 'Создать аккаунт' : 'Войти')),
     outcome(page),
     creating ? note('Не короче 10 символов. Этим же паролем шифруются данные, на сервер он не отправляется. После регистрации Nova даст ключ восстановления на случай, если вы его забудете.') : null,
     links(
@@ -293,7 +302,7 @@ function unlocking(page: Page): HTMLElement {
   );
 }
 
-function recoveryKey(page: Page): HTMLElement {
+export function recoveryKey(page: Page): HTMLElement {
   const { recovery } = page.view.account;
   return section(
     'Сохраните ключ восстановления',

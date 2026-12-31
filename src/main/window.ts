@@ -70,6 +70,8 @@ export class BrowserWindowShell {
   /** Боковая панель и граница между половинами создаются, когда понадобятся. */
   side: WebContentsView | null = null;
   divider: WebContentsView | null = null;
+  /** Страница поверх всего окна: знакомство при первом запуске. */
+  private cover: WebContentsView | null = null;
   private dragging = false;
   private material: 'none' | 'acrylic' = 'none';
   private readonly saved = new JsonStore<Saved>('window', { bounds: null, maximized: false, side: '' }, (raw, d) => ({
@@ -235,6 +237,33 @@ export class BrowserWindowShell {
     this.layout();
   }
 
+  // ---------- Страница поверх всего окна ----------
+
+  createCover(url: string): WebContentsView {
+    const view = new WebContentsView({ webPreferences: { ...ISOLATED, session: this.web } });
+    view.setBackgroundColor(this.look.splash);
+    view.setVisible(false);
+    // Пока идёт заставка, страница грузится под ней.
+    this.win.contentView.addChildView(view, 0);
+    const { webContents: wc } = view;
+    reviveAfterCrash(wc);
+    wc.on('will-navigate', (e) => e.preventDefault());
+    wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+    void wc.loadURL(url);
+    return view;
+  }
+
+  /** Пока страница открыта, вкладки и панель под ней скрыты и ничего не рисуют. */
+  setCover(view: WebContentsView | null): void {
+    if (view === this.cover) return;
+    if (this.cover) this.win.contentView.removeChildView(this.cover);
+    this.cover = view;
+    if (view) this.win.contentView.addChildView(view);
+    this.setLook(this.look);
+    this.layout();
+    view?.webContents.focus();
+  }
+
   // ---------- Разделение экрана ----------
 
   private showDivider(): WebContentsView {
@@ -280,6 +309,7 @@ export class BrowserWindowShell {
     this.win.contentView.setBackgroundColor(color);
     this.paintControls();
     this.side?.setBackgroundColor(look.acrylic ? '#00000000' : look.bg);
+    this.cover?.setBackgroundColor(look.acrylic ? '#00000000' : look.bg);
     this.layout();
   }
 
@@ -343,7 +373,7 @@ export class BrowserWindowShell {
   }
   /** Полосу вкладок сейчас видно. */
   get stripShown(): boolean {
-    return !this.full && !this.focusMode && !this.win.isMinimized() && this.win.isVisible();
+    return !this.full && !this.focusMode && !this.cover && !this.win.isMinimized() && this.win.isVisible();
   }
   private get sideShown(): boolean {
     return this.section !== '' && !this.full && !this.focusMode;
@@ -361,6 +391,13 @@ export class BrowserWindowShell {
   layout(): void {
     if (this.win.isDestroyed()) return;
     const { width, height } = this.win.getContentBounds();
+    if (this.cover) {
+      this.cover.setBounds({ x: 0, y: 0, width, height });
+      this.cover.setVisible(true);
+      for (const view of [this.panel, this.side, this.divider, ...this.onScreen.map((t) => t.view)]) view?.setVisible(false);
+      this.onScreen = [];
+      return;
+    }
     const { full, top } = this;
     const tall = this.overlay || this.folding !== null;
     this.panel.setVisible(!full || tall);
@@ -391,6 +428,7 @@ export class BrowserWindowShell {
     this.panel.webContents.focus();
   }
   focusPage(): void {
+    if (this.cover) return this.cover.webContents.focus();
     this.tabs.active?.wc.focus();
   }
 }

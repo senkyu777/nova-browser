@@ -40,6 +40,8 @@ const TEXTS: Record<string, string> = {
   code_wrong: 'Код не подошёл. Проверьте цифры в письме',
   mail_disabled: 'Письма на этом сервере не настроены',
   nick_long: 'Ник не длиннее 32 символов',
+  nick_invalid: 'В нике от 2 до 32 символов, без знака @',
+  nick_taken: 'Этот ник уже занят. Придумайте другой',
   bad_picture: 'Подойдёт картинка PNG, JPEG или WebP',
   quota: 'Место в облаке закончилось. Выключите синхронизацию истории или сотрите лишнее',
   PGRST205: 'В проекте нет таблиц Nova. Выполните SQL из настроек аккаунта',
@@ -204,8 +206,8 @@ export class Supabase {
   }
 
   /** null: нужно подтвердить почту. Повторный вызов отправляет письмо ещё раз. */
-  async signUp(email: string, password: string, redirect: string): Promise<CloudUser | null> {
-    const reply = await this.send<TokenReply>(`/auth/v1/signup?${query(redirect)}`, { method: 'POST', body: { email, password } });
+  async signUp(email: string, password: string, redirect: string, nick?: string): Promise<CloudUser | null> {
+    const reply = await this.send<TokenReply>(`/auth/v1/signup?${query(redirect)}`, { method: 'POST', body: { email, password, nick } });
     if (reply.access_token) return this.accept(reply);
     if (reply.identities?.length === 0) throw new CloudError('user_already_exists', 422);
     return null;

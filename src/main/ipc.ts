@@ -85,12 +85,14 @@ export function installIpc(b: Browser): void {
       b.updates.calm();
       b.shell.revealControls(num(ms));
       b.sendPages('reveal', 'home');
+      b.welcome.show();
     },
     splashDone: () => {
       b.shell.revealControls(0);
       b.sendPages('reveal', 'home');
       b.visualizer.reset();
       b.shell.setOverlay(false);
+      b.welcome.show();
       b.shell.focusPage();
       b.tellLevels();
     },
@@ -518,7 +520,7 @@ export function installIpc(b: Browser): void {
       accountDeviceEnd: (_t, id: string) => b.account.endDevice(str(id)),
       accountDeleteCode: (_t, code: string) => b.account.confirmRemoval(str(code)),
       accountSite: () => openSite(b),
-      accountCreate: (_t, email: string, password: string) => b.account.signUp(str(email), str(password)),
+      accountCreate: (_t, email: string, password: string, nick: string) => b.account.signUp(str(email), str(password), str(nick)),
       accountEnter: (_t, email: string, password: string) => b.account.signIn(str(email), str(password)),
       accountExternal: (_t, provider: string) => b.account.external(provider === 'azure' || provider === 'apple' ? provider : 'google'),
       accountRecover: (_t, email: string) => b.account.recover(str(email)),
@@ -552,6 +554,7 @@ export function installIpc(b: Browser): void {
       passwordRemove: (_t, id: string) => b.passwords.remove(str(id)),
       passwordAllow: (_t, site: string) => b.passwords.allowAgain(str(site)),
       adblockUpdate: () => b.adblock.refresh(),
+      welcome: () => b.welcome.repeat(),
       level: (_t, level: LevelName) => b.settings.setLevel(str(level) as LevelName),
       feature: (_t, feature: Feature, on: boolean) => {
         if (FEATURES.includes(feature)) b.settings.setFeature(feature, on === true);
@@ -610,12 +613,23 @@ export function installIpc(b: Browser): void {
     },
   };
 
+  // Знакомство меняет те же настройки теми же вызовами, что и страница настроек.
+  const shared = /^(get|update|level|feature|bypass|account(?!Delete|Kind|Erase)\w*|import(Sources|Run|Passwords|DropFile))$/;
+  pages.welcome = {
+    ...Object.fromEntries(Object.entries(pages.settings!).filter(([name]) => shared.test(name))),
+    background: pages.home!.background!,
+    start: () => b.welcome.view(),
+    step: (_t, id: string, own: boolean) => b.welcome.step(str(id), own === true),
+    finish: () => b.welcome.finish(),
+  };
+
   ipcMain.handle('nova:page', (event, method: unknown, ...args: unknown[]) => {
     const side = event.sender === b.shell.side?.webContents;
-    const tab = side ? b.tabs.active : b.tabs.byContents(event.sender.id);
+    const cover = event.sender === b.welcome.wc;
+    const tab = side || cover ? b.tabs.active : b.tabs.byContents(event.sender.id);
     const frame = event.senderFrame;
     const url = frame?.url ?? '';
-    if (!tab || !url.startsWith('nova://') || frame !== event.sender.mainFrame || side !== url.startsWith('nova://side/')) {
+    if (!tab || !url.startsWith('nova://') || frame !== event.sender.mainFrame || side !== url.startsWith('nova://side/') || cover !== url.startsWith('nova://welcome/')) {
       throw new Error('Нет доступа');
     }
     const own = pages[hostOf(url)] ?? {};

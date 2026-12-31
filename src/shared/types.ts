@@ -180,6 +180,8 @@ export interface AccountView {
   error: string;
   lastSync: number;
   kinds: SyncKind[];
+  /** Сколько записей пришло из облака после входа. */
+  taken: Partial<Record<SyncKind, number>>;
 }
 
 /** Аккаунт на панели браузера. */
@@ -536,6 +538,19 @@ export interface UpdateView {
   progress: number;
   error: string;
   checkedAt: number;
+}
+
+/** Что нужно знакомству при первом запуске, кроме самих настроек. */
+export interface WelcomeView {
+  step: string;
+  /** Настройки уже выбраны: советы их не меняют. */
+  own: boolean;
+  /** Открыто из настроек. */
+  again: boolean;
+  /** Память в ГБ, потоки процессора и питание. Никуда не отправляются. */
+  memory: number;
+  threads: number;
+  battery: boolean;
 }
 
 export interface SettingsView {

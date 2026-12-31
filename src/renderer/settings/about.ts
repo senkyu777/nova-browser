@@ -34,6 +34,7 @@ export function about(page: Page): Child[] {
     section(
       'О Nova',
       group(row(`Nova ${version.app}`, status, action)),
+      group(row('Пройти знакомство заново', 'Шаги первого запуска покажут ваши нынешние настройки. Сами они ничего не сбросят.', button('Открыть', () => void call('welcome')))),
       u.status === 'downloading' ? h('progress', { max: 100, value: u.progress, 'aria-label': 'Загрузка обновления' }) : null,
       u.error ? note(u.error, true) : null,
       u.status === 'ready' ? note('Если не перезапускать сейчас, обновление установится, когда вы сами закроете Nova.') : null,

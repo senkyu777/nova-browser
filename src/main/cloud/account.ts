@@ -173,6 +173,7 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
       hasPassword: this.store.data.profile?.password ?? this.store.data.method === 'password',
       removing: this.removal !== '',
       waking: this.cloud.waking,
+      taken: this.sync?.taken ?? {},
       providers: this.external_ && (['google', 'apple', 'azure'] as const).filter((p) => this.external_![p] === true),
       builtIn: !this.store.data.project.url && CONFIG.supabase.url !== '',
       stage: stage?.name ?? '',
@@ -324,7 +325,9 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
     return null;
   }
 
-  async signUp(email: string, password: string): Promise<Result> {
+  async signUp(email: string, password: string, nick = ''): Promise<Result> {
+    const name = nick.trim();
+    if (this.nova && ([...name].length < 2 || name.includes('@'))) return { ok: false, text: 'Придумайте ник: от 2 до 32 символов, без знака @' };
     if (password.length < MIN_PASSWORD) return tooShort;
     const address = email.trim().toLowerCase();
     return this.attempt(async () => {
@@ -339,7 +342,7 @@ export class Account extends EventEmitter<{ change: []; returned: [] }> {
           return this.enter(await this.cloud.fromLink(reply, address), wrap);
         }),
       );
-      const user = await this.cloud.signUp(address, auth, redirect);
+      const user = await this.cloud.signUp(address, auth, redirect, this.nova ? name : undefined);
       if (user) {
         this.loopback.close();
         return this.enter(user, wrap);

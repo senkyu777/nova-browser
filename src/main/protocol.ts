@@ -4,7 +4,7 @@ import { extname, join, normalize, sep } from 'node:path';
 import { TWITCH_SCHEME } from './twitch';
 
 const ROOT = join(__dirname, '..', 'renderer');
-const HOSTS = new Set(['chrome', 'home', 'settings', 'history', 'bookmarks', 'downloads', 'error', 'reader', 'side', 'search']);
+const HOSTS = new Set(['chrome', 'home', 'settings', 'history', 'bookmarks', 'downloads', 'error', 'reader', 'side', 'search', 'welcome']);
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',

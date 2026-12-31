@@ -42,6 +42,7 @@ import { Updates } from './updates';
 import { NowPlaying } from './now-playing';
 import { Capture } from './capture';
 import { Equalizer } from './equalizer';
+import { Welcome } from './welcome';
 import { Visualizer } from './visualizer';
 import { BrowserWindowShell } from './window';
 
@@ -103,7 +104,10 @@ export class Browser {
   notice: { text: string; path: string } | null = null;
   private noticeTimer: NodeJS.Timeout | null = null;
 
-  constructor() {
+  readonly welcome: Welcome;
+
+  constructor(fresh = false) {
+    this.welcome = new Welcome(this, fresh);
     // Помощника ИИ больше нет: его ключи на компьютере не нужны.
     for (const old of ['gemini', 'openrouter']) if (this.secrets.has(old)) void this.secrets.set(old, '');
     serveNova(this.web, () => this.appearance.css(), (id) => this.background.read(id), (id) => this.novaSearch.picture(id));
@@ -297,6 +301,8 @@ export class Browser {
   sendPages(topic: string, host?: string): void {
     const side = this.shell.side?.webContents;
     // Боковая панель показывает и закладки, и историю, и загрузки.
+    const { wc: cover } = this.welcome;
+    if (cover && (!host || host === 'settings')) cover.send('nova:page', topic);
     for (const wc of [...this.tabs.list.map((t) => t.wc), ...(side ? [side] : [])]) {
       if (wc === side && host && host !== 'settings') {
         wc.send('nova:page', topic);

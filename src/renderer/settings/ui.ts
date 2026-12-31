@@ -62,6 +62,23 @@ export const button = (text: string, run: () => void, kind = ''): HTMLButtonElem
 
 export const group = (...children: Child[]): HTMLElement => h('div', { class: 'group' }, ...children);
 
+/** Перерисовка не должна сбрасывать фокус и недописанный текст. skip: поле, о котором страница заботится сама. */
+export function keepTyping(root: HTMLElement, replace: () => void, skip?: HTMLElement): void {
+  const fields = (): (HTMLInputElement | HTMLTextAreaElement)[] =>
+    [...root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input:not([type=file]), textarea')].filter((i) => i !== skip);
+  const focused = document.activeElement;
+  const label = focused === skip ? null : focused?.getAttribute('aria-label');
+  const drafts = new Map(fields().map((i) => [i.getAttribute('aria-label'), [i.value, i.defaultValue]]));
+  replace();
+  for (const i of fields()) {
+    const [value, initial] = drafts.get(i.getAttribute('aria-label')) ?? ['', ''];
+    // Ключи после отправки в поле не возвращаем, цвета хранит сам редактор.
+    const keep = 'keep' in i.dataset || (i.type !== 'password' && i.type !== 'color');
+    if (value !== initial && keep) i.value = value!;
+  }
+  if (label) root.querySelector<HTMLElement>(`[aria-label="${CSS.escape(label)}"]`)?.focus({ preventScroll: true });
+}
+
 const siteNotes = new Map<string, string>();
 
 /** Список сайтов: поле, кнопка «Добавить» и сами сайты с удалением. */

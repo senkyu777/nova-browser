@@ -74,12 +74,16 @@ export class Sync {
     }
   }
 
+  /** Сколько записей пришло из облака, пока Nova запущена. */
+  taken: Partial<Record<SyncKind, number>> = {};
+
   private get state(): State {
     return this.store.data;
   }
 
   /** Другой аккаунт или выход. */
   reset(): void {
+    this.taken = {};
     this.store.data = EMPTY();
     this.store.save();
   }
@@ -218,6 +222,7 @@ export class Sync {
       const items = batches.get(kind);
       if (!items) continue;
       this.sources[kind].write(items);
+      this.taken[kind] = (this.taken[kind] ?? 0) + items.filter((i) => i.value !== null).length;
       // Хеш считаем по тому, что получилось: иначе устройства бесконечно поправляли бы друг друга.
       const now = this.sources[kind].read();
       for (const { id, key, value, time, ours } of items) {

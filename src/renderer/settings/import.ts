@@ -27,11 +27,19 @@ async function work(page: Page, run: () => Promise<void>): Promise<void> {
   }
 }
 
+/** Прежние браузеры на этом компьютере: знакомству нужно знать, показывать ли свой шаг. */
+export async function importSources(): Promise<ImportSource[]> {
+  sources = await call<ImportSource[]>('importSources');
+  const first = sources[0];
+  if (first && !from.browser) from = { browser: first.id, profile: first.profiles[0]!.id };
+  return sources;
+}
+/** Чем закончился перенос, одной строкой. */
+export const importedAnything = (): string => [data?.ok ? data.text : '', file?.ok ? file.text : ''].filter(Boolean).join(' ');
+
 const loadSources = (page: Page): Promise<void> =>
   work(page, async () => {
-    sources = await call<ImportSource[]>('importSources');
-    const first = sources[0];
-    if (first && !from.browser) from = { browser: first.id, profile: first.profiles[0]!.id };
+    await importSources();
   });
 
 export function importing(page: Page): Child[] {
@@ -61,6 +69,9 @@ export function importing(page: Page): Child[] {
     ),
   ];
 }
+
+/** Те же части переноса для знакомства. */
+export const importParts = { where, library, passwordFile };
 
 // ---------- 1. Откуда ----------
 
