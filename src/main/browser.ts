@@ -186,6 +186,7 @@ export class Browser {
     this.proxy.on('refused', (exit, code) => {
       this.say(`Сайт ответил, но, похоже, не пускает посетителей через ${EXIT_LABELS[exit].by} (код ${code})`);
     });
+    this.proxy.on('bypassed', (site) => this.say(`Связь с ${site} обрывалась. Nova открыла его встроенным обходом`));
     this.proxy.on('retry', (count, of) => this.say(`Сайт не пускает этот узел Tor, пробую другой: ${count} из ${of}`));
     this.proxy.tor.on('change', () => {
       this.touch();

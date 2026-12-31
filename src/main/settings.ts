@@ -65,7 +65,7 @@ const DEFAULTS: Settings = {
   siteTheme: 'browser',
   darkenSites: false,
   darkenExcept: [],
-  proxy: { mode: 'auto', servers: { custom: null, warp: null }, sites: {}, never: [...DIRECT], directSet: true, tor: { on: true, accepted: false, bridges: false, bridge: 'auto', own: [], best: '', country: '', early: true }, vpn: { list: [], active: '' } },
+  proxy: { mode: 'auto', servers: { custom: null, warp: null }, sites: {}, never: [...DIRECT], directSet: true, bypass: { on: true, sites: {} }, tor: { on: true, accepted: false, bridges: false, bridge: 'auto', own: [], best: '', country: '', early: true }, vpn: { list: [], active: '' } },
   homeUrl: '',
   animations: true,
   splash: true,
@@ -162,6 +162,10 @@ function reviveProxy(raw: unknown): ProxySettings {
   const own = Array.isArray(raw.never) ? raw.never.filter((x): x is string => typeof x === 'string') : [];
   // Готовый список добавляем один раз: удалённое человеком не возвращается, выбранное им «в обход» не меняется.
   out.never = raw.directSet === true ? own : [...new Set([...own, ...DIRECT.filter((site) => !out.sites[site]?.manual)])];
+  if (isObject(raw.bypass)) {
+    out.bypass.on = raw.bypass.on !== false;
+    if (isObject(raw.bypass.sites)) for (const [site, time] of Object.entries(raw.bypass.sites)) if (/^[a-z0-9.-]+$/.test(site)) out.bypass.sites[site] = Number(time) || 0;
+  }
   if (isObject(raw.tor)) {
     const t = raw.tor;
     for (const k of ['on', 'accepted', 'bridges', 'early'] as const) if (typeof t[k] === 'boolean') out.tor[k] = t[k];

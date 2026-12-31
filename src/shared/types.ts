@@ -384,6 +384,8 @@ export interface ProxySettings {
   never: string[];
   /** Готовый список таких сайтов уже добавлен. */
   directSet: boolean;
+  /** Встроенный обход без серверов: сайт и когда обход для него помог. */
+  bypass: { on: boolean; sites: Record<string, number> };
   tor: {
     on: boolean;
     /** Человек прочитал предупреждение о Tor и согласился. */

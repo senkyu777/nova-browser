@@ -160,7 +160,7 @@ export function installRequestFilter(
   });
 
   webRequest.onCompleted((d) => {
-    if (d.webContentsId) lost.end(d.webContentsId, d.id);
+    if (d.webContentsId) lost.end(d.webContentsId, d.id, d.resourceType, hostOf(d.url), '', d.statusCode);
   });
   webRequest.onErrorOccurred((d) => {
     if (d.webContentsId) lost.end(d.webContentsId, d.id, d.resourceType, hostOf(d.url), d.error);

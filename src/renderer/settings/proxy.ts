@@ -85,7 +85,7 @@ export function proxy(page: Page): Child[] {
     note(modeNote, true),
     note('Такая вкладка светится, а в адресной строке видно, через что она идёт. Cookie и входы на сайты у неё свои, отдельно от обычных.'),
   );
-  return blocks([modes, vpn(page), tor(page)], [connection(page, servers[kind]), twitch(page)], [straight(page), sites(page)]);
+  return blocks([modes, bypass(page), vpn(page), tor(page)], [connection(page, servers[kind]), twitch(page)], [straight(page), sites(page)]);
 }
 
 function vpn(page: Page): HTMLElement {
@@ -259,6 +259,24 @@ function tor(page: Page): HTMLElement {
       : null,
     note(TOR_WARNING),
     h('p', { class: 'note' }, 'Видео через Tor часто тормозит. Если у вас настроен VPN, Nova предложит перевести такую вкладку на него, но сама ничего не переключит.'),
+  );
+}
+
+/** Обход, для которого не нужны ни серверы, ни регистрация. */
+function bypass(page: Page): HTMLElement {
+  const { on, sites: list } = page.view.settings.proxy.bypass;
+  const names = Object.keys(list).sort();
+  return section(
+    'Встроенный обход',
+    group(
+      row(
+        'Открывать сайты, связь с которыми обрывают',
+        'Включается сам и только для таких сайтов. Nova отправляет первое сообщение сайту по частям, и фильтр провайдера часто не узнаёт в нём имя. Настраивать и регистрировать ничего не нужно.',
+        toggle(on, 'Встроенный обход', (value) => void call('bypass', value)),
+      ),
+      ...(on ? names.map((name) => row(name, 'Открывается встроенным обходом. Через неделю Nova снова попробует без него.', trash(`Убрать ${name}`, () => void call('bypassDrop', name)))) : []),
+    ),
+    h('p', {}, 'Адрес и страна остаются вашими: сайт, который сам не пускает вашу страну, так не откроется. Для него нужны VPN, прокси или Tor.'),
   );
 }
 

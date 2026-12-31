@@ -7,6 +7,7 @@ import { basename } from 'node:path';
 import { getDomain } from 'tldts';
 import { countryName } from '../shared/labels';
 import { EXITS, PROXY_MODES, TOR_BRIDGES, type Exit, type ExitPlace, type ProxyMode, type ProxyServer, type ProxyState, type TorBridge, type VpnServer, type VpnView } from '../shared/types';
+import { Bypass, bypassScript } from './bypass';
 import { errorPageUrl, errorTarget, hostOf, isErrorPage, isLocalHost, isSignIn, isWaitPage } from './address';
 import { ExitPlaces, readTrace, TRACE_URL } from './exit-place';
 import type { SecretStore } from './secrets';
@@ -54,6 +55,16 @@ const UNREACHABLE = new Set([
   BLOCKED_BY_LAW,
 ]);
 
+/** Так выглядит связь, которую оборвал фильтр по дороге: сервер найден, а разговор не начался. */
+const CUT = new Set(['ERR_CONNECTION_RESET', 'ERR_CONNECTION_CLOSED', 'ERR_CONNECTION_TIMED_OUT', 'ERR_CONNECTION_ABORTED', 'ERR_TIMED_OUT', 'ERR_EMPTY_RESPONSE', 'ERR_SSL_PROTOCOL_ERROR', 'ERR_QUIC_PROTOCOL_ERROR']);
+/** Обход не помог: столько не пробуем его снова. */
+const BYPASS_REST_MS = 30 * 60_000;
+/** Пока страница только открывается, её можно обновить самим. */
+const YOUNG_MS = 20_000;
+/** Столько отказов от серверов сайта за время открытия означают, что он не любит этот узел Tor. */
+const REFUSALS = 5;
+const SIDE_CIRCUITS = 3;
+
 const clean = (error: string): string => error.replace(/^net::/, '');
 export const isProxyError = (error: string): boolean => /^(net::)?ERR_(PROXY|SOCKS|TUNNEL)_/.test(error);
 
@@ -96,7 +107,7 @@ interface Attempt {
  * страница, картинки, видео и запросы скриптов. Остальные вкладки остаются в
  * обычной сессии и об этом не знают.
  */
-export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, number]; retry: [number, number] }> {
+export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, number]; retry: [number, number]; bypassed: [string] }> {
   readonly tor = new Tor();
   readonly bench = new BridgeBench();
   /** Чем закончилась проверка мостов. */
@@ -110,6 +121,16 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
   private password = '';
   private readonly door = new SocksDoor(() => [this.data.servers.custom?.user ?? '', this.password]);
   private doorPort = 0;
+  /** Встроенный обход для обычной сессии: тот же адрес и те же cookie, вкладка никуда не переезжает. */
+  private readonly bypass = new Bypass(
+    async (host) => (await this.web.resolveHost(host)).endpoints.map((e) => e.address),
+    (host) => this.bypasses(host),
+  );
+  /** Сайты, для которых обход пробуем прямо сейчас, и ошибка, с которой всё началось. */
+  private readonly learning = new Map<string, string>();
+  private readonly useless = new Map<string, number>();
+  /** Отказы серверов сайта во вкладке с Tor и сколько узлов из-за них уже сменили. */
+  private readonly refusals = new Map<number, { site: string; since: number; count: number; circuits: number }>();
   private lostTimer: NodeJS.Timeout | null = null;
   private readonly trying = new Map<number, Attempt>();
   /** Вкладки, которые ждут подключения к Tor или VPN. */
@@ -140,7 +161,11 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
     super();
     const { sites } = this.data;
     for (const [site, s] of Object.entries(sites)) if (!s.manual && Date.now() - s.time > REMEMBER_MS) delete sites[site];
+    const { bypass } = this.data;
+    for (const [site, time] of Object.entries(bypass.sites)) if (Date.now() - time > REMEMBER_MS) delete bypass.sites[site];
     void this.apply();
+    lost.dropped = (...a) => this.onDropped(...a);
+    lost.answered = (...a) => this.onAnswered(...a);
     this.places.on('change', () => this.emit('change'));
     this.bench.on('change', () => this.emit('change'));
     this.tor.plan = () => this.torPlan();
@@ -168,6 +193,7 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
       this.kept.delete(tab.id);
       this.videos.delete(tab.id);
       this.stay.delete(tab.id);
+      this.refusals.delete(tab.id);
     });
     tabs.rescue = (tab, url, error) => this.rescue(tab, url, error);
     tabs.routes = (tab, url, from) => this.routes(tab, url, from);
@@ -549,6 +575,86 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
     }
   }
 
+  // ---------- Встроенный обход ----------
+
+  /** Идёт ли этот адрес через встроенный обход. */
+  private bypasses(host: string): boolean {
+    const { on, sites } = this.data.bypass;
+    const site = siteOf(host);
+    return on && (Object.hasOwn(sites, site) || this.learning.has(site));
+  }
+
+  async setBypass(on: boolean): Promise<void> {
+    this.data.bypass = { on, sites: {} };
+    this.learning.clear();
+    this.useless.clear();
+    await this.changed();
+  }
+
+  async dropBypass(site: string): Promise<void> {
+    delete this.data.bypass.sites[site];
+    this.learning.delete(site);
+    await this.changed();
+  }
+
+  private mayLearn(site: string, error: string): boolean {
+    return this.data.bypass.on && CUT.has(error) && !this.bypasses(site) && Date.now() - (this.useless.get(site) ?? 0) > BYPASS_REST_MS;
+  }
+
+  /** Обход не помог: запоминаем это и возвращаем ошибку, с которой всё началось. */
+  private bypassFailed(site: string): string {
+    const first = this.learning.get(site) ?? 'ERR_CONNECTION_RESET';
+    this.learning.delete(site);
+    delete this.data.bypass.sites[site];
+    this.useless.set(site, Date.now());
+    void this.changed();
+    return first;
+  }
+
+  private bypassHelped(site: string): void {
+    if (!this.learning.delete(site)) return;
+    this.data.bypass.sites[site] = Date.now();
+    this.settings.touch();
+    this.emit('bypassed', site);
+    this.emit('change');
+  }
+
+  /** Страница открылась, а соседний сервер с картинками или видео обрывают: обход нужен и ему. */
+  private onDropped(contents: number, host: string, error: string, times: number, since: number): void {
+    const tab = this.tabs.byContents(contents);
+    const site = siteOf(host);
+    if (!tab || tab.exit || times < 2 || isLocalHost(host)) return;
+    if (this.bypasses(host)) {
+      if (this.learning.has(site)) this.bypassFailed(site);
+      return;
+    }
+    const url = tab.wc.getURL();
+    if (!this.mayLearn(site, clean(error)) || !this.mayRescue(tab, url)) return;
+    this.learning.set(site, clean(error));
+    void this.apply().then(() => {
+      if (!tab.wc.isDestroyed() && tab.wc.getURL() === url && Date.now() - since < YOUNG_MS) tab.wc.reload();
+    });
+  }
+
+  private onAnswered(contents: number, host: string, code: number, since: number): void {
+    if (this.learning.size) this.bypassHelped(siteOf(host));
+    if (code !== 403 && code !== 429) return;
+    const tab = this.tabs.byContents(contents);
+    if (tab?.exit !== 'tor' || Date.now() - since > YOUNG_MS) return;
+    // Сама страница открылась, но её видео и картинки этому узлу Tor не отдают.
+    const site = siteOf(hostOf(tab.wc.getURL()));
+    let seen = this.refusals.get(tab.id);
+    if (seen?.site !== site) seen = { site, since, count: 0, circuits: 0 };
+    else if (seen.since !== since) Object.assign(seen, { since, count: 0 });
+    this.refusals.set(tab.id, seen);
+    if (++seen.count !== REFUSALS || seen.circuits >= SIDE_CIRCUITS) return;
+    seen.circuits++;
+    this.emit('retry', seen.circuits, SIDE_CIRCUITS);
+    this.tor.renew(() => true);
+    this.places.forget('tor');
+    this.tabs.transfer(tab, 'tor', tab.wc.getURL());
+  }
+
   // ---------- Автоматическое переключение ----------
 
   /** Можно ли этой вкладке самой перейти на другой путь. */
@@ -564,12 +670,20 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
   /** Сайт не открылся. true: вкладка уже пробует следующий путь, иначе что показать. */
   private rescue(tab: Tab, url: string, error: string): true | Failure | null {
     this.unwatch(tab);
-    const reason = clean(error);
+    let reason = clean(error);
     // Tor или VPN закрылся или ещё не запускался.
     if (this.gate(tab, tab.exit, url)) return true;
     const known = this.trying.get(tab.id);
     if (!tab.exit) {
-      if (!this.mayRescue(tab, url) || !UNREACHABLE.has(reason) || !this.exits.length) return null;
+      if (!this.mayRescue(tab, url)) return null;
+      const site = siteOf(hostOf(url));
+      if (this.bypasses(site)) reason = this.bypassFailed(site);
+      else if (url.startsWith('https:') && this.mayLearn(site, reason)) {
+        this.learning.set(site, reason);
+        void this.apply().then(() => !tab.wc.isDestroyed() && this.tabs.load(tab, url));
+        return true;
+      }
+      if (!UNREACHABLE.has(reason) || !this.exits.length) return null;
       this.trying.set(tab.id, { ...this.origin(tab, url), error: reason, exit: this.exits[0]!, tried: [], circuits: 0 });
       return this.advance(tab) ?? true;
     }
@@ -631,6 +745,7 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
       return;
     }
     if (this.uses(tab)) this.look(tab);
+    else this.bypassHelped(siteOf(hostOf(url)));
     // «Недоступно по требованию закона»: сайт сам говорит, что закрыт для этой страны.
     if (code === 451 && !tab.exit) return void this.rescue(tab, url, BLOCKED_BY_LAW);
     const refused = code === 403 || code === 451;
@@ -668,7 +783,7 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
   /** Вызывается фильтром запросов: сайт молчит слишком долго, значит, его, скорее всего, не пускают. */
   watch(tab: Tab, url: string, method: string): void {
     this.unwatch(tab);
-    if (method !== 'GET' || (!tab.exit && (!this.exits.length || !this.mayRescue(tab, url)))) return;
+    if (method !== 'GET' || (!tab.exit && ((!this.exits.length && !this.data.bypass.on) || !this.mayRescue(tab, url)))) return;
     if (/^https?:/.test(url) && isLocalHost(hostOf(url))) return;
     const { wc } = tab;
     this.timers.set(
@@ -678,7 +793,7 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
         if (tab.wc !== wc || wc.isDestroyed()) return;
         wc.stop();
         this.tabs.failed(tab, url, 'ERR_TIMED_OUT');
-      }, tab.exit === 'tor' ? TOR_SILENCE_MS : tab.exit ? EXIT_SILENCE_MS : SILENCE_MS),
+      }, tab.exit === 'tor' ? TOR_SILENCE_MS : tab.exit || this.bypasses(hostOf(url)) ? EXIT_SILENCE_MS : SILENCE_MS),
     );
   }
 
@@ -988,19 +1103,33 @@ export class ProxyManager extends EventEmitter<{ change: []; refused: [Exit, num
     // С VPN то же самое. Программа закрылась: порт становится нулём, и вкладка никуда не ходит.
     await this.direct('vpn', this.sessions.vpn, local(this.vpn.port));
     const main: Electron.ProxyConfig = always ? through(always) : { mode: 'system' };
-    await this.direct('web', this.web, main);
+    await this.direct('web', this.web, always ? main : await this.withBypass(main));
     // Служебные запросы не умеют отвечать на запрос пароля, при прокси с логином они идут напрямую.
     for (const s of this.services) await s.setProxy(always && (!always.user || needsDoor(always)) ? main : { mode: 'system' });
     for (const tab of this.tabs.list) this.setLeakPolicy(tab);
+  }
+
+  /** Сайты со встроенным обходом идут через Nova, остальные как обычно. */
+  private async withBypass(plain: Electron.ProxyConfig): Promise<Electron.ProxyConfig> {
+    const sites = this.data.bypass.on ? [...Object.keys(this.data.bypass.sites), ...this.learning.keys()].sort() : [];
+    if (!sites.length) return this.bypass.close(), plain;
+    // В Windows настроен свой прокси: без него сайты могут не открыться, поэтому не вмешиваемся.
+    if ((await this.services[0]!.resolveProxy('https://example.com/')) !== 'DIRECT') return plain;
+    await this.bypass.listen();
+    const script = Buffer.from(bypassScript(sites, this.bypass.port)).toString('base64');
+    return { mode: 'pac_script', pacScript: `data:application/x-ns-proxy-autoconfig;base64,${script}` };
   }
 
   /** Меняет путь только той сессии, у которой он другой: остальные вкладки ничего не заметят. */
   private async direct(name: Exit | 'web', from: Session, config: Electron.ProxyConfig): Promise<void> {
     const key = JSON.stringify(config);
     if (this.applied.get(name) === key) return;
+    const before = this.applied.get(name);
     this.applied.set(name, key);
     if (name !== 'web') this.places.forget(name);
     await from.setProxy(config);
+    // Обход добавился или исчез: остальных сайтов это не касается, их связь не рвём.
+    if (name === 'web' && config.mode !== 'fixed_servers' && !before?.includes('fixed_servers')) return;
     // Открытые соединения иначе продолжили бы идти прежним путём.
     await from.closeAllConnections();
   }

@@ -4,7 +4,7 @@ const OK = 0;
 const FAILED = 5;
 
 /** Собирает ровно столько байтов, сколько нужно следующему шагу SOCKS5. */
-function reader(socket: Socket): (count: number) => Promise<Buffer> {
+export function reader(socket: Socket): (count: number) => Promise<Buffer> {
   return (count) =>
     new Promise((resolve, reject) => {
       const take = (): void => {

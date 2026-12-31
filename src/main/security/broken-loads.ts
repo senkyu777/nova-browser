@@ -8,6 +8,7 @@ const LOST = /ERR_(CONNECTION_|TIMED_OUT|NAME_NOT_RESOLVED|DNS_|ADDRESS_UNREACHA
 const STALLED_MS = 15_000;
 
 interface Page {
+  since: number;
   open: Map<number, { host: string; since: number }>;
   lost: Map<string, number>;
 }
@@ -19,11 +20,15 @@ interface Page {
 export class LostRequests {
   /** Число потерь могло измениться. */
   notice: () => void = () => {};
+  /** Связь с этим сервером оборвалась. since: когда открыли страницу. */
+  dropped: (contents: number, host: string, error: string, times: number, since: number) => void = () => {};
+  /** Сервер ответил: успешно или отказом. */
+  answered: (contents: number, host: string, code: number, since: number) => void = () => {};
   private readonly pages = new Map<number, Page>();
 
   start(contents: number, id: number, type: string, host: string): void {
     if (type === 'mainFrame') {
-      const page: Page = { open: new Map(), lost: new Map() };
+      const page: Page = { since: Date.now(), open: new Map(), lost: new Map() };
       this.pages.set(contents, page);
       // О зависшем запросе Chromium не сообщает, поэтому проверяем сами, один раз на страницу.
       setTimeout(() => {
@@ -35,12 +40,15 @@ export class LostRequests {
   }
 
   /** Запрос закончился. error: чем, если не удался. */
-  end(contents: number, id: number, type = '', host = '', error = ''): void {
+  end(contents: number, id: number, type = '', host = '', error = '', code = 0): void {
     const page = this.pages.get(contents);
     if (!page) return;
     page.open.delete(id);
+    if (code && type !== 'mainFrame') this.answered(contents, host, code, page.since);
     if (!PARTS.has(type) || !LOST.test(error)) return;
-    page.lost.set(host, (page.lost.get(host) ?? 0) + 1);
+    const times = (page.lost.get(host) ?? 0) + 1;
+    page.lost.set(host, times);
+    this.dropped(contents, host, error, times, page.since);
     this.notice();
   }
 
