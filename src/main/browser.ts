@@ -101,6 +101,24 @@ export class Browser {
   notice: { text: string; path: string } | null = null;
   private noticeTimer: NodeJS.Timeout | null = null;
 
+  /** Пока листать историю боковыми кнопками мыши не разрешили, это отменяет скрипт на страницах. */
+  private freeSideButtons(): void {
+    const ids = new Map<Session, string>();
+    const sync = (): void => {
+      for (const s of this.sites) {
+        const id = ids.get(s);
+        if (this.settings.data.sideButtons === (id === undefined)) continue;
+        if (id === undefined) ids.set(s, s.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '..', 'preload', 'mouse.js') }));
+        else {
+          s.unregisterPreloadScript(id);
+          ids.delete(s);
+        }
+      }
+    };
+    this.settings.on('change', sync);
+    sync();
+  }
+
   constructor() {
     // Помощника ИИ больше нет: его ключи на компьютере не нужны.
     for (const old of ['gemini', 'openrouter']) if (this.secrets.has(old)) void this.secrets.set(old, '');
@@ -108,6 +126,7 @@ export class Browser {
     this.safeBrowsing.init();
     this.safeBrowsing.lists.start();
     installFingerprintGuard(this.sites, this.settings);
+    this.freeSideButtons();
     // Защита, пароли и загрузки во всех сессиях одинаковые.
     this.twitch.serve(this.web);
     for (const s of this.sites) {

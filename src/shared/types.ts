@@ -83,6 +83,8 @@ export interface Settings {
   homeUrl: string;
   animations: boolean;
   splash: boolean;
+  /** Боковые кнопки мыши листают историю вкладки. */
+  sideButtons: boolean;
   /** Показывать анимации Nova, даже если в Windows они выключены. */
   ownMotion: boolean;
   /** Прозрачное стекло, даже если в Windows прозрачность выключена. */

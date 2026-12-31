@@ -65,6 +65,7 @@ results.push(await build({
     page: join(src, 'preload/page.ts'),
     guard: join(src, 'preload/guard.ts'),
     volume: join(src, 'preload/volume.ts'),
+    mouse: join(src, 'preload/mouse.ts'),
     media: join(src, 'preload/media.ts'),
     'google-answer': join(src, 'preload/google-answer.ts'),
     fingerprint: join(src, 'preload/fingerprint.ts'),

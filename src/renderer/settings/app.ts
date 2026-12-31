@@ -330,7 +330,7 @@ const update = async (patch: object, key: 'home' | null = null): Promise<void> =
 };
 
 const flag = (
-  key: 'searchHints' | 'googleHints' | 'animations' | 'splash' | 'ownMotion' | 'restoreTabs' | 'tiles' | 'askDownloadPath' | 'saveSearches',
+  key: 'searchHints' | 'googleHints' | 'animations' | 'splash' | 'ownMotion' | 'sideButtons' | 'restoreTabs' | 'tiles' | 'askDownloadPath' | 'saveSearches',
   title: string,
   hint: string,
 ): HTMLElement => row(title, hint, toggle(view.settings[key], title, (on) => void update({ [key]: on })));
@@ -565,6 +565,7 @@ function tabs(): Child[] {
         'div',
         { class: 'group' },
         flag('restoreTabs', 'Открывать прошлые вкладки при запуске', 'Вместе с группами. Пока это включено, список открытых вкладок хранится на диске.'),
+        flag('sideButtons', 'Листать страницы боковыми кнопками мыши', 'Mouse4 открывает прошлую страницу вкладки, Mouse5 следующую. Если выключено, эти кнопки Nova не трогает.'),
         row(
           'Усыплять неактивные вкладки',
           'Страница выгружается из памяти и загружается снова, когда вы к ней вернётесь. Закреплённые тоже. Не засыпают вкладки со звуком, видео, звонком, загрузкой и набранным текстом.',
