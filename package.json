@@ -18,6 +18,7 @@
     "release": "npm run typecheck && npm run tor && npm run wireproxy && npm run build && node scripts/dist.mjs --publish"
   },
   "devDependencies": {
+    "@browsermt/bergamot-translator": "0.4.9",
     "@ghostery/adblocker-electron": "2.20.3",
     "@mozilla/readability": "0.6.0",
     "@types/node": "^24.0.0",

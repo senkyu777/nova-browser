@@ -48,7 +48,7 @@ await mkdir(dist, { recursive: true });
 results.push(await build({
   ...common,
   // filters: отдельный процесс, который разбирает списки блокировщика.
-  entryPoints: { main: join(src, 'main/main.ts'), filters: join(src, 'main/security/filters.ts') },
+  entryPoints: { main: join(src, 'main/main.ts'), filters: join(src, 'main/security/filters.ts'), 'translate-worker': join(src, 'main/translate/worker.ts') },
   outdir: join(dist, 'main'),
   platform: 'node',
   format: 'cjs',
@@ -78,6 +78,11 @@ results.push(await build({
 }));
 
 const modules = join(root, 'node_modules');
+// Переводчик: код для страницы и движок Mozilla, который запускается отдельным процессом.
+results.push(await build({ ...common, entryPoints: { 'translate-page': join(src, 'main/translate/page.ts') }, outdir: join(dist, 'main'), platform: 'browser', format: 'iife', target: 'chrome140' }));
+for (const file of ['translator-worker.js', 'bergamot-translator-worker.js', 'bergamot-translator-worker.wasm']) {
+  await cp(join(modules, '@browsermt/bergamot-translator/worker', file), join(dist, 'main/bergamot', file));
+}
 {
   const source = await readFile(join(modules, 'electron-chrome-extensions/dist/chrome-extension-api.preload.js'), 'utf8');
   const extras = await readFile(join(src, 'preload/extension-extras.js'), 'utf8');
@@ -135,7 +140,7 @@ for (const dir of [...pages, 'shared']) {
 
 // Лицензии всех библиотек, которые действительно попали в сборку.
 {
-  const used = new Set(['electron-chrome-web-store', 'electron-chrome-extensions', '@ghostery/adblocker-content', 'tldts-core']);
+  const used = new Set(['electron-chrome-web-store', 'electron-chrome-extensions', '@ghostery/adblocker-content', 'tldts-core', '@browsermt/bergamot-translator']);
   for (const { metafile } of results) {
     for (const input of Object.keys(metafile.inputs)) {
       const name = /.*node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(input)?.[1];

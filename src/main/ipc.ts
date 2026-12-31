@@ -420,6 +420,8 @@ export function installIpc(b: Browser): void {
         b.tabs.setSiteSound(str(site), sound ? { volume: num(sound.volume), muted: sound.muted === true } : null),
       proxyMode: (_t, mode: string) => b.proxy.setMode(str(mode)),
       bypass: (_t, on: boolean) => b.proxy.setBypass(on === true),
+      translateStored: () => b.translator.stored(),
+      translateClear: () => b.translator.clear(),
       bypassDrop: (_t, site: string) => b.proxy.dropBypass(str(site)),
       proxySite: (_t, site: string, on: boolean, exit: Exit) => b.proxy.setSite(str(site), on === true, EXITS.includes(exit) ? exit : ''),
       proxyNever: (_t, site: string, on: boolean) => b.proxy.setNever(str(site), on === true),

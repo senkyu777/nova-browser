@@ -25,6 +25,7 @@ const COMMANDS: Command[] = [
   ['columns', 'Поменять половины местами', 'swap-split', '', 'разделение экрана'],
   ['group', 'Добавить вкладку в новую группу', 'new-group'],
   ['side', 'Боковая панель', 'side', 'Ctrl+Shift+B', 'sidebar'],
+  ['translate', 'Перевести страницу', 'translate', '', 'перевод язык translate'],
   ['book', 'Режим чтения', 'reader', 'F9', 'статья reader'],
   ['camera', 'Снимок видимой части', 'shot-visible', '', 'скриншот screenshot'],
   ['camera', 'Снимок всей страницы', 'shot-full', '', 'скриншот screenshot'],

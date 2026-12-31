@@ -1,3 +1,4 @@
+import { LANGUAGES } from '../../shared/language';
 import { FEATURE_LABELS, LEVEL_LABELS, PERMISSION_LABELS, SITE_FEATURE_LABELS } from '../../shared/labels';
 import {
   FEATURES,
@@ -34,7 +35,7 @@ type Section = [id: string, title: string, content: () => Child[]];
 /** Разделы настроек. Открытый раздел хранится в адресе: nova://settings/#tabs. Без него открывается первый. */
 const PAGES: Section[] = [
   ['account', 'Аккаунт', () => [...account(page), part('passwords', 'Пароли'), ...passwords(page)]],
-  ['general', 'Основные', () => [searchEngine(), homeUrl(), downloads(), divider('Дополнительно для поиска'), novaSearch(), ownEngines(), searchHistory(), part('import', 'Перенос из другого браузера'), ...importing(page)]],
+  ['general', 'Основные', () => [searchEngine(), homeUrl(), translation(), downloads(), divider('Дополнительно для поиска'), novaSearch(), ownEngines(), searchHistory(), part('import', 'Перенос из другого браузера'), ...importing(page)]],
   ['look', 'Внешний вид', () => blocks(themes(page), [...styles(page), siteThemes(page), homePage()], [effects()])],
   ['tabs', 'Вкладки', () => tabs()],
   ['media', 'Звук', () => [...sound(page), ...media(page)]],
@@ -586,6 +587,48 @@ function tabs(): Child[] {
         : []),
     ),
   ];
+}
+
+let languagesSize: number | null = null;
+
+function translation(): HTMLElement {
+  if (languagesSize === null) {
+    languagesSize = 0;
+    void call<number>('translateStored').then((size) => {
+      languagesSize = size;
+      if (size) render();
+    });
+  }
+  const { translateTo } = view.settings;
+  const select = h('select', { class: 'field', 'aria-label': 'На какой язык переводить' }, ...Object.entries(LANGUAGES).map(([code, name]) => h('option', { value: code, selected: code === translateTo }, name)));
+  select.addEventListener('change', () => void update({ translateTo: select.value }));
+  return section(
+    'Перевод страниц',
+    h(
+      'div',
+      { class: 'group' },
+      row('Переводить на', 'Кнопка перевода появляется в адресной строке, когда страница на другом языке.', select),
+      languagesSize
+        ? row(
+            'Скачанные языки',
+            `Занимают ${Math.round(languagesSize / 1e6)} МБ. Понадобятся снова, Nova их скачает.`,
+            h(
+              'button',
+              {
+                class: 'btn',
+                onclick: () =>
+                  void call('translateClear').then(() => {
+                    languagesSize = 0;
+                    render();
+                  }),
+              },
+              'Удалить',
+            ),
+          )
+        : null,
+    ),
+    h('p', {}, 'Перевод идёт на вашем компьютере, текст страниц никуда не отправляется. Языковые файлы Mozilla (20–30 МБ на язык) скачиваются один раз, при первом переводе.'),
+  );
 }
 
 function downloads(): HTMLElement {

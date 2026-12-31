@@ -60,6 +60,9 @@ export function runCommand(b: Browser, name: string, arg?: number): void {
       b.shell.setFocusMode(!b.shell.focusMode);
       b.touch();
       break;
+    case 'translate':
+      void b.translator.toggle(tab);
+      break;
     case 'reader':
       void toggleReader(b, tab);
       break;
@@ -346,6 +349,7 @@ export function attachContextMenu(b: Browser, tab: Tab): void {
       separator();
       if (/^https?:/.test(wc.getURL())) {
         items.push(
+          { label: b.translator.view(tab)?.status === 'on' ? 'Показать оригинал' : 'Перевести страницу', click: () => runCommand(b, 'translate') },
           { label: 'Режим чтения', click: () => void toggleReader(b, tab) },
           { label: 'Снимок страницы', click: () => runCommand(b, 'screenshot') },
           { label: 'Напечатать', click: () => wc.print() },

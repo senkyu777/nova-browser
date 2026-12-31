@@ -1,6 +1,7 @@
 import type { UiState, UpdateView } from '../../shared/types';
 import { $, h, icon, mountIcons } from '../shared/dom';
 import { EXIT_LABELS, countryName } from '../../shared/labels';
+import { LANGUAGES } from '../../shared/language';
 import { setLook } from '../shared/look';
 import { pauseWhenHidden, still } from '../shared/motion';
 import { drawAccount, openAccount } from './account';
@@ -56,6 +57,7 @@ for (const [id, name] of [
   ['zoom', 'zoom-reset'],
   ['side-button', 'side'],
   ['reader', 'reader'],
+  ['translate', 'translate'],
   ['focus-exit', 'focus-mode'],
   ['focus-title', 'palette'],
 ] as const) {
@@ -231,6 +233,17 @@ function render(s: UiState): void {
   const reader = $('#reader');
   reader.hidden = !s.readable && !s.reader;
   reader.classList.toggle('on', s.reader);
+  const translate = $('#translate');
+  translate.hidden = !s.translate;
+  if (s.translate) {
+    const { from, to, status, percent } = s.translate;
+    translate.classList.toggle('on', status === 'on');
+    translate.classList.toggle('busy', status === 'loading');
+    const text = status === 'on' ? 'Показать оригинал' : status === 'loading' ? `Скачиваю язык: ${percent}%` : `Перевести: ${LANGUAGES[from]} → ${LANGUAGES[to]}`;
+    translate.title = text;
+    translate.setAttribute('aria-label', text);
+    translate.style.setProperty('--part', String(percent / 100));
+  }
   address.update(s);
 
   $<HTMLButtonElement>('#back').disabled = !s.canBack;

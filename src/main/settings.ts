@@ -36,6 +36,7 @@ import { GLASS, cleanGlass } from '../shared/glass';
 import { STYLES, type StyleName } from '../shared/styles';
 import { cleanPalette, isPalette, type Theme } from '../shared/theme';
 import { EQ_FLAT, cleanEqSettings } from '../shared/eq';
+import { LANGUAGES } from '../shared/language';
 import { VISUALIZER, cleanVisualizer } from '../shared/visualizer';
 import { validSearchTemplate } from './address';
 import { JsonStore } from './store';
@@ -71,6 +72,7 @@ const DEFAULTS: Settings = {
   splash: true,
   ownMotion: false,
   sideButtons: false,
+  translateTo: 'ru',
   ownGlass: false,
   restoreTabs: false,
   tiles: true,
@@ -265,6 +267,7 @@ function revive(raw: unknown, defaults: Settings): Settings {
   for (const k of ['searchEngine', 'spareEngine', 'homeUrl', 'theme', 'novaSearch'] as const) {
     if (typeof raw[k] === 'string') out[k] = raw[k];
   }
+  if (Object.hasOwn(LANGUAGES, String(raw.translateTo))) out.translateTo = String(raw.translateTo);
   for (const k of ['animations', 'splash', 'ownMotion', 'sideButtons', 'ownGlass', 'restoreTabs', 'tiles', 'askDownloadPath', 'searchHints', 'googleHints', 'homeMusic', 'lyrics', 'saveSearches', 'savePasswords', 'fillPasswords', 'darkenSites', 'levelsTold'] as const) {
     if (typeof raw[k] === 'boolean') out[k] = raw[k];
   }

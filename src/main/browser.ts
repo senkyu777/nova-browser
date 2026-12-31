@@ -27,6 +27,7 @@ import { Adblock } from './security/adblock';
 import { installPermissions } from './security/permissions';
 import { LostRequests } from './security/broken-loads';
 import { DangerLists } from './security/danger-lists';
+import { Translator } from './translate/translator';
 import { installFingerprintGuard } from './security/fingerprint';
 import { installRequestFilter } from './security/requests';
 import { TwitchQuality } from './twitch';
@@ -94,6 +95,7 @@ export class Browser {
   readonly visualizer: Visualizer;
   readonly capture: Capture;
   readonly equalizer = new Equalizer(this);
+  readonly translator = new Translator(this);
   private find: { active: number; total: number } | null = null;
   private pending: NodeJS.Timeout | null = null;
   /** Страницы, открытые в режиме чтения: адрес -> исходный HTML. */
@@ -367,6 +369,7 @@ export class Browser {
       side: this.shell.section !== '',
       reader,
       readable: web && !error && tab.readable,
+      translate: web && !error ? this.translator.view(tab) : null,
       detour: this.proxy.detour(tab),
       vpnOffer: this.proxy.vpnOffer(tab),
       notice: this.notice ? { text: this.notice.text, folder: this.notice.path !== '' } : null,

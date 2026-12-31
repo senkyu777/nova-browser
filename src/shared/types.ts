@@ -83,6 +83,8 @@ export interface Settings {
   homeUrl: string;
   animations: boolean;
   splash: boolean;
+  /** На какой язык переводить страницы. */
+  translateTo: string;
   /** Боковые кнопки мыши листают историю вкладки. */
   sideButtons: boolean;
   /** Показывать анимации Nova, даже если в Windows они выключены. */
@@ -474,6 +476,15 @@ export interface BridgeCheck {
 }
 
 /** Tor глазами страницы ожидания и настроек. */
+/** Перевод открытой страницы. off: можно перевести. */
+export interface TranslateView {
+  from: string;
+  to: string;
+  status: 'off' | 'loading' | 'on' | 'failed';
+  /** Сколько скачано, если язык нужен впервые. */
+  percent: number;
+}
+
 export interface TorView {
   installed: boolean;
   status: 'off' | 'starting' | 'ready' | 'failed';
@@ -678,6 +689,7 @@ export interface UiState {
   /** Открыт режим чтения / на странице есть статья. */
   reader: boolean;
   readable: boolean;
+  translate: TranslateView | null;
   /** Короткое сообщение под панелью. */
   notice: { text: string; folder: boolean } | null;
   /** Сайт из списка «Всегда напрямую» открыт через прокси или VPN. */
