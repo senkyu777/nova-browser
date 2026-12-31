@@ -52,9 +52,11 @@ canvas,
 /* Положение заголовка совпадает со словом на заставке. */
 h1 {
   position: absolute;
-  left: 0;
-  right: 0;
+  z-index: 1;
+  left: 50%;
   top: calc(50% - 154px);
+  transform: translateX(-50%);
+  transform-origin: right center;
   margin: 0;
   font: var(--title-weight, 600) calc(92px * var(--title-fit, 1)) / 104px var(--title-font, var(--font-display));
   white-space: nowrap;
@@ -69,13 +71,13 @@ h1 {
  * уже на месте, а остальное ждёт, пока она не начнёт таять (home/app.ts).
  */
 h1 {
-  animation: arrive 0.25s var(--ease) both;
+  animation: arrive-title 0.25s var(--ease) backwards;
 }
 #search {
-  animation: arrive-search 0.25s 0.06s var(--ease) both;
+  animation: arrive-search 0.25s 0.06s var(--ease) backwards;
 }
 #customize {
-  animation: arrive 0.25s 0.14s var(--ease) both;
+  animation: arrive 0.25s 0.14s var(--ease) backwards;
 }
 .after-splash h1 {
   animation: none;
@@ -95,6 +97,12 @@ h1 {
   from {
     opacity: 0;
     transform: translateY(12px);
+  }
+}
+@keyframes arrive-title {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 12px);
   }
 }
 @keyframes arrive-search {
@@ -166,24 +174,16 @@ main {
 }
 /* ---------- Песня из другой вкладки ---------- */
 
+/*
+ * Места и размеры считает home/music.ts. .music: песня играет, .idle: мышь лежит.
+ * Двигаются только transform и opacity, их анимирует видеокарта.
+ */
 #music {
-  position: absolute;
-  left: 50%;
-  bottom: calc(50% + 44px);
-  display: flex;
-  gap: 22px;
-  box-sizing: border-box;
-  width: min(720px, calc(100% - 48px));
-  height: 196px;
-  padding: 20px;
+  position: fixed;
+  inset: 0;
   overflow: hidden;
-  border-radius: calc(20px * var(--round));
-  background: var(--surface);
-  box-shadow:
-    inset 0 0 0 1px var(--line),
-    0 10px 40px var(--shadow);
-  transform: translateX(-50%);
-  animation: arrive-music 0.35s var(--ease) both;
+  pointer-events: none;
+  animation: arrive-music 0.5s ease-out both;
 }
 #music[hidden] {
   display: none;
@@ -191,33 +191,66 @@ main {
 @keyframes arrive-music {
   from {
     opacity: 0;
-    transform: translate(-50%, 14px);
   }
 }
-/* Надпись уступает место песне. */
-h1 {
-  transition: opacity 0.25s;
+#music :is(.glow, .bars, .body, .card, .ask),
+.music :is(h1, #search, #sites, #customize) {
+  transition:
+    opacity 0.5s ease-out,
+    transform 0.7s var(--ease);
 }
-.music h1 {
+/* Размытая обложка под словами. Поверх неё цвет темы: текст читается на любой картинке. */
+#music .glow {
+  position: absolute;
+  inset: 0;
+  background: var(--bg-deep);
   opacity: 0;
+}
+.idle #music .glow {
+  opacity: 0.94;
+}
+#music .glow img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.3;
+  filter: blur(70px) saturate(1.4);
+  transform: scale(1.3);
 }
 #music .bars {
   position: absolute;
   inset: auto 0 0;
-  height: 38%;
-  opacity: 0.22;
+  height: 26%;
+  opacity: 0.1;
   mask-image: linear-gradient(transparent, #000 90%);
 }
+.idle #music .bars {
+  opacity: 0.32;
+}
+#music .card {
+  position: absolute;
+  left: var(--left);
+  top: var(--top);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: var(--size);
+  transform: translate(var(--go-x), var(--go-y)) scale(var(--go-k));
+  transform-origin: 0 0;
+}
+.idle #music .card {
+  transform: none;
+}
 #music .cover {
-  position: relative;
   display: grid;
-  flex: none;
   place-items: center;
-  width: 156px;
-  height: 156px;
+  width: var(--size);
+  height: var(--size);
+  margin-bottom: 14px;
   overflow: hidden;
-  border-radius: calc(12px * var(--round));
-  background: var(--accent-soft);
+  border-radius: calc(16px * var(--round));
+  background: var(--surface-3);
+  box-shadow: 0 18px 60px var(--shadow);
   color: var(--accent);
 }
 #music .cover img {
@@ -225,68 +258,81 @@ h1 {
   height: 100%;
   object-fit: cover;
 }
-#music .about {
-  position: relative;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
+#music .cover svg.i {
+  width: 34%;
+  height: 34%;
 }
 #music :is(.title, .artist) {
-  flex: none;
+  max-width: 100%;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 #music .title {
-  font-size: 15px;
+  font-size: 24px;
+  line-height: 34px;
   color: var(--text);
 }
 #music .artist {
-  margin-top: 2px;
-  font-size: 13px;
+  font-size: 18px;
+  line-height: 28px;
   color: var(--text-2);
+}
+/* На своей картинке подпись лежит на плашке, как у плиток. */
+.picture #music :is(.title, .artist) {
+  padding: 0 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  color: var(--text);
 }
 #music .body {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 10px;
-  min-height: 0;
+  position: absolute;
+  inset: 0 17vw 0 calc(var(--left) + var(--size) + 5vw);
+  opacity: 0.18;
 }
-#music small {
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--text-2);
+.idle #music .body {
+  opacity: 1;
+}
+/* Без слов название стоит на их месте, под обложкой оно нужно только рядом с поиском. */
+html:not(.idle) #music.silent .body {
+  opacity: 0;
+}
+#music :is(.title, .artist) {
+  transition: opacity 0.4s;
+}
+.idle #music.silent :is(.title, .artist),
+.slim:not(.idle) #music .artist {
+  opacity: 0;
+}
+.slim #music .body {
+  inset: calc(var(--top) + var(--size) + 100px) 6vw 12vh;
 }
 #music .lyrics {
-  width: 100%;
   height: 100%;
   overflow: hidden;
-  mask-image: linear-gradient(transparent, #000 26%, #000 74%, transparent);
+  mask-image: linear-gradient(transparent 4%, #000 34%, #000 66%, transparent 96%);
 }
 #music .roll {
   position: relative;
-  transition: transform 0.45s var(--ease);
+  transition: transform 0.55s var(--ease);
 }
 #music .roll.jump {
   transition: none;
 }
 #music .line {
   margin: 0;
-  padding: 4px 0;
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 1.25;
+  padding: 0.24em 0;
+  font-size: clamp(24px, 3.2vw, 46px);
+  font-weight: 700;
+  line-height: 1.22;
+  letter-spacing: -0.01em;
   color: var(--text);
-  opacity: 0.38;
-  transform: scale(0.82);
+  opacity: 0.3;
+  transform: scale(0.8);
   transform-origin: left center;
   transition:
-    opacity 0.3s,
-    transform 0.45s var(--ease);
+    opacity 0.35s,
+    transform 0.55s var(--ease);
 }
 #music .line.now {
   opacity: 1;
@@ -296,7 +342,7 @@ h1 {
   white-space: pre-wrap;
 }
 #music .now .word {
-  opacity: 0.45;
+  opacity: 0.4;
   transition: opacity 0.18s;
 }
 #music .now .word.sung {
@@ -306,27 +352,88 @@ h1 {
 #music .now .word.sung {
   color: var(--accent);
 }
+#music .wordless {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+}
+#music .wordless b {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font: 700 clamp(30px, 4.6vw, 64px) / 1.12 var(--font-display);
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+#music .wordless span {
+  font-size: clamp(18px, 2vw, 26px);
+  color: var(--text-2);
+}
+#music small {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+#music .wordless small {
+  margin-top: 10px;
+  font-size: 14px;
+}
+#music .ask {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(520px, calc(100% - 340px));
+  padding: 10px 16px 10px 10px;
+  border-radius: calc(16px * var(--round));
+  background: var(--surface);
+  pointer-events: auto;
+  transform: translateX(-50%);
+}
+.slim #music .ask {
+  bottom: 68px;
+  max-width: calc(100% - 32px);
+}
+#music .ask .btn {
+  flex: none;
+}
+#music .ask[hidden] {
+  display: none;
+}
 #music.paused .bars {
   opacity: 0;
 }
+
+/* Мышь лежит: поиск и плитки уходят, надпись уменьшается и встаёт справа. */
+.idle body {
+  cursor: none;
+}
+.idle :is(#search, #sites, #customize) {
+  opacity: 0;
+  pointer-events: none;
+}
+.idle h1 {
+  color: var(--text);
+  text-shadow: none;
+  transform: translate(calc(50vw - 100% - 36px), var(--word-y)) scale(var(--word-k));
+}
 .no-motion #music,
-.no-motion #music * {
+.no-motion #music *,
+.no-motion :is(h1, #search, #sites, #customize) {
   animation: none;
   transition: none;
 }
-@media (max-width: 560px) {
-  #music .cover {
-    width: 104px;
-    height: 104px;
-  }
-}
-/* В низком окне над поиском места нет, остаётся надпись. */
-@media (max-height: 540px) {
+/* В низком окне словам нет места, остаётся обычная страница. */
+@media (max-height: 400px) {
   #music {
     display: none;
-  }
-  .music h1 {
-    opacity: 1;
   }
 }
 

@@ -52,6 +52,7 @@ let title: HomeTitle = TITLE;
 function showTitle(t: HomeTitle): void {
   title = t;
   applyTitle([$('h1')], t);
+  music.arrange();
 }
 
 const customize = new Customize(show, showTitle);

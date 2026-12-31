@@ -26,7 +26,7 @@
 dialog,
 #customize-panel,
 #customize,
-#music,
+#music .ask,
 #recent {
   background: var(--pane);
   backdrop-filter: var(--glass-filter);
