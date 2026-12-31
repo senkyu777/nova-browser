@@ -285,7 +285,7 @@ export function installIpc(b: Browser): void {
     level: levelOf(b.settings.data.protection),
     engines: ENGINES,
     searches: b.searches.list(),
-    hiddenSites: b.topSites.hidden,
+    ownTiles: b.topSites.touched,
     safeBrowsing: b.safeBrowsing.status,
     dangerLists: b.safeBrowsing.lists.view,
     account: b.account.view(),
@@ -328,7 +328,8 @@ export function installIpc(b: Browser): void {
         b.playing.changed();
       },
       sites: () => b.topSites.list(),
-      hideSite: (_t, name: string) => b.topSites.hide(str(name)),
+      removeSite: (_t, id: string) => b.topSites.remove(str(id)),
+      putSite: (_t, id: string, name: string, url: string) => b.topSites.put(str(id), str(name), str(url).slice(0, 2000)),
       open: (tab, url: string, newTab: boolean) => open(tab, url, newTab === true),
       navigate: (tab, text: string) => b.navigate(tab, str(text)),
       ...typing,
@@ -599,7 +600,7 @@ export function installIpc(b: Browser): void {
       levelSeen: () => b.settings.update({ oldLevel: '' }),
       safeBrowsingKey: (_t, key: string) => b.safeBrowsing.setKey(str(key)),
       updateFilters: () => b.adblock.load(),
-      restoreSites: () => b.topSites.restore(),
+      resetSites: () => b.topSites.reset(),
       clearData: (_t, what: string) => b.clearData(str(what)),
     },
     error: {

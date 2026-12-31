@@ -500,6 +500,11 @@ function effects(): HTMLElement {
   );
 }
 
+async function resetTiles(): Promise<void> {
+  const ok = await confirmDialog({ title: 'Собрать плитки заново?', text: 'Плитки, которые вы добавили или поправили, исчезнут.', keep: 'Отмена', go: 'Собрать' });
+  if (ok) await call('resetSites');
+}
+
 function homeUrl(): HTMLElement {
   const s = view.settings;
   const field = (value: string, placeholder: string, label: string, save: (v: string) => void): HTMLElement => {
@@ -527,9 +532,9 @@ function homeUrl(): HTMLElement {
       row('Домашняя страница', 'Открывается в новой вкладке и по кнопке «Домой». Пустое поле: главная страница Nova.', h('span')),
       field(s.homeUrl, 'Главная страница Nova', 'Домашняя страница', (v) => void update({ homeUrl: v }, 'home')),
       note(notes.home, true),
-      flag('tiles', 'Плитки частых сайтов', 'До восьми сайтов под строкой поиска. Считаются по истории на этом компьютере.'),
-      view.hiddenSites && s.tiles
-        ? row('Убранные плитки', `Сайтов: ${view.hiddenSites}.`, h('button', { class: 'btn', onclick: () => void call('restoreSites') }, 'Вернуть'))
+      flag('tiles', 'Плитки сайтов', 'Под строкой поиска. Плитку можно добавить, переименовать и убрать, сами они не меняются.'),
+      view.ownTiles && s.tiles
+        ? row('Собрать плитки заново', 'Из сайтов, на которые вы заходите чаще всего.', button('Собрать', () => void resetTiles()))
         : null,
     ),
   );

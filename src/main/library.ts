@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { Bookmark, HistoryEntry, SearchRecord, TopSite } from '../shared/types';
+import { toUrl } from './address';
 import { JsonStore, reviveArray } from './store';
 
 const HISTORY_LIMIT = 10_000;
@@ -106,10 +108,29 @@ const HALF_LIFE = 14 * DAY;
 const ICONS = 200;
 const ICON_SIZE = 64 * 1024;
 
+/** Больше плиток в два ряда не помещается, последнее место занимает «Добавить». */
+const TILES_MAX = 15;
+const NAME_MAX = 40;
+
+interface Tile {
+  id: string;
+  name: string;
+  url: string;
+  /** Плитку добавил или поправил человек. Остальные собраны по истории и исчезают вместе с ней. */
+  mine: boolean;
+}
+
 interface SiteData {
   icons: Record<string, string>;
   hidden: string[];
+  /** null: плитки ещё ни разу не собирались. */
+  tiles: Tile[] | null;
+  /** Человек менял плитки: новых сама Nova больше не добавляет. */
+  touched: boolean;
 }
+
+const isTile = (t: Partial<Tile> | null): t is Tile =>
+  typeof t?.id === 'string' && typeof t.name === 'string' && typeof t.url === 'string' && isWeb(t.url) && URL.canParse(t.url);
 
 const nameOf = (url: string): string => {
   try {
@@ -119,51 +140,80 @@ const nameOf = (url: string): string => {
   }
 };
 
-/** Частые сайты для главной страницы. Считаются по истории: удалили историю, исчезли и плитки. */
+/**
+ * Плитки сайтов на главной. Свободные места занимают сайты, на которые заходят чаще всего.
+ * Плитка, которая уже стоит, сама не меняется и не переезжает.
+ */
 export class TopSites extends EventEmitter<{ change: [] }> {
-  private readonly store = new JsonStore<SiteData>('sites', { icons: {}, hidden: [] }, (raw, defaults) => {
-    const { icons, hidden } = (raw ?? {}) as Partial<SiteData>;
+  private readonly store = new JsonStore<SiteData>('sites', { icons: {}, hidden: [], tiles: null, touched: false }, (raw, defaults) => {
+    const { icons, hidden, tiles, touched } = (raw ?? {}) as Partial<SiteData>;
     return {
       icons: typeof icons === 'object' && icons !== null && !Array.isArray(icons) ? icons : defaults.icons,
       hidden: Array.isArray(hidden) ? hidden.filter((x) => typeof x === 'string') : defaults.hidden,
+      tiles: Array.isArray(tiles)
+        ? tiles.filter(isTile).slice(0, TILES_MAX).map(({ id, name, url, mine }) => ({ id, name: name.slice(0, NAME_MAX), url, mine: mine === true }))
+        : null,
+      touched: touched === true,
     };
   });
 
   constructor(private readonly history: HistoryStore) {
     super();
     history.on('clear', () => {
-      this.store.data = { icons: {}, hidden: [] };
+      const mine = (this.store.data.tiles ?? []).filter((t) => t.mine);
+      const { icons, touched } = this.store.data;
+      const kept = mine.flatMap((t) => (icons[nameOf(t.url)] ? [[nameOf(t.url), icons[nameOf(t.url)]!]] : []));
+      this.store.data = { icons: Object.fromEntries(kept), hidden: [], tiles: mine, touched: touched && mine.length > 0 };
       this.changed();
     });
-    // Удалили последнюю запись о сайте: его значок тоже не нужен.
+    // Удалили последнюю запись о сайте: его значок и плитка тоже не нужны.
     history.on('forget', () => {
+      const { data } = this.store;
       const left = new Set(history.list('', Infinity).map((e) => nameOf(e.url)));
-      for (const name of Object.keys(this.store.data.icons)) if (!left.has(name)) delete this.store.data.icons[name];
+      for (const t of data.tiles ?? []) if (t.mine) left.add(nameOf(t.url));
+      for (const name of Object.keys(data.icons)) if (!left.has(name)) delete data.icons[name];
+      if (data.tiles) data.tiles = data.tiles.filter((t) => left.has(nameOf(t.url)));
       this.changed();
     });
   }
 
-  get hidden(): number {
-    return this.store.data.hidden.length;
+  /** Человек уже менял плитки. */
+  get touched(): boolean {
+    return this.store.data.touched;
   }
 
-  list(): TopSite[] {
+  /** Занимает свободные места частыми сайтами. */
+  private fill(): Tile[] {
+    const { data } = this.store;
+    const first = data.tiles === null;
+    const tiles = (data.tiles ??= []);
+    const free = TILES - tiles.length;
+    if (data.touched || free <= 0) return tiles;
     const now = Date.now();
+    const skip = new Set([...data.hidden, ...tiles.map((t) => nameOf(t.url))]);
     const found = new Map<string, { visits: number; score: number; url: string }>();
     // Записи идут от новых к старым, поэтому адрес берётся из последнего посещения.
     for (const e of this.history.list('', 3000)) {
       const name = nameOf(e.url);
-      if (!name || this.store.data.hidden.includes(name)) continue;
+      if (!name || skip.has(name)) continue;
       const site = found.get(name) ?? { visits: 0, score: 0, url: `${new URL(e.url).origin}/` };
       site.visits++;
       site.score += 2 ** ((e.time - now) / HALF_LIFE);
       found.set(name, site);
     }
-    return [...found]
-      .filter(([, s]) => s.visits > 1)
+    const fresh = [...found]
+      // Плитка останется надолго, поэтому двух случайных заходов мало.
+      .filter(([, s]) => s.visits > (first ? 1 : 2))
       .sort(([, a], [, b]) => b.score - a.score)
-      .slice(0, TILES)
-      .map(([name, s]) => ({ name, url: s.url, icon: this.store.data.icons[name] ?? null }));
+      .slice(0, free)
+      .map(([name, s]): Tile => ({ id: randomUUID(), name, url: s.url, mine: false }));
+    tiles.push(...fresh);
+    if (first || fresh.length) this.store.save();
+    return tiles;
+  }
+
+  list(): TopSite[] {
+    return this.fill().map(({ id, name, url }) => ({ id, name, url, icon: this.icon(url) }));
   }
 
   icon(page: string): string | null {
@@ -181,13 +231,33 @@ export class TopSites extends EventEmitter<{ change: [] }> {
     this.store.save();
   }
 
-  hide(name: string): void {
-    this.store.data.hidden = [...new Set([...this.store.data.hidden, name])];
+  /** Новая плитка (id пустой) или правка прежней. Возвращает, что не так с вводом. */
+  put(id: string, name: string, address: string): string | null {
+    const url = toUrl(address);
+    if (!url || !isWeb(url)) return 'Введите адрес сайта, например example.com';
+    const tiles = this.fill();
+    const old = tiles.find((t) => t.id === id);
+    const title = name.trim().slice(0, NAME_MAX) || nameOf(url);
+    if (old) Object.assign(old, { name: title, url, mine: true });
+    else if (tiles.length >= TILES_MAX) return `Больше ${TILES_MAX} плиток не поместится. Уберите лишнюю`;
+    else tiles.push({ id: randomUUID(), name: title, url, mine: true });
+    this.store.data.touched = true;
+    this.changed();
+    return null;
+  }
+
+  remove(id: string): void {
+    const { data } = this.store;
+    const tile = data.tiles?.find((t) => t.id === id);
+    if (!tile) return;
+    data.tiles = data.tiles!.filter((t) => t !== tile);
+    data.touched = true;
     this.changed();
   }
 
-  restore(): void {
-    this.store.data.hidden = [];
+  /** Плитки снова собираются по истории. */
+  reset(): void {
+    Object.assign(this.store.data, { hidden: [], tiles: null, touched: false });
     this.changed();
   }
 

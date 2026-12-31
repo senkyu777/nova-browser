@@ -445,7 +445,7 @@ html:not(.idle) #music.silent .body {
   flex-wrap: wrap;
   justify-content: center;
   width: min(640px, calc(100% - 24px));
-  height: 104px;
+  max-height: 208px;
   overflow: hidden;
   transform: translateX(-50%);
 }
@@ -531,6 +531,46 @@ html:not(.idle) #music.silent .body {
   background: color-mix(in srgb, var(--bg) 78%, transparent);
   color: var(--text);
 }
+/* Место для новой плитки: видно, пока мышь рядом, или пока плиток нет. */
+.site.add {
+  opacity: 0.45;
+  transition: opacity 0.2s;
+}
+#sites:hover .add,
+.add:focus-within,
+.add:only-child {
+  opacity: 1;
+}
+.add .face {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--line);
+  color: var(--title);
+}
+.site .hide.edit {
+  right: auto;
+  left: 6px;
+}
+dialog form {
+  display: grid;
+  gap: 10px;
+}
+dialog label {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+dialog .field {
+  width: 100%;
+  box-sizing: border-box;
+}
+dialog .bad {
+  margin: 0;
+  font-size: 13px;
+}
+dialog .actions {
+  margin-top: 8px;
+}
 .site .hide {
   position: absolute;
   top: 4px;
@@ -554,6 +594,11 @@ html:not(.idle) #music.silent .body {
   opacity: 1;
 }
 
+@media (max-height: 600px) {
+  #sites {
+    max-height: 104px;
+  }
+}
 @media (max-height: 420px) {
   #sites {
     display: none;

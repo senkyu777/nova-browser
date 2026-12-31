@@ -542,7 +542,8 @@ export interface SettingsView {
   engines: SearchEngine[];
   searches: SearchRecord[];
   /** Сколько плиток убрано с главной страницы. */
-  hiddenSites: number;
+  /** Плитки на главной меняли вручную. */
+  ownTiles: boolean;
   safeBrowsing: SafeBrowsingStatus;
   dangerLists: DangerList[];
   account: AccountView;
@@ -748,7 +749,7 @@ export interface Suggestion {
 
 /** Плитка на главной странице. */
 export interface TopSite {
-  /** Имя сайта без www, по нему плитку можно убрать. */
+  id: string;
   name: string;
   url: string;
   icon: string | null;
