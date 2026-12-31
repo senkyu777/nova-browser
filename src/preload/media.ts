@@ -26,7 +26,7 @@ function hook(send: (state: string) => void): void {
   let song: HTMLMediaElement | null = null;
   /** Место, которое сайт сам сообщил системе. */
   let told: { position: number; duration: number; rate: number; at: number } | null = null;
-  let clock = { text: '', seconds: NaN, at: 0 };
+  let clock = { seconds: NaN, at: 0 };
   let stopped = false;
   let sent = '';
   let sentAt = 0;
@@ -50,8 +50,14 @@ function hook(send: (state: string) => void): void {
   };
   const tick = (): void => {
     const now = seconds('playback-position');
-    const text = String(now);
-    if (text !== clock.text) clock = { text, seconds: now, at: Date.now() };
+    if (Number.isNaN(now)) return;
+    const at = Date.now();
+    // На странице целые секунды, настоящее место от нуля до секунды впереди. Держим самую позднюю догадку.
+    const guess = clock.seconds + (at - clock.at) / 1000;
+    if (clock.seconds >= 0 && now <= guess && now > guess - 1.3) return;
+    const jump = !(clock.seconds >= 0) || Math.abs(now - guess) > 0.12;
+    clock = { seconds: now, at };
+    if (jump) soon();
   };
 
   const place = (paused: boolean): { position: number; duration: number; rate: number } => {

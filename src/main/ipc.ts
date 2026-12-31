@@ -324,8 +324,12 @@ export function installIpc(b: Browser): void {
     home: {
       music: (_t, known: number) => b.playing.view(num(known)),
       lyricsOn: () => {
-        b.settings.update({ lyrics: true });
+        b.settings.update({ lyrics: true, lyricsMore: true });
         b.playing.changed();
+      },
+      lyricsMore: () => {
+        b.settings.update({ lyricsMore: true });
+        b.playing.again();
       },
       sites: () => b.topSites.list(),
       removeSite: (_t, id: string) => b.topSites.remove(str(id)),

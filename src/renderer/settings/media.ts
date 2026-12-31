@@ -68,8 +68,8 @@ let preview: Preview | null = null;
 
 /** Песня, которая играет в другой вкладке, на главной странице. */
 function homeMusic(page: Page): HTMLElement {
-  const { homeMusic: on, lyrics } = page.view.settings;
-  const flag = (key: 'homeMusic' | 'lyrics', value: boolean, title: string, hint: string): HTMLElement =>
+  const { homeMusic: on, lyrics, lyricsMore } = page.view.settings;
+  const flag = (key: 'homeMusic' | 'lyrics' | 'lyricsMore', value: boolean, title: string, hint: string): HTMLElement =>
     row(title, hint, toggle(value, title, (next) => void call('update', { [key]: next })));
   return section(
     'Музыка на главной',
@@ -79,6 +79,7 @@ function homeMusic(page: Page): HTMLElement {
       { class: 'group' },
       flag('homeMusic', on, 'Показывать песню на главной', 'Видео, звонки и короткие звуки не считаются музыкой.'),
       on && flag('lyrics', lyrics, 'Искать слова песен', 'Название, исполнитель, альбом и длительность уходят в открытый сервис lrclib.net, без cookie и адреса страницы. Для вкладок с Tor, VPN и прокси слова не ищутся.'),
+      on && lyrics && flag('lyricsMore', lyricsMore, 'Если слов нет, искать на lyrics.ovh', 'Туда уходят только название и исполнитель. У этих слов нет времени, поэтому они листаются примерно.'),
     ),
   );
 }

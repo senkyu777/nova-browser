@@ -53,6 +53,7 @@ const DEFAULTS: Settings = {
   googleHints: false,
   homeMusic: true,
   lyrics: false,
+  lyricsMore: false,
   saveSearches: true,
   theme: 'dark',
   customThemes: [],
@@ -267,7 +268,7 @@ function revive(raw: unknown, defaults: Settings): Settings {
     if (typeof raw[k] === 'string') out[k] = raw[k];
   }
   if (Object.hasOwn(LANGUAGES, String(raw.translateTo))) out.translateTo = String(raw.translateTo);
-  for (const k of ['animations', 'splash', 'ownMotion', 'sideButtons', 'ownGlass', 'restoreTabs', 'tiles', 'askDownloadPath', 'googleHints', 'homeMusic', 'lyrics', 'saveSearches', 'savePasswords', 'fillPasswords', 'darkenSites', 'levelsTold'] as const) {
+  for (const k of ['animations', 'splash', 'ownMotion', 'sideButtons', 'ownGlass', 'restoreTabs', 'tiles', 'askDownloadPath', 'googleHints', 'homeMusic', 'lyrics', 'lyricsMore', 'saveSearches', 'savePasswords', 'fillPasswords', 'darkenSites', 'levelsTold'] as const) {
     if (typeof raw[k] === 'boolean') out[k] = raw[k];
   }
   return out;

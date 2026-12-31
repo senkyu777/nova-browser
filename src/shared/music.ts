@@ -19,6 +19,10 @@ export interface Song {
   art: string | null;
   state: LyricsState;
   lines: LyricLine[];
+  /** false: у текста нет времени, строки расставлены примерно. */
+  timed: boolean;
+  /** Слов нет, но можно спросить второй сервис: человек ещё не разрешал. */
+  more: boolean;
 }
 
 export interface MusicView {

@@ -3,6 +3,7 @@ import { Backdrop, middle } from '../shared/backdrop';
 import { $, mountIcons } from '../shared/dom';
 import { call, onChange, watchPrefs } from '../shared/page';
 import { Customize } from './customize';
+import { startLogo } from './logo';
 import { Music } from './music';
 import { Sites } from './sites';
 import { Sky } from './sky';
@@ -18,11 +19,14 @@ const sky = new Sky();
 const suggest = new Suggest(query, undefined, true);
 let shown: Background | null = null;
 let measuring = 0;
+let starry = false;
+let covered = false;
 
 function show(b: Background): void {
   shown = b;
   backdrop.show(b);
-  sky.setVisible(b.kind === 'sky' || (hasPicture(b) && b.stars));
+  starry = b.kind === 'sky' || (hasPicture(b) && b.stars);
+  sky.setVisible(starry && !covered);
   clearTimeout(measuring);
   measuring = window.setTimeout(() => void legible(b), 120);
 }
@@ -58,6 +62,12 @@ function showTitle(t: HomeTitle): void {
 const customize = new Customize(show, showTitle);
 const sites = new Sites();
 const music = new Music();
+music.covered = (on) => {
+  if (on === covered) return;
+  covered = on;
+  sky.setVisible(starry && !on);
+};
+startLogo();
 let song = true;
 let tiles = false;
 

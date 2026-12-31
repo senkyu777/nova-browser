@@ -144,7 +144,7 @@ export class NowPlaying {
       if (this.song.state === 'off' || this.song.state === 'blocked') void this.words(tab, r);
       return;
     }
-    const song = (this.song = { key, title, artist: r.artist, art: null, state: 'off' as LyricsState, lines: [] });
+    const song = (this.song = { key, title, artist: r.artist, art: null, state: 'off' as LyricsState, lines: [], timed: true, more: false });
     this.rev++;
     if (r.art) {
       void loadPicture(r.art, tab.wc.session).then((art) => {
@@ -154,23 +154,31 @@ export class NowPlaying {
     void this.words(tab, r);
   }
 
+  /** Человек разрешил второй сервис: ищем слова этой песни ещё раз. */
+  again(): void {
+    const now = this.current();
+    if (now && this.song) void this.words(now.tab, now.report);
+  }
+
   private async words(tab: Tab, r: Report): Promise<void> {
     const song = this.song!;
     if (!this.b.settings.data.lyrics) return this.state('off');
     // Запрос идёт напрямую. Если сама вкладка идёт через Tor, VPN или прокси, он выдал бы настоящий адрес.
     if (!this.b.direct(tab, LYRICS_URL)) return this.state('blocked');
-    if (!r.title || !r.artist) return this.state('none');
+    if (!r.title) return this.state('none');
     this.state('loading');
     try {
       // Длительность у нового трека появляется не сразу, а без неё легко взять слова от другой записи.
-      let duration = r.duration;
-      for (let i = 0; i < 6 && !duration; i++) {
-        await new Promise((done) => setTimeout(done, 500));
-        if (this.song !== song) return;
-        duration = this.current()?.report.duration ?? 0;
-      }
-      const lines = await this.lyrics.find({ title: r.title, artist: r.artist, album: r.album, duration });
-      if (this.song === song) this.update({ lines, state: lines.length ? 'ready' : 'none' });
+      const length = async (): Promise<number> => {
+        let { duration } = r;
+        for (let i = 0; i < 30 && !duration && this.song === song; i++) {
+          await new Promise((done) => setTimeout(done, 100));
+          duration = this.current()?.report.duration ?? 0;
+        }
+        return duration;
+      };
+      const { lines, timed } = await this.lyrics.find(r, length, this.b.settings.data.lyricsMore);
+      if (this.song === song) this.update({ lines, timed, state: lines.length ? 'ready' : 'none' });
     } catch {
       if (this.song === song) this.state('error');
     }
@@ -198,7 +206,8 @@ export class NowPlaying {
     const now = this.b.settings.data.homeMusic ? this.current() : null;
     if (!now || !this.song) return null;
     const { paused, position, duration, rate, at } = now.report;
-    const { title, artist, art, state, lines } = this.song;
-    return { rev: this.rev, paused, position, duration, rate, at, song: known === this.rev ? null : { title, artist, art, state, lines } };
+    const { title, artist, art, state, lines, timed } = this.song;
+    const more = state === 'none' && !this.b.settings.data.lyricsMore;
+    return { rev: this.rev, paused, position, duration, rate, at, song: known === this.rev ? null : { title, artist, art, state, lines, timed, more } };
   }
 }

@@ -55,6 +55,8 @@ export interface Settings {
   homeMusic: boolean;
   /** Искать её слова в LRCLIB. По умолчанию выключено: ему уходят название и исполнитель. */
   lyrics: boolean;
+  /** Если слов нет, спрашивать второй сервис, lyrics.ovh. */
+  lyricsMore: boolean;
   saveSearches: boolean;
   /** id готовой или своей темы. */
   theme: string;

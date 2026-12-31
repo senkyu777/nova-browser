@@ -65,6 +65,29 @@ h1 {
   color: var(--title);
   text-shadow: 0 0 44px var(--accent-strong);
 }
+/* Блик, который пробегает по надписи (home/logo.ts), и свечение в такт музыке. */
+h1::after,
+h1::before {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  color: transparent;
+  text-shadow: none;
+  pointer-events: none;
+}
+h1::after {
+  background: linear-gradient(105deg, transparent 42%, var(--song, var(--accent)) 50%, transparent 58%) 130% 0 / 260% 100% no-repeat;
+  background-clip: text;
+}
+h1::before {
+  z-index: -1;
+  text-shadow: 0 0 26px var(--song, var(--accent));
+  opacity: 0;
+  will-change: opacity;
+}
+.music h1::before {
+  opacity: calc(var(--beat, 0) * 0.9);
+}
 
 /*
  * Появление по очереди: заголовок, поиск, кнопка «Настроить». После заставки заголовок
@@ -209,23 +232,36 @@ main {
 .idle #music .glow {
   opacity: 0.94;
 }
-#music .glow img {
+#music .glow canvas {
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  opacity: 0.3;
-  filter: blur(70px) saturate(1.4);
-  transform: scale(1.3);
+  opacity: 0.32;
+  transform: scale(1.25);
+}
+.idle #music .glow canvas {
+  /* Движение очень медленное, 12 шагов в секунду глазу хватает. */
+  animation: float 26s steps(312) infinite alternate;
+}
+#music.paused .glow canvas {
+  animation-play-state: paused;
+}
+@keyframes float {
+  from {
+    transform: scale(1.25) translate(-6%, 4%) rotate(-3deg);
+  }
+  to {
+    transform: scale(1.45) translate(7%, -5%) rotate(4deg);
+  }
 }
 #music .bars {
   position: absolute;
   inset: auto 0 0;
   height: 26%;
-  opacity: 0.1;
+  opacity: 0.16;
   mask-image: linear-gradient(transparent, #000 90%);
 }
 .idle #music .bars {
-  opacity: 0.32;
+  opacity: 0.62;
 }
 #music .card {
   position: absolute;
@@ -241,6 +277,65 @@ main {
 .idle #music .card {
   transform: none;
 }
+#music .art {
+  position: relative;
+}
+/* Свет от обложки за ней самой. */
+#music .halo {
+  position: absolute;
+  inset: -22% -22% -14%;
+  /* Градиент вместо размытия: видеокарте нечего пересчитывать. */
+  background: radial-gradient(closest-side, var(--song, var(--accent)) 45%, transparent);
+  opacity: 0.25;
+  will-change: opacity;
+}
+#music .time {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  width: 100%;
+  margin-top: 12px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  transition: opacity 0.4s;
+}
+html:not(.idle) #music .time,
+#music .time.none {
+  opacity: 0;
+}
+#music .way {
+  grid-column: 1 / -1;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+}
+#music .way i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--song, var(--accent));
+  transform: scaleX(0);
+  transform-origin: left;
+}
+/* Мышь двигают, а поиска нет: подсказываем, как его вернуть. */
+#music .hint {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  padding: 7px 16px;
+  border-radius: calc(16px * var(--round));
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity 0.3s;
+}
+.stirred #music .ask[hidden] + .hint {
+  opacity: 1;
+}
 #music .cover {
   display: grid;
   place-items: center;
@@ -248,10 +343,11 @@ main {
   height: var(--size);
   margin-bottom: 14px;
   overflow: hidden;
+  position: relative;
   border-radius: calc(16px * var(--round));
   background: var(--surface-3);
   box-shadow: 0 18px 60px var(--shadow);
-  color: var(--accent);
+  color: var(--song, var(--accent));
 }
 #music .cover img {
   width: 100%;
@@ -334,23 +430,51 @@ html:not(.idle) #music.silent .body {
     opacity 0.35s,
     transform 0.55s var(--ease);
 }
+#music .line.near {
+  opacity: 0.55;
+  transform: scale(0.86);
+}
+#music .line.past {
+  opacity: 0.22;
+}
 #music .line.now {
   opacity: 1;
   transform: none;
 }
+#music .now:not(:has(.word, i)) {
+  color: var(--song-text, var(--accent));
+  text-shadow: 0 0 34px color-mix(in srgb, var(--song, var(--accent)), transparent 60%);
+}
 #music .word {
   white-space: pre-wrap;
 }
+/* Слово закрашивается слева направо, пока его поют. */
 #music .now .word {
-  opacity: 0.4;
-  transition: opacity 0.18s;
+  color: transparent;
+  background: linear-gradient(90deg, var(--song-text, var(--accent)) calc(var(--p, 0) * 112% - 12%), color-mix(in srgb, var(--text), transparent 52%) calc(var(--p, 0) * 112%));
+  background-clip: text;
 }
-#music .now .word.sung {
-  opacity: 1;
+/* Проигрыш: три точки наполняются до следующей строки. */
+#music .gap {
+  display: flex;
+  gap: 0.36em;
+  align-items: center;
+  height: 1.22em;
+  padding-left: 0.12em;
 }
-#music .now:not(:has(.word)),
-#music .now .word.sung {
-  color: var(--accent);
+#music .gap i {
+  width: 0.34em;
+  height: 0.34em;
+  border-radius: 50%;
+  background: var(--song-text, var(--accent));
+  opacity: calc(0.25 + var(--p, 0) * 0.75);
+  transform: scale(calc(0.7 + var(--p, 0) * 0.45));
+}
+/* У текста нет времени: все строки одинаковые. */
+#music.loose .line {
+  font-size: clamp(20px, 2.3vw, 34px);
+  opacity: 0.86;
+  transform: none;
 }
 #music .wordless {
   display: flex;
@@ -411,8 +535,8 @@ html:not(.idle) #music.silent .body {
   opacity: 0;
 }
 
-/* Мышь лежит: поиск и плитки уходят, надпись уменьшается и встаёт справа. */
-.idle body {
+/* Песня на всю страницу: поиск и плитки уходят, надпись уменьшается и встаёт справа. */
+.idle:not(.stirred) body {
   cursor: none;
 }
 .idle :is(#search, #sites, #customize) {

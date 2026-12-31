@@ -18,5 +18,9 @@ export function applyTitle(places: HTMLElement[], t: HomeTitle): void {
   style.setProperty('--title-font', font);
   style.setProperty('--title-weight', String(weight));
   style.setProperty('--title-fit', String(Math.min(1, room / Math.max(1, g.measureText(text).width))));
-  for (const el of places) el.textContent = text;
+  for (const el of places) {
+    el.textContent = text;
+    // Блик и свечение рисуют псевдоэлементы с тем же словом.
+    el.dataset.text = text;
+  }
 }
