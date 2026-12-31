@@ -189,6 +189,14 @@ body:has(> #top > #sections) {
   bottom: -2px;
   border-radius: 16px 16px 0 0;
 }
+/* Цвет вкладки сверху сильнее, а к полосе с адресом сходит на нет: края между ними не видно. */
+.tab .active {
+  background: linear-gradient(180deg, var(--accent-soft), transparent 92%), var(--lens);
+}
+/* Подсветка под мышью кончалась бы у низа вкладки ступенькой: выбранной она не нужна. */
+.tab[aria-selected='true']:not(.dragging) .hover {
+  opacity: 0;
+}
 /* Плавный переход от вкладки к полосе по обе стороны. */
 .tab .active::before,
 .tab .active::after,

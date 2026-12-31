@@ -29,6 +29,7 @@ export class Contour {
   private dpr = 1;
   private width = 0;
   private height = 0;
+  private round = 0;
   /** x, y и направление внутрь для каждой точки контура, начиная с середины нижнего края. */
   private points = new Float32Array(0);
   private count = 0;
@@ -64,7 +65,8 @@ export class Contour {
     }
     const round = Number.parseFloat(getComputedStyle(canvas.parentElement!).borderTopLeftRadius) || 0;
     this.open = getComputedStyle(canvas).getPropertyValue('--viz-open').trim() === '1';
-    this.trace(Math.min(round, this.height / 2, this.width / 2));
+    this.round = Math.min(round, this.height / 2, this.width / 2);
+    this.trace(this.round);
     this.shade = this.mask();
 
     const accent = settings.color.startsWith('#') ? settings.color : cssColor('--accent');
@@ -168,6 +170,7 @@ export class Contour {
     ctx.shadowColor = this.glow;
     ctx.shadowBlur = 0;
     if (settings.style === 'classic') return this.classic(levels, settings.height);
+    if (settings.style === 'drops') return this.flip(() => this.classic(levels, settings.height));
     this[settings.style](levels, settings.height * 0.6, dt);
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -175,7 +178,7 @@ export class Contour {
     ctx.shadowBlur = 0;
     ctx.globalCompositeOperation = 'destination-out';
     ctx.drawImage(this.shade!, 0, 0);
-    if (this.open && settings.style !== 'bottom') this.melt();
+    if (this.open && settings.style !== 'bottom' && settings.style !== 'top') this.melt();
     ctx.globalCompositeOperation = 'source-over';
   }
 
@@ -308,67 +311,73 @@ export class Contour {
   }
 
   private bottom(levels: ArrayLike<number>, reach: number): void {
-    const { ctx, width, height } = this;
-    const floor = ROOM.top + height;
-    if (this.open) return this.haze(levels, reach);
-    ctx.save();
-    ctx.clip(this.outline);
-    const path = new Path2D();
-    path.moveTo(ROOM.left, floor);
-    const n = 24;
-    for (let i = 0; i <= n; i++) {
-      const way = Math.abs(i / n - 0.5) * 2;
-      const at = way * (BANDS - 2);
-      const k = Math.floor(at);
-      const level = levels[k]! + (levels[k + 1]! - levels[k]!) * (at - k);
-      path.lineTo(ROOM.left + (width * i) / n, floor - 2 - level * reach * 1.7 * (1 - way * way * 0.5));
-    }
-    path.lineTo(ROOM.left + width, floor);
-    path.closePath();
-    ctx.shadowBlur = 12 * this.dpr;
-    ctx.globalAlpha = 0.3 + 0.35 * this.energy;
-    ctx.fill(path);
-    ctx.fill(path);
-    ctx.restore();
-    ctx.globalAlpha = 0.5 + 0.5 * this.energy;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(ROOM.left + width * 0.12, floor - 1);
-    ctx.lineTo(ROOM.left + width * 0.88, floor - 1);
-    ctx.stroke();
+    // У открытой вкладки низа нет: свет висит чуть выше панели и гаснет в обе стороны.
+    this.inside(() => this.glowFrom(levels, reach, ROOM.top + this.height - (this.open ? 5 : 0), this.open));
   }
 
-  /** То же свечение у вкладки без низа: мягкий свет под названием, который гаснет во все стороны. */
-  private haze(levels: ArrayLike<number>, reach: number): void {
-    const { ctx, width, height, energy, dpr } = this;
-    const middle = ROOM.top + height - 4;
-    const n = 32;
-    const top: [number, number][] = [];
-    const low: [number, number][] = [];
+  private top(levels: ArrayLike<number>, reach: number): void {
+    this.inside(() => this.flip(() => this.glowFrom(levels, reach, ROOM.top + this.height, false)));
+  }
+
+  /** За скруглённые края вкладки свет не выходит. */
+  private inside(draw: () => void): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.clip(this.outline);
+    draw();
+    ctx.restore();
+  }
+
+  /** Тот же рисунок, но от верхнего края вниз. */
+  private flip(draw: () => void): void {
+    const { ctx } = this;
+    ctx.save();
+    ctx.translate(0, ROOM.top * 2 + this.height);
+    ctx.scale(1, -1);
+    draw();
+    ctx.restore();
+  }
+
+  /** Мягкий свет от края: к углам и вдаль гаснет сам, без линии по краю. */
+  private glowFrom(levels: ArrayLike<number>, reach: number, floor: number, floating: boolean): void {
+    const { ctx, width, energy, dpr } = this;
+    const n = 28;
+    const [left, wide] = [ROOM.left + 10, width - 20];
+    const rise: number[] = [];
     for (let i = 0; i <= n; i++) {
       const way = Math.abs(i / n - 0.5) * 2;
       const at = way * (BANDS - 2);
       const k = Math.floor(at);
-      const level = levels[k]! + (levels[k + 1]! - levels[k]!) * (at - k);
-      const x = ROOM.left + 16 + ((width - 32) * i) / n;
-      const thin = Math.sqrt(1 - way * way);
-      top.push([x, middle - (1 + level * reach * 1.7) * thin]);
-      low.unshift([x, middle + (0.5 + level * 1.5) * thin]);
+      rise.push((0.6 + (levels[k]! + (levels[k + 1]! - levels[k]!) * (at - k)) * reach * 1.8) * (1 - way ** 4));
     }
-    const path = new Path2D();
-    [...top, ...low].forEach(([x, y], i) => (i ? path.lineTo(x, y) : path.moveTo(x, y)));
-    path.closePath();
-    ctx.filter = `blur(${2.5 * dpr}px)`;
-    ctx.globalAlpha = 0.55 + 0.45 * energy;
-    ctx.fill(path);
-    ctx.fill(path);
+    const hill = (up: number, down: number): Path2D => {
+      const path = new Path2D();
+      let [px, py] = [left, floor];
+      path.moveTo(px, py);
+      const to = (x: number, y: number): void => {
+        path.quadraticCurveTo(px, py, (px + x) / 2, (py + y) / 2);
+        [px, py] = [x, y];
+      };
+      for (let i = 1; i <= n; i++) to(left + (wide * i) / n, floor - rise[i]! * up);
+      for (let i = n - 1; i >= 0; i--) to(left + (wide * i) / n, floor + Math.min(3, rise[i]!) * down);
+      path.closePath();
+      return path;
+    };
+    const down = floating ? 0.35 : 1;
+    ctx.filter = `blur(${3.5 * dpr}px)`;
+    ctx.globalAlpha = 0.4 + 0.3 * energy;
+    ctx.fill(hill(1, down));
+    ctx.filter = `blur(${2 * dpr}px)`;
+    ctx.globalAlpha = 0.45 + 0.5 * energy;
+    ctx.fill(hill(0.55, down));
     ctx.filter = 'none';
   }
 
   /** Середина: басы, к краям частоты растут. */
   private classic(levels: ArrayLike<number>, tall: number): void {
     const { ctx, width, height } = this;
-    const inner = width - 20;
+    // На скруглённые углы полосы не заходят.
+    const inner = width - 2 * Math.max(10, this.round);
     const count = Math.max(4, Math.floor((inner + GAP) / (BAR + GAP)));
     const left = ROOM.left + (width - (count * (BAR + GAP) - GAP)) / 2;
     const floor = ROOM.top + height;

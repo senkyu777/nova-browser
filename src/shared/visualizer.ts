@@ -1,4 +1,4 @@
-export const VISUALIZER_STYLES = ['wave', 'bars', 'pulse', 'particles', 'rainbow', 'bottom', 'classic'] as const;
+export const VISUALIZER_STYLES = ['wave', 'bars', 'pulse', 'particles', 'rainbow', 'bottom', 'top', 'classic', 'drops'] as const;
 export type VisualizerStyle = (typeof VISUALIZER_STYLES)[number];
 
 export const VISUALIZER_LABELS: Record<VisualizerStyle, { title: string; hint: string }> = {
@@ -8,7 +8,9 @@ export const VISUALIZER_LABELS: Record<VisualizerStyle, { title: string; hint: s
   particles: { title: 'Частицы', hint: 'Искры летят по контуру' },
   rainbow: { title: 'Радуга', hint: 'Цвета бегут по кругу' },
   bottom: { title: 'Свечение снизу', hint: 'Мягкий свет под названием' },
-  classic: { title: 'Полосы снизу', hint: 'Как в прошлых версиях' },
+  top: { title: 'Свечение сверху', hint: 'Мягкий свет стекает вниз' },
+  classic: { title: 'Полосы снизу', hint: 'Растут от нижнего края' },
+  drops: { title: 'Полосы сверху', hint: 'Растут от верхнего края' },
 };
 
 export interface VisualizerSettings {
