@@ -68,6 +68,9 @@ export function keepTyping(root: HTMLElement, replace: () => void, skip?: HTMLEl
     [...root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input:not([type=file]), textarea')].filter((i) => i !== skip);
   const focused = document.activeElement;
   const label = focused === skip ? null : focused?.getAttribute('aria-label');
+  // У карточек и ссылок подписи нет: возвращаем фокус на то же место по счёту.
+  const alike = focused instanceof HTMLElement && focused !== skip && root.contains(focused) && !label ? `${focused.tagName}${focused.getAttribute('role') === 'radio' ? '[role=radio]' : ''}` : '';
+  const place = alike ? [...root.querySelectorAll(alike)].indexOf(focused!) : -1;
   const drafts = new Map(fields().map((i) => [i.getAttribute('aria-label'), [i.value, i.defaultValue]]));
   replace();
   for (const i of fields()) {
@@ -77,6 +80,7 @@ export function keepTyping(root: HTMLElement, replace: () => void, skip?: HTMLEl
     if (value !== initial && keep) i.value = value!;
   }
   if (label) root.querySelector<HTMLElement>(`[aria-label="${CSS.escape(label)}"]`)?.focus({ preventScroll: true });
+  else if (place >= 0) root.querySelectorAll<HTMLElement>(alike)[place]?.focus({ preventScroll: true });
 }
 
 const siteNotes = new Map<string, string>();

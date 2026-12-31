@@ -306,8 +306,8 @@ function speedByHand(s: Settings): HTMLElement {
       select('Фон главной', kind, [['sky', 'Живые звёзды'], ['preset', 'Картинка'], ['theme', 'Цвет темы'], ...(b.kind === 'photo' ? ([['photo', 'Ваше фото']] as ['photo', string][]) : [])], (v) => (chosen.add(at), void call('background', { kind: v, stars: false }))),
     ),
     row('Визуализер', 'Батарея и процессор. Вкладка движется, только пока играет музыка.', toggle(s.visualizer.on, 'Визуализер', (on) => change({ visualizer: { ...s.visualizer, on } }))),
-    row('Вкладки', 'Память. Чем раньше засыпают, тем её больше, но при возврате страница загрузится заново.', select('Через сколько вкладки засыпают', s.sleepAfter, sleepOptions.map((m) => [m, sleepText(m)]), (v) => change({ sleepAfter: v }))),
-    row('Заставка', 'Время. Без неё окно готово к работе раньше.', toggle(s.splash, 'Заставка', (on) => change({ splash: on }))),
+    row('Вкладки засыпают', 'Память. Чем раньше, тем больше её свободно, но при возврате страница загрузится заново.', select('Через сколько вкладки засыпают', s.sleepAfter, sleepOptions.map((m) => [m, m ? sleepText(m).replace('засыпают ', '') : 'никогда']), (v) => change({ sleepAfter: v }))),
+    row('Заставка', 'Время. На быстром компьютере без неё окно готово раньше на 2 секунды.', toggle(s.splash, 'Заставка', (on) => change({ splash: on }))),
     s.style === 'glass'
       ? row('Прозрачное стекло', 'Плавность. Стекло добавляет работы, только пока под ним что-то движется.', toggle(s.glass.clear > 20, 'Прозрачное стекло', (on) => change({ glass: on ? GLASS : { clear: 0, blur: 0 } })))
       : null,
@@ -335,7 +335,7 @@ function guardStep(): C[] {
         h(
           'div',
           { class: 'levels one', role: 'radiogroup', 'aria-label': 'Защита' },
-          option('normal', 'Останавливает слежку и всплывающие окна. Сайты работают как обычно, реклама видна.'),
+          option('normal', 'Останавливает слежку и всплывающие окна. Сайты работают как обычно.'),
           option('strict', 'Ещё убирает рекламу и чужие cookie. Некоторые сайты могут сломаться: не войдёт, не покажет видео.'),
         ),
         now === 'custom' || now === 'minimal' ? h('p', { class: 'fine' }, 'Сейчас набор свой. Нажмите «Далее», и он останется как есть.') : null,
